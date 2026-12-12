@@ -1,0 +1,1384 @@
+{
+  "generated_at_utc": "2026-12-12T23:29:22Z",
+  "labels": {
+    "total_rows": 15893,
+    "eligible_valid_rows": 13277,
+    "ineligible_valid_rows": 2403,
+    "newly_added_positives": 429,
+    "removed_positives": 374,
+    "secondary_task_viable": true,
+    "exclusions": {
+      "delisted_before_next_list": 10,
+      "listing_lt_6m": 203
+    },
+    "skipped_decision_dates": {
+      "HOSE": {
+        "quarter_gap": [],
+        "no_next_list": [
+          "2026-10-02"
+        ]
+      },
+      "HNX": {
+        "quarter_gap": [
+          "2022-10-10",
+          "2024-01-05"
+        ],
+        "no_next_list": [
+          "2026-10-08"
+        ]
+      }
+    },
+    "by_exchange": {
+      "HNX": {
+        "decision_dates": 31,
+        "total_rows": 8745,
+        "eligible_valid_rows": 7151,
+        "newly_added_positives": 265,
+        "base_rate": 0.037058,
+        "ineligible_valid_rows": 1487,
+        "removed_positives": 223,
+        "delisted_excluded": 3,
+        "listing_lt_6m_excluded": 104,
+        "non_common_excluded": 0
+      },
+      "HOSE": {
+        "decision_dates": 19,
+        "total_rows": 7148,
+        "eligible_valid_rows": 6126,
+        "newly_added_positives": 164,
+        "base_rate": 0.026771,
+        "ineligible_valid_rows": 916,
+        "removed_positives": 151,
+        "delisted_excluded": 7,
+        "listing_lt_6m_excluded": 99,
+        "non_common_excluded": 0
+      }
+    },
+    "by_exchange_quarter": [
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q1",
+        "next_quarter": "2018Q2",
+        "as_of": "2018-01-05",
+        "next_list_announce_date": "2018-04-05",
+        "eligible_valid_rows": 206,
+        "newly_added_positives": 2,
+        "base_rate": 0.009709,
+        "ineligible_valid_rows": 38,
+        "removed_positives": 10,
+        "exclusions": {
+          "listing_lt_6m": 12
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q2",
+        "next_quarter": "2018Q3",
+        "as_of": "2018-04-05",
+        "next_list_announce_date": "2018-07-05",
+        "eligible_valid_rows": 220,
+        "newly_added_positives": 4,
+        "base_rate": 0.018182,
+        "ineligible_valid_rows": 30,
+        "removed_positives": 5,
+        "exclusions": {
+          "listing_lt_6m": 10
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q3",
+        "next_quarter": "2018Q4",
+        "as_of": "2018-07-05",
+        "next_list_announce_date": "2018-10-08",
+        "eligible_valid_rows": 227,
+        "newly_added_positives": 24,
+        "base_rate": 0.105727,
+        "ineligible_valid_rows": 29,
+        "removed_positives": 3,
+        "exclusions": {
+          "listing_lt_6m": 4
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q4",
+        "next_quarter": "2019Q1",
+        "as_of": "2018-10-08",
+        "next_list_announce_date": "2019-01-08",
+        "eligible_valid_rows": 208,
+        "newly_added_positives": 0,
+        "base_rate": 0.0,
+        "ineligible_valid_rows": 52,
+        "removed_positives": 4,
+        "exclusions": {
+          "listing_lt_6m": 1
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q1",
+        "next_quarter": "2019Q2",
+        "as_of": "2019-01-08",
+        "next_list_announce_date": "2019-04-05",
+        "eligible_valid_rows": 212,
+        "newly_added_positives": 6,
+        "base_rate": 0.028302,
+        "ineligible_valid_rows": 48,
+        "removed_positives": 19,
+        "exclusions": {
+          "listing_lt_6m": 2
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q2",
+        "next_quarter": "2019Q3",
+        "as_of": "2019-04-05",
+        "next_list_announce_date": "2019-07-04",
+        "eligible_valid_rows": 226,
+        "newly_added_positives": 4,
+        "base_rate": 0.017699,
+        "ineligible_valid_rows": 35,
+        "removed_positives": 5,
+        "exclusions": {
+          "listing_lt_6m": 4
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q3",
+        "next_quarter": "2019Q4",
+        "as_of": "2019-07-04",
+        "next_list_announce_date": "2019-10-08",
+        "eligible_valid_rows": 228,
+        "newly_added_positives": 22,
+        "base_rate": 0.096491,
+        "ineligible_valid_rows": 34,
+        "removed_positives": 4,
+        "exclusions": {
+          "listing_lt_6m": 6
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q4",
+        "next_quarter": "2020Q1",
+        "as_of": "2019-10-08",
+        "next_list_announce_date": "2020-01-07",
+        "eligible_valid_rows": 212,
+        "newly_added_positives": 0,
+        "base_rate": 0.0,
+        "ineligible_valid_rows": 53,
+        "removed_positives": 1,
+        "exclusions": {
+          "listing_lt_6m": 4
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q1",
+        "next_quarter": "2020Q2",
+        "as_of": "2020-01-07",
+        "next_list_announce_date": "2020-04-01",
+        "eligible_valid_rows": 216,
+        "newly_added_positives": 3,
+        "base_rate": 0.013889,
+        "ineligible_valid_rows": 52,
+        "removed_positives": 12,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q2",
+        "next_quarter": "2020Q3",
+        "as_of": "2020-04-01",
+        "next_list_announce_date": "2020-07-06",
+        "eligible_valid_rows": 226,
+        "newly_added_positives": 6,
+        "base_rate": 0.026549,
+        "ineligible_valid_rows": 43,
+        "removed_positives": 7,
+        "exclusions": {
+          "listing_lt_6m": 5
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q3",
+        "next_quarter": "2020Q4",
+        "as_of": "2020-07-06",
+        "next_list_announce_date": "2020-10-07",
+        "eligible_valid_rows": 229,
+        "newly_added_positives": 30,
+        "base_rate": 0.131004,
+        "ineligible_valid_rows": 42,
+        "removed_positives": 4,
+        "exclusions": {
+          "listing_lt_6m": 4
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q4",
+        "next_quarter": "2021Q1",
+        "as_of": "2020-10-07",
+        "next_list_announce_date": "2021-01-08",
+        "eligible_valid_rows": 206,
+        "newly_added_positives": 0,
+        "base_rate": 0.0,
+        "ineligible_valid_rows": 68,
+        "removed_positives": 1,
+        "exclusions": {
+          "listing_lt_6m": 1
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q1",
+        "next_quarter": "2021Q2",
+        "as_of": "2021-01-08",
+        "next_list_announce_date": "2021-04-08",
+        "eligible_valid_rows": 208,
+        "newly_added_positives": 3,
+        "base_rate": 0.014423,
+        "ineligible_valid_rows": 67,
+        "removed_positives": 30,
+        "exclusions": {
+          "listing_lt_6m": 6
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q2",
+        "next_quarter": "2021Q3",
+        "as_of": "2021-04-08",
+        "next_list_announce_date": "2021-07-08",
+        "eligible_valid_rows": 233,
+        "newly_added_positives": 1,
+        "base_rate": 0.004292,
+        "ineligible_valid_rows": 40,
+        "removed_positives": 7,
+        "exclusions": {
+          "delisted_before_next_list": 2,
+          "listing_lt_6m": 8
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q3",
+        "next_quarter": "2021Q4",
+        "as_of": "2021-07-08",
+        "next_list_announce_date": "2021-10-08",
+        "eligible_valid_rows": 245,
+        "newly_added_positives": 16,
+        "base_rate": 0.065306,
+        "ineligible_valid_rows": 34,
+        "removed_positives": 5,
+        "exclusions": {
+          "listing_lt_6m": 2
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q4",
+        "next_quarter": "2022Q1",
+        "as_of": "2021-10-08",
+        "next_list_announce_date": "2022-01-08",
+        "eligible_valid_rows": 236,
+        "newly_added_positives": 2,
+        "base_rate": 0.008475,
+        "ineligible_valid_rows": 45,
+        "removed_positives": 1,
+        "exclusions": {
+          "listing_lt_6m": 1
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2022Q1",
+        "next_quarter": "2022Q2",
+        "as_of": "2022-01-08",
+        "next_list_announce_date": "2022-04-14",
+        "eligible_valid_rows": 235,
+        "newly_added_positives": 3,
+        "base_rate": 0.012766,
+        "ineligible_valid_rows": 46,
+        "removed_positives": 24,
+        "exclusions": {
+          "listing_lt_6m": 5
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2022Q2",
+        "next_quarter": "2022Q3",
+        "as_of": "2022-04-14",
+        "next_list_announce_date": "2022-07-07",
+        "eligible_valid_rows": 257,
+        "newly_added_positives": 3,
+        "base_rate": 0.011673,
+        "ineligible_valid_rows": 25,
+        "removed_positives": 2,
+        "exclusions": {
+          "listing_lt_6m": 7
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2022Q3",
+        "next_quarter": "2022Q4",
+        "as_of": "2022-07-07",
+        "next_list_announce_date": "2022-10-10",
+        "eligible_valid_rows": 260,
+        "newly_added_positives": 27,
+        "base_rate": 0.103846,
+        "ineligible_valid_rows": 26,
+        "removed_positives": 3,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2023Q2",
+        "next_quarter": "2023Q3",
+        "as_of": "2023-04-06",
+        "next_list_announce_date": "2023-07-06",
+        "eligible_valid_rows": 250,
+        "newly_added_positives": 4,
+        "base_rate": 0.016,
+        "ineligible_valid_rows": 41,
+        "removed_positives": 2,
+        "exclusions": {
+          "listing_lt_6m": 1
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2023Q3",
+        "next_quarter": "2023Q4",
+        "as_of": "2023-07-06",
+        "next_list_announce_date": "2023-10-10",
+        "eligible_valid_rows": 248,
+        "newly_added_positives": 33,
+        "base_rate": 0.133065,
+        "ineligible_valid_rows": 43,
+        "removed_positives": 12,
+        "exclusions": {
+          "listing_lt_6m": 2
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2023Q4",
+        "next_quarter": "2024Q1",
+        "as_of": "2023-10-10",
+        "next_list_announce_date": "2024-01-05",
+        "eligible_valid_rows": 227,
+        "newly_added_positives": 0,
+        "base_rate": 0.0,
+        "ineligible_valid_rows": 64,
+        "removed_positives": 2,
+        "exclusions": {
+          "delisted_before_next_list": 1,
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2024Q3",
+        "next_quarter": "2024Q4",
+        "as_of": "2024-07-05",
+        "next_list_announce_date": "2024-10-09",
+        "eligible_valid_rows": 239,
+        "newly_added_positives": 23,
+        "base_rate": 0.096234,
+        "ineligible_valid_rows": 55,
+        "removed_positives": 5,
+        "exclusions": {}
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2024Q4",
+        "next_quarter": "2025Q1",
+        "as_of": "2024-10-09",
+        "next_list_announce_date": "2025-01-08",
+        "eligible_valid_rows": 221,
+        "newly_added_positives": 1,
+        "base_rate": 0.004525,
+        "ineligible_valid_rows": 73,
+        "removed_positives": 1,
+        "exclusions": {
+          "listing_lt_6m": 1
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q1",
+        "next_quarter": "2025Q2",
+        "as_of": "2025-01-08",
+        "next_list_announce_date": "2025-04-09",
+        "eligible_valid_rows": 221,
+        "newly_added_positives": 6,
+        "base_rate": 0.027149,
+        "ineligible_valid_rows": 73,
+        "removed_positives": 23,
+        "exclusions": {
+          "listing_lt_6m": 2
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q2",
+        "next_quarter": "2025Q3",
+        "as_of": "2025-04-09",
+        "next_list_announce_date": "2025-07-09",
+        "eligible_valid_rows": 239,
+        "newly_added_positives": 2,
+        "base_rate": 0.008368,
+        "ineligible_valid_rows": 56,
+        "removed_positives": 7,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q3",
+        "next_quarter": "2025Q4",
+        "as_of": "2025-07-09",
+        "next_list_announce_date": "2025-10-10",
+        "eligible_valid_rows": 245,
+        "newly_added_positives": 14,
+        "base_rate": 0.057143,
+        "ineligible_valid_rows": 51,
+        "removed_positives": 7,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q4",
+        "next_quarter": "2026Q1",
+        "as_of": "2025-10-10",
+        "next_list_announce_date": "2026-01-09",
+        "eligible_valid_rows": 240,
+        "newly_added_positives": 1,
+        "base_rate": 0.004167,
+        "ineligible_valid_rows": 58,
+        "removed_positives": 1,
+        "exclusions": {
+          "listing_lt_6m": 1
+        }
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2026Q1",
+        "next_quarter": "2026Q2",
+        "as_of": "2026-01-09",
+        "next_list_announce_date": "2026-04-09",
+        "eligible_valid_rows": 241,
+        "newly_added_positives": 2,
+        "base_rate": 0.008299,
+        "ineligible_valid_rows": 58,
+        "removed_positives": 10,
+        "exclusions": {}
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2026Q2",
+        "next_quarter": "2026Q3",
+        "as_of": "2026-04-09",
+        "next_list_announce_date": "2026-07-09",
+        "eligible_valid_rows": 249,
+        "newly_added_positives": 8,
+        "base_rate": 0.032129,
+        "ineligible_valid_rows": 50,
+        "removed_positives": 0,
+        "exclusions": {}
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2026Q3",
+        "next_quarter": "2026Q4",
+        "as_of": "2026-07-09",
+        "next_list_announce_date": "2026-10-08",
+        "eligible_valid_rows": 241,
+        "newly_added_positives": 15,
+        "base_rate": 0.062241,
+        "ineligible_valid_rows": 58,
+        "removed_positives": 6,
+        "exclusions": {}
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q1",
+        "next_quarter": "2022Q2",
+        "as_of": "2022-01-05",
+        "next_list_announce_date": "2022-04-05",
+        "eligible_valid_rows": 314,
+        "newly_added_positives": 3,
+        "base_rate": 0.009554,
+        "ineligible_valid_rows": 43,
+        "removed_positives": 9,
+        "exclusions": {
+          "listing_lt_6m": 6
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q2",
+        "next_quarter": "2022Q3",
+        "as_of": "2022-04-05",
+        "next_list_announce_date": "2022-07-04",
+        "eligible_valid_rows": 321,
+        "newly_added_positives": 4,
+        "base_rate": 0.012461,
+        "ineligible_valid_rows": 35,
+        "removed_positives": 7,
+        "exclusions": {
+          "delisted_before_next_list": 3,
+          "listing_lt_6m": 10
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q3",
+        "next_quarter": "2022Q4",
+        "as_of": "2022-07-04",
+        "next_list_announce_date": "2022-10-04",
+        "eligible_valid_rows": 328,
+        "newly_added_positives": 13,
+        "base_rate": 0.039634,
+        "ineligible_valid_rows": 31,
+        "removed_positives": 5,
+        "exclusions": {
+          "delisted_before_next_list": 1,
+          "listing_lt_6m": 6
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q4",
+        "next_quarter": "2023Q1",
+        "as_of": "2022-10-04",
+        "next_list_announce_date": "2023-01-03",
+        "eligible_valid_rows": 326,
+        "newly_added_positives": 3,
+        "base_rate": 0.009202,
+        "ineligible_valid_rows": 39,
+        "removed_positives": 4,
+        "exclusions": {}
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q1",
+        "next_quarter": "2023Q2",
+        "as_of": "2023-01-03",
+        "next_list_announce_date": "2023-04-05",
+        "eligible_valid_rows": 327,
+        "newly_added_positives": 16,
+        "base_rate": 0.04893,
+        "ineligible_valid_rows": 38,
+        "removed_positives": 9,
+        "exclusions": {
+          "listing_lt_6m": 2
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q2",
+        "next_quarter": "2023Q3",
+        "as_of": "2023-04-05",
+        "next_list_announce_date": "2023-07-05",
+        "eligible_valid_rows": 320,
+        "newly_added_positives": 10,
+        "base_rate": 0.03125,
+        "ineligible_valid_rows": 44,
+        "removed_positives": 5,
+        "exclusions": {
+          "delisted_before_next_list": 1,
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q3",
+        "next_quarter": "2023Q4",
+        "as_of": "2023-07-05",
+        "next_list_announce_date": "2023-10-04",
+        "eligible_valid_rows": 317,
+        "newly_added_positives": 20,
+        "base_rate": 0.063091,
+        "ineligible_valid_rows": 48,
+        "removed_positives": 8,
+        "exclusions": {
+          "delisted_before_next_list": 1,
+          "listing_lt_6m": 1
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q4",
+        "next_quarter": "2024Q1",
+        "as_of": "2023-10-04",
+        "next_list_announce_date": "2024-01-03",
+        "eligible_valid_rows": 306,
+        "newly_added_positives": 3,
+        "base_rate": 0.009804,
+        "ineligible_valid_rows": 59,
+        "removed_positives": 3,
+        "exclusions": {
+          "delisted_before_next_list": 1,
+          "listing_lt_6m": 2
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q1",
+        "next_quarter": "2024Q2",
+        "as_of": "2024-01-03",
+        "next_list_announce_date": "2024-04-03",
+        "eligible_valid_rows": 306,
+        "newly_added_positives": 12,
+        "base_rate": 0.039216,
+        "ineligible_valid_rows": 59,
+        "removed_positives": 20,
+        "exclusions": {
+          "listing_lt_6m": 4
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q2",
+        "next_quarter": "2024Q3",
+        "as_of": "2024-04-03",
+        "next_list_announce_date": "2024-07-03",
+        "eligible_valid_rows": 316,
+        "newly_added_positives": 4,
+        "base_rate": 0.012658,
+        "ineligible_valid_rows": 51,
+        "removed_positives": 5,
+        "exclusions": {
+          "listing_lt_6m": 7
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q3",
+        "next_quarter": "2024Q4",
+        "as_of": "2024-07-03",
+        "next_list_announce_date": "2024-10-03",
+        "eligible_valid_rows": 319,
+        "newly_added_positives": 20,
+        "base_rate": 0.062696,
+        "ineligible_valid_rows": 50,
+        "removed_positives": 8,
+        "exclusions": {
+          "listing_lt_6m": 7
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q4",
+        "next_quarter": "2025Q1",
+        "as_of": "2024-10-03",
+        "next_list_announce_date": "2025-01-03",
+        "eligible_valid_rows": 311,
+        "newly_added_positives": 4,
+        "base_rate": 0.012862,
+        "ineligible_valid_rows": 63,
+        "removed_positives": 2,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q1",
+        "next_quarter": "2025Q2",
+        "as_of": "2025-01-03",
+        "next_list_announce_date": "2025-04-03",
+        "eligible_valid_rows": 311,
+        "newly_added_positives": 3,
+        "base_rate": 0.009646,
+        "ineligible_valid_rows": 65,
+        "removed_positives": 17,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q2",
+        "next_quarter": "2025Q3",
+        "as_of": "2025-04-03",
+        "next_list_announce_date": "2025-07-03",
+        "eligible_valid_rows": 326,
+        "newly_added_positives": 3,
+        "base_rate": 0.009202,
+        "ineligible_valid_rows": 51,
+        "removed_positives": 11,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q3",
+        "next_quarter": "2025Q4",
+        "as_of": "2025-07-03",
+        "next_list_announce_date": "2025-10-02",
+        "eligible_valid_rows": 336,
+        "newly_added_positives": 16,
+        "base_rate": 0.047619,
+        "ineligible_valid_rows": 43,
+        "removed_positives": 8,
+        "exclusions": {
+          "listing_lt_6m": 3
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q4",
+        "next_quarter": "2026Q1",
+        "as_of": "2025-10-02",
+        "next_list_announce_date": "2026-01-07",
+        "eligible_valid_rows": 329,
+        "newly_added_positives": 3,
+        "base_rate": 0.009119,
+        "ineligible_valid_rows": 51,
+        "removed_positives": 2,
+        "exclusions": {
+          "listing_lt_6m": 4
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2026Q1",
+        "next_quarter": "2026Q2",
+        "as_of": "2026-01-07",
+        "next_list_announce_date": "2026-04-03",
+        "eligible_valid_rows": 330,
+        "newly_added_positives": 8,
+        "base_rate": 0.024242,
+        "ineligible_valid_rows": 52,
+        "removed_positives": 13,
+        "exclusions": {
+          "listing_lt_6m": 12
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2026Q2",
+        "next_quarter": "2026Q3",
+        "as_of": "2026-04-03",
+        "next_list_announce_date": "2026-07-03",
+        "eligible_valid_rows": 337,
+        "newly_added_positives": 4,
+        "base_rate": 0.011869,
+        "ineligible_valid_rows": 47,
+        "removed_positives": 4,
+        "exclusions": {
+          "listing_lt_6m": 15
+        }
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2026Q3",
+        "next_quarter": "2026Q4",
+        "as_of": "2026-07-03",
+        "next_list_announce_date": "2026-10-02",
+        "eligible_valid_rows": 346,
+        "newly_added_positives": 15,
+        "base_rate": 0.043353,
+        "ineligible_valid_rows": 47,
+        "removed_positives": 11,
+        "exclusions": {
+          "listing_lt_6m": 8
+        }
+      }
+    ],
+    "phase0_comparison": {
+      "phase0_hnx_2020plus_distress_newly_added": 208,
+      "phase0_hnx_2020plus_adj_transitions": 21,
+      "actual_hnx_2020plus_newly_added": 203,
+      "actual_hnx_2020plus_adj_transitions": 23,
+      "phase0_hose_2025q4_2026q4_distress_newly_added": 30,
+      "actual_hose_2025q4_2026q4_newly_added": 30,
+      "actual_hose_all_2022q1_2026q4_newly_added": 164,
+      "actual_hose_all_adj_transitions": 19,
+      "phase0_hnx_2020plus_distress_removed": 252,
+      "actual_hnx_2020plus_removed": 172,
+      "phase0_hose_2025q4_2026q4_distress_removed": 35,
+      "actual_hose_2025q4_2026q4_removed": 30,
+      "gap_explanation": "Differences vs Phase 0 \u00a75 arise from three documented Phase 1 upgrades: (1) Phase 1 added full-history HNX .xls quarters (2019Q1/2019Q3/2020Q4 -> 23 vs 21 adjacent 2020+ HNX transitions) and OCR'd all 15 earlier HOSE 2022Q1-2025Q3 PDFs (19 vs 4 adjacent HOSE transitions); (2) universe_history covers the 711 currently-listed common stocks plus 15 delisted_ohlcv tickers, so historical delisted/UPCoM-transferred tickers outside those two sets are absent from the universe; (3) strict >=180-day listing-age filtering and Review Focus 3 delisting exclusions remove non-distress IPOs and undefined delistings."
+    }
+  },
+  "features": {
+    "rows_in": 15893,
+    "rows_out": 4458,
+    "dropped_missing_price": 11435,
+    "kept_rate": 0.280501,
+    "eligible_valid_rows_in": 13277,
+    "eligible_valid_rows_kept": 3967,
+    "eligible_newly_added_positives_kept": 86,
+    "ineligible_valid_rows_in": 2403,
+    "ineligible_valid_rows_kept": 445,
+    "ineligible_removed_positives_kept": 78,
+    "tickers_with_price_history_count": 234,
+    "tickers_missing_price_history_count": 476,
+    "dropped_by_exchange": {
+      "HNX": 6964,
+      "HOSE": 4471
+    },
+    "feature_columns_count": 61,
+    "feature_columns": [
+      "vol_20d",
+      "adtv_20d_bn_vnd",
+      "amihud_20d",
+      "floor_streak",
+      "floor_days_60d",
+      "max_drawdown_250d",
+      "beta_120d",
+      "close",
+      "adj_close",
+      "vol_60d",
+      "drawdown_pct",
+      "days_to_liquidate",
+      "pct_nonzero_vol_20d",
+      "days_since_last_trade",
+      "risk_score",
+      "risk_tier",
+      "ev_warning_90d",
+      "ev_control_90d",
+      "ev_restriction_90d",
+      "ev_suspension_90d",
+      "ev_audit_qualified_90d",
+      "ev_audit_disclaimer_90d",
+      "ev_audit_adverse_90d",
+      "ev_late_filing_90d",
+      "ev_loss_after_tax_90d",
+      "ev_total_90d",
+      "ev_warning_180d",
+      "ev_control_180d",
+      "ev_restriction_180d",
+      "ev_suspension_180d",
+      "ev_audit_qualified_180d",
+      "ev_audit_disclaimer_180d",
+      "ev_audit_adverse_180d",
+      "ev_late_filing_180d",
+      "ev_loss_after_tax_180d",
+      "ev_total_180d",
+      "ev_warning_365d",
+      "ev_control_365d",
+      "ev_restriction_365d",
+      "ev_suspension_365d",
+      "ev_audit_qualified_365d",
+      "ev_audit_disclaimer_365d",
+      "ev_audit_adverse_365d",
+      "ev_late_filing_365d",
+      "ev_loss_after_tax_365d",
+      "ev_total_365d",
+      "status_warning",
+      "status_control",
+      "status_restriction",
+      "status_suspension",
+      "status_any_distress",
+      "fin_net_income_1q_bn",
+      "fin_net_income_2q_bn",
+      "fin_net_income_4q_bn",
+      "fin_consecutive_loss_quarters",
+      "fin_revenue_yoy",
+      "fin_latest_annual_net_income_bn",
+      "fin_quarters_available",
+      "days_since_listing",
+      "on_other_exchange_list",
+      "times_on_list_8q"
+    ],
+    "free_float_proxy_note": "Direct free-float % is unavailable in free Phase 1 datasets; adtv_20d_bn_vnd, days_to_liquidate, and pct_nonzero_vol_20d serve as causal tradability proxies.",
+    "by_exchange_quarter": [
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q1",
+        "as_of": "2018-01-05",
+        "rows_in": 256,
+        "rows_kept": 0,
+        "dropped_missing_price": 256,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q2",
+        "as_of": "2018-04-05",
+        "rows_in": 260,
+        "rows_kept": 0,
+        "dropped_missing_price": 260,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q3",
+        "as_of": "2018-07-05",
+        "rows_in": 260,
+        "rows_kept": 0,
+        "dropped_missing_price": 260,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2018Q4",
+        "as_of": "2018-10-08",
+        "rows_in": 261,
+        "rows_kept": 0,
+        "dropped_missing_price": 261,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q1",
+        "as_of": "2019-01-08",
+        "rows_in": 262,
+        "rows_kept": 0,
+        "dropped_missing_price": 262,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q2",
+        "as_of": "2019-04-05",
+        "rows_in": 265,
+        "rows_kept": 0,
+        "dropped_missing_price": 265,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q3",
+        "as_of": "2019-07-04",
+        "rows_in": 268,
+        "rows_kept": 0,
+        "dropped_missing_price": 268,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2019Q4",
+        "as_of": "2019-10-08",
+        "rows_in": 269,
+        "rows_kept": 0,
+        "dropped_missing_price": 269,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q1",
+        "as_of": "2020-01-07",
+        "rows_in": 271,
+        "rows_kept": 75,
+        "dropped_missing_price": 196,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q2",
+        "as_of": "2020-04-01",
+        "rows_in": 274,
+        "rows_kept": 76,
+        "dropped_missing_price": 198,
+        "newly_added_positives_kept": 2
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q3",
+        "as_of": "2020-07-06",
+        "rows_in": 275,
+        "rows_kept": 76,
+        "dropped_missing_price": 199,
+        "newly_added_positives_kept": 8
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2020Q4",
+        "as_of": "2020-10-07",
+        "rows_in": 275,
+        "rows_kept": 76,
+        "dropped_missing_price": 199,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q1",
+        "as_of": "2021-01-08",
+        "rows_in": 281,
+        "rows_kept": 77,
+        "dropped_missing_price": 204,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q2",
+        "as_of": "2021-04-08",
+        "rows_in": 283,
+        "rows_kept": 78,
+        "dropped_missing_price": 205,
+        "newly_added_positives_kept": 1
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q3",
+        "as_of": "2021-07-08",
+        "rows_in": 281,
+        "rows_kept": 76,
+        "dropped_missing_price": 205,
+        "newly_added_positives_kept": 4
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2021Q4",
+        "as_of": "2021-10-08",
+        "rows_in": 282,
+        "rows_kept": 76,
+        "dropped_missing_price": 206,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q1",
+        "as_of": "2022-01-05",
+        "rows_in": 363,
+        "rows_kept": 142,
+        "dropped_missing_price": 221,
+        "newly_added_positives_kept": 2
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2022Q1",
+        "as_of": "2022-01-08",
+        "rows_in": 286,
+        "rows_kept": 77,
+        "dropped_missing_price": 209,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q2",
+        "as_of": "2022-04-05",
+        "rows_in": 369,
+        "rows_kept": 144,
+        "dropped_missing_price": 225,
+        "newly_added_positives_kept": 2
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2022Q2",
+        "as_of": "2022-04-14",
+        "rows_in": 289,
+        "rows_kept": 77,
+        "dropped_missing_price": 212,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q3",
+        "as_of": "2022-07-04",
+        "rows_in": 366,
+        "rows_kept": 141,
+        "dropped_missing_price": 225,
+        "newly_added_positives_kept": 4
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2022Q3",
+        "as_of": "2022-07-07",
+        "rows_in": 289,
+        "rows_kept": 77,
+        "dropped_missing_price": 212,
+        "newly_added_positives_kept": 7
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2022Q4",
+        "as_of": "2022-10-04",
+        "rows_in": 365,
+        "rows_kept": 140,
+        "dropped_missing_price": 225,
+        "newly_added_positives_kept": 1
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q1",
+        "as_of": "2023-01-03",
+        "rows_in": 367,
+        "rows_kept": 141,
+        "dropped_missing_price": 226,
+        "newly_added_positives_kept": 3
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q2",
+        "as_of": "2023-04-05",
+        "rows_in": 368,
+        "rows_kept": 141,
+        "dropped_missing_price": 227,
+        "newly_added_positives_kept": 5
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2023Q2",
+        "as_of": "2023-04-06",
+        "rows_in": 292,
+        "rows_kept": 78,
+        "dropped_missing_price": 214,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q3",
+        "as_of": "2023-07-05",
+        "rows_in": 367,
+        "rows_kept": 139,
+        "dropped_missing_price": 228,
+        "newly_added_positives_kept": 6
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2023Q3",
+        "as_of": "2023-07-06",
+        "rows_in": 293,
+        "rows_kept": 78,
+        "dropped_missing_price": 215,
+        "newly_added_positives_kept": 4
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2023Q4",
+        "as_of": "2023-10-04",
+        "rows_in": 368,
+        "rows_kept": 140,
+        "dropped_missing_price": 228,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2023Q4",
+        "as_of": "2023-10-10",
+        "rows_in": 295,
+        "rows_kept": 78,
+        "dropped_missing_price": 217,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q1",
+        "as_of": "2024-01-03",
+        "rows_in": 369,
+        "rows_kept": 139,
+        "dropped_missing_price": 230,
+        "newly_added_positives_kept": 3
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q2",
+        "as_of": "2024-04-03",
+        "rows_in": 374,
+        "rows_kept": 139,
+        "dropped_missing_price": 235,
+        "newly_added_positives_kept": 1
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q3",
+        "as_of": "2024-07-03",
+        "rows_in": 376,
+        "rows_kept": 139,
+        "dropped_missing_price": 237,
+        "newly_added_positives_kept": 6
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2024Q3",
+        "as_of": "2024-07-05",
+        "rows_in": 294,
+        "rows_kept": 77,
+        "dropped_missing_price": 217,
+        "newly_added_positives_kept": 5
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2024Q4",
+        "as_of": "2024-10-03",
+        "rows_in": 377,
+        "rows_kept": 139,
+        "dropped_missing_price": 238,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2024Q4",
+        "as_of": "2024-10-09",
+        "rows_in": 295,
+        "rows_kept": 77,
+        "dropped_missing_price": 218,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q1",
+        "as_of": "2025-01-03",
+        "rows_in": 379,
+        "rows_kept": 139,
+        "dropped_missing_price": 240,
+        "newly_added_positives_kept": 1
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q1",
+        "as_of": "2025-01-08",
+        "rows_in": 296,
+        "rows_kept": 78,
+        "dropped_missing_price": 218,
+        "newly_added_positives_kept": 2
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q2",
+        "as_of": "2025-04-03",
+        "rows_in": 380,
+        "rows_kept": 140,
+        "dropped_missing_price": 240,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q2",
+        "as_of": "2025-04-09",
+        "rows_in": 298,
+        "rows_kept": 79,
+        "dropped_missing_price": 219,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q3",
+        "as_of": "2025-07-03",
+        "rows_in": 382,
+        "rows_kept": 141,
+        "dropped_missing_price": 241,
+        "newly_added_positives_kept": 3
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q3",
+        "as_of": "2025-07-09",
+        "rows_in": 299,
+        "rows_kept": 79,
+        "dropped_missing_price": 220,
+        "newly_added_positives_kept": 2
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2025Q4",
+        "as_of": "2025-10-02",
+        "rows_in": 384,
+        "rows_kept": 141,
+        "dropped_missing_price": 243,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2025Q4",
+        "as_of": "2025-10-10",
+        "rows_in": 299,
+        "rows_kept": 79,
+        "dropped_missing_price": 220,
+        "newly_added_positives_kept": 1
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2026Q1",
+        "as_of": "2026-01-07",
+        "rows_in": 394,
+        "rows_kept": 143,
+        "dropped_missing_price": 251,
+        "newly_added_positives_kept": 2
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2026Q1",
+        "as_of": "2026-01-09",
+        "rows_in": 299,
+        "rows_kept": 79,
+        "dropped_missing_price": 220,
+        "newly_added_positives_kept": 0
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2026Q2",
+        "as_of": "2026-04-03",
+        "rows_in": 399,
+        "rows_kept": 144,
+        "dropped_missing_price": 255,
+        "newly_added_positives_kept": 1
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2026Q2",
+        "as_of": "2026-04-09",
+        "rows_in": 299,
+        "rows_kept": 79,
+        "dropped_missing_price": 220,
+        "newly_added_positives_kept": 3
+      },
+      {
+        "exchange": "HOSE",
+        "quarter": "2026Q3",
+        "as_of": "2026-07-03",
+        "rows_in": 401,
+        "rows_kept": 145,
+        "dropped_missing_price": 256,
+        "newly_added_positives_kept": 2
+      },
+      {
+        "exchange": "HNX",
+        "quarter": "2026Q3",
+        "as_of": "2026-07-09",
+        "rows_in": 299,
+        "rows_kept": 79,
+        "dropped_missing_price": 220,
+        "newly_added_positives_kept": 5
+      }
+    ],
+    "tickers_missing_price_history_sample": [
+      "DLG",
+      "DMC",
+      "DNC",
+      "DNP",
+      "DPG",
+      "DPR",
+      "DQC",
+      "DRC",
+      "DRH",
+      "DRL",
+      "DS3",
+      "DSC",
+      "DSE",
+      "DSN",
+      "DST",
+      "DTA",
+      "DTG",
+      "DTK",
+      "DTL",
+      "DTT",
+      "DVP",
+      "DXS",
+      "DXV",
+      "EBS",
+      "ECI"
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+# Phase 2 Marginability Model Configuration
+# Zero hardcoded thresholds, windows, or hyper-parameters in Python:
+# all marginability modules load parameters from this file.
+
+model_version: "0.1.0"
+
+labels:
+  exchanges:
+    - HOSE
+    - HNX
+  # Minimum listing age (calendar days) for a common stock to be margin-eligible (~6 months).
+  min_listing_days: 180
+  # Adjacent full lists must be separated by at most this many calendar quarters (1 = strictly adjacent).
+  # Transitions spanning missing quarters (e.g. HNX 2023Q1, 2024Q2) are skipped (Review Focus 4).
+  max_quarter_gap: 1
+  # Non-common security filters (ETFs / closed-end funds).
+  etf_prefixes:
+    - FU
+    - E1V
+  common_stock_ticker_length: 3
+  # Secondary task (`removed_next`) is reported only when positives >= this threshold.
+  min_removed_positives_for_secondary: 50
+
+features:
+  # Calendar days of trailing OHLCV loaded before each as_of date (~285+ trading sessions for 250d drawdown).
+  price_lookback_days: 420
+  # Minimum observed trading sessions <= as_of within lookback window; rows below this are dropped & counted.
+  min_price_sessions: 1
+  # Disclosure count lookback windows (calendar days, strictly event_date <= as_of).
+  disclosure_windows_days:
+    - 90
+    - 180
+    - 365
+  # Lookback window (calendar days) for latest exchange status flags as of t.
+  status_lookback_days: 365
+  # Exchange status event types ordered from lowest to highest severity (for same-day tie-breaking).
+  status_event_types:
+    - warning
+    - control
+    - restriction
+    - suspension
+  # Canonical disclosure event types tracked for window counts.
+  event_types:
+    - warning
+    - control
+    - restriction
+    - suspension
+    - audit_qualified
+    - audit_disclaimer
+    - audit_adverse
+    - late_filing
+    - loss_after_tax
+  # Rolling published-quarter windows for net income aggregation (strictly public_date <= as_of).
+  financial_quarter_windows:
+    - 1
+    - 2
+    - 4
+  # Number of trailing official full lists (<= as_of) counted for prior-list membership history.
+  list_history_quarters: 8
+  # Trailing session count for nonzero-volume tradability / free-float proxy.
+  nonzero_volume_window: 20
+
+validation:
+  # Minimum training decision dates strictly before the first test fold (walk-forward).
+  min_train_decision_dates: 4
+  # Folds with fewer positives than this are flagged and excluded from macro averages (Review Focus 5).
+  min_fold_positives: 3
+  # Desk review budget (top-K ranked stocks per exchange per quarter).
+  review_budget_top_k: 20
+  random_state: 42
+
+models:
+  logistic_regression:
+    C: 1.0
+    max_iter: 1000
+    class_weight: "balanced"
+  hist_gradient_boosting:
+    max_iter: 200
+    max_depth: 4
+    learning_rate: 0.05
+    min_samples_leaf: 20
+    l2_regularization: 1.0
+    random_state: 42
+
+scoring:
+  top_n_scores: 50
+  top_reasons_count: 5
