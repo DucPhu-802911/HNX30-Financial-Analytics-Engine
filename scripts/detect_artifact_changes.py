@@ -22,6 +22,18 @@ DEFAULT_ARTIFACTS = [
     "data/vn_market_ohlcv_audit.json",
     "data/vn_market_ohlcv_quarantine.csv",
     "data/constituents",  # directory: dated VN30/HNX30 constituents snapshots (written only on change)
+    # Phase 1 point-in-time datasets (margin lists, full-market OHLCV, disclosures/financials, corporate actions)
+    "data/margin_ineligible_lists.csv",
+    "data/margin_lists_audit.json",
+    "data/full_market",  # directory: universe_history.csv + monthly year=YYYY/month=MM.parquet
+    "data/full_market_audit.json",
+    "data/full_market_quarantine.csv",
+    "data/disclosure_events.csv",
+    "data/financials_pit.csv",
+    "data/disclosures_audit.json",
+    "data/status_snapshots",  # directory: dated SSI adminStatus snapshots (written only on change)
+    "data/corporate_actions.csv",
+    "data/corporate_actions_audit.json",
     "web/public/data/dashboard_bundle.json",
     "web/public/data/tickers",  # directory: lazily-fetched per-ticker history files
     "docs/validation_report.md",
@@ -29,8 +41,9 @@ DEFAULT_ARTIFACTS = [
 ]
 VOLATILE_META_KEYS = {"generated_at", "build_run_id", "is_stale", "last_completed_session"}
 VOLATILE_BRIEF_KEYS = {"is_stale", "status"}
-# Crawl audit wall-clock fields (top level and inside `last_incremental_update`).
+# Crawl audit wall-clock fields (top level and inside nested audit sections).
 VOLATILE_AUDIT_KEYS = {"generated_at_utc", "crawl_seconds", "ran_at_utc", "seconds"}
+BINARY_EXTENSIONS = (".gz", ".parquet")
 _STALE_BANNER_RE = re.compile(r'[ \t]*<div class="stale-banner">.*?</div>[ \t]*\n?', re.DOTALL)
 _BRIEF_STATUS_RE = re.compile(r"Status:\s*(?:FRESH|STALE)\b")
 _MULTI_BLANK_RE = re.compile(r"\n(?:[ \t]*\n)+")
@@ -79,9 +92,21 @@ def normalize_bundle(text: str) -> Any:
         return data
     for k in VOLATILE_AUDIT_KEYS & set(data):
         data.pop(k, None)
-    if isinstance(data.get("last_incremental_update"), dict):
+    for nested_key in ("last_incremental_update", "last_daily_update", "last_incremental_check"):
+        if isinstance(data.get(nested_key), dict):
+            for k in VOLATILE_AUDIT_KEYS:
+                data[nested_key].pop(k, None)
+            data[nested_key].pop("as_of", None)
+            data[nested_key].pop("until", None)
+    if isinstance(data.get("hose"), dict):
         for k in VOLATILE_AUDIT_KEYS:
-            data["last_incremental_update"].pop(k, None)
+            data["hose"].pop(k, None)
+        data["hose"].pop("as_of", None)
+    if isinstance(data.get("ssi_snapshot"), dict) and not data["ssi_snapshot"].get("written", False):
+        data["ssi_snapshot"].pop("snapshot_date", None)
+        data.pop("until", None)
+    if data.get("mode") == "incremental":
+        data.pop("as_of", None)
     meta = data.get("meta")
     if isinstance(meta, dict):
         for k in VOLATILE_META_KEYS:
@@ -122,8 +147,8 @@ def is_meaningful_change(rel_path: str, old_text: Optional[str], new_text: str) 
 
 def _file_changed(rel: str, ref: str) -> bool:
     fp = REPO_ROOT / rel
-    if rel.endswith(".gz"):
-        # Written with gzip mtime=0, so identical content -> identical bytes.
+    if rel.endswith(BINARY_EXTENSIONS):
+        # Deterministic binary artifacts (gzip mtime=0, zstd parquet): identical content -> identical bytes.
         return _committed_bytes(rel, ref) != fp.read_bytes()
     return is_meaningful_change(rel, _committed_text(rel, ref), fp.read_text(encoding="utf-8"))
 

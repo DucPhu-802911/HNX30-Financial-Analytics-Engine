@@ -359,3 +359,112 @@ The `ohlcv_live` changes only **add** fields. Every field documented for `eod_cl
 - `briefs[].unusual_signals[].signal` is one of `FLOOR_LIMIT_HIT`, `CEILING_LIMIT_HIT`, `VOLUME_SPIKE` (`vol_ratio_20d >= 3.0`), `52W_LOW`, `52W_HIGH`, `DEEP_DRAWDOWN`, `VOLATILITY_SURGE` (priority order, one per ticker, at most 6). `briefs[].indices_summary` lists `VNINDEX`, `VN30`, `HNXINDEX`, `VN100_EW`.
 - `stress_test.scenarios[].id` values are `market_shock_10`, `re_fin_floor_lock`, `vn_crash_2022_2023`. The replay scenario also carries `ticker_shocks_pct` and `replay_window`.
 - `validation.by_exchange` breaks the scorecard's Top-10% flags down by exchange. `validation.legacy_walkforward.low_beta_top_holdings` is a liquidity disclosure for the unconstrained Low-Beta audit.
+
+---
+
+## Phase 1 Point-in-Time Market & Risk Datasets
+
+All Phase 1 datasets enforce strict provenance (`source_url` / `source` non-null HTTP(S) URL, UTC `fetched_at` where applicable), zero look-ahead visibility keys, and zero duplicate primary keys. Verified automatically by `tests/test_data_contracts_phase1.py`.
+
+### 1. Official Non-Marginable Lists (`data/margin_ineligible_lists.csv`)
+
+- **Producers:** `ingestion/margin_lists/hnx.py`, `ingestion/margin_lists/hose.py`, canonical schema & PIT query helper `ineligible_at(...)` in `ingestion/margin_lists/store.py`.
+- **Audit sidecar:** `data/margin_lists_audit.json` (HNX top-level + `hose` nested metrics).
+- **Point-in-time key:** `announce_date` (strictly unknown before `announce_date`, regardless of `effective_date`).
+- **Primary key:** `(announce_date, exchange, ticker, list_type)`.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `announce_date` | `string` (ISO `YYYY-MM-DD`) | Non-null; PIT visibility key |
+| `effective_date` | `string` (ISO `YYYY-MM-DD`) | Non-null |
+| `exchange` | `string` | `HNX \| HOSE` |
+| `ticker` | `string` | Non-empty uppercase symbol |
+| `list_type` | `string` | `full_list \| addition \| removal` (content-classified via `config/data_sources.yml → margin_lists.full_list_overlap_min`) |
+| `reason_code` | `string` | Non-empty pipe-separated canonical code(s) |
+| `reason_text` | `string` | Normalized Vietnamese exchange reason text |
+| `source_url` | `string` | Non-null HTTP(S) source URL |
+| `fetched_at` | `string` (ISO UTC `YYYY-MM-DDTHH:MM:SSZ`) | Non-null |
+| `parse_method` | `string` | `xlsx \| xls \| json \| pdf_text \| ocr` |
+
+### 2. Full-Market Universe History (`data/full_market/universe_history.csv`)
+
+- **Producer:** `ingestion/full_market.py` (`--build-universe`).
+- **Primary key:** `(ticker, exchange, valid_from)`.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `ticker` | `string` | Non-empty uppercase symbol |
+| `exchange` | `string` | `HOSE \| HNX \| UPCoM` (stored uppercase `UPCOM`) |
+| `valid_from` | `string` (ISO `YYYY-MM-DD`) | First trading date on `exchange` (empty if unknown) |
+| `valid_to` | `string` (ISO `YYYY-MM-DD`) | Empty while currently listed; closed on exchange transfer / delisting / UPCoM exit |
+| `source` | `string` | Non-null HTTP(S) exchange directory endpoint URL |
+
+### 3. Full-Market Monthly OHLCV (`data/full_market/year=YYYY/month=MM.parquet`)
+
+- **Producer:** `ingestion/full_market.py` (`--backfill`, `--merge-shards`, `--daily`); reader `load_full_market(start, end)`.
+- **Audit & quarantine sidecars:** `data/full_market_audit.json`, `data/full_market_quarantine.csv`.
+- **Storage format:** Monthly-partitioned Apache Parquet (Zstandard level 3, deterministic ordering so identical data yields byte-identical files).
+- **Primary key:** `(ticker, date)` globally across all partitions; every row's `date` must match its `year=YYYY/month=MM` folder.
+
+| Column | Parquet Type | Constraints |
+|---|---|---|
+| `date` | `string` (ISO `YYYY-MM-DD`) | Matches partition `YYYY-MM`; completed ICT sessions only |
+| `ticker` | `string` | Non-empty uppercase symbol |
+| `exchange` | `string` | `HOSE \| HNX \| UPCOM` valid at `date` per `universe_history.csv` |
+| `open`, `high`, `low`, `close`, `adj_close` | `double` (`float64`) | Finite, strictly `> 0`; `low <= min(open, close)` and `max(open, close) <= high` (thousand VND) |
+| `volume`, `value_vnd` | `int64` | `>= 0` (order-matched shares and VND value) |
+| `source` | `string` | `cafef \| vndirect_gapfill` |
+| `source_url` | `string` | Non-null HTTP(S) API endpoint URL |
+| `fetched_at` | `string` (ISO UTC `YYYY-MM-DDTHH:MM:SSZ`) | Non-null; preserved on unchanged rows |
+
+### 4. Disclosures & Trading-Status Events (`data/disclosure_events.csv`)
+
+- **Producer:** `ingestion/disclosures.py`; PIT helper `events_known_at(events, as_of, lookback_days)`.
+- **Audit sidecar:** `data/disclosures_audit.json`.
+- **Point-in-time key:** `event_date` (strictly `<= as_of`).
+- **Primary key:** `(event_date, ticker, exchange, event_type, source_url, detail)`.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `event_date` | `string` (ISO `YYYY-MM-DD`) | Non-null; PIT visibility key |
+| `ticker` | `string` | Non-empty uppercase symbol |
+| `exchange` | `string` | `HOSE \| HNX \| UPCOM` |
+| `event_type` | `string` | `warning \| control \| restriction \| suspension \| audit_qualified \| audit_disclaimer \| audit_adverse \| late_filing \| loss_after_tax` |
+| `detail` | `string` | Non-empty normalized notice title / status summary |
+| `source_url` | `string` | Non-null HTTP(S) source URL |
+| `fetched_at` | `string` (ISO UTC `YYYY-MM-DDTHH:MM:SSZ`) | Non-null |
+
+### 5. Point-in-Time Financial Statements (`data/financials_pit.csv`)
+
+- **Producer:** `ingestion/disclosures.py` (Vietcap IQ `INCOME_STATEMENT`); PIT helper `financials_known_at(financials, as_of)`.
+- **Point-in-time key:** `public_date` (strictly invisible before `public_date`, regardless of fiscal `period`).
+- **Primary key:** `(ticker, period)`.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `ticker` | `string` | Non-empty uppercase symbol |
+| `period` | `string` | Matches `^\d{4}(?:Q[1-4])?$` (quarterly `YYYYQn` or annual `YYYY`) |
+| `public_date` | `string` (ISO `YYYY-MM-DD`) | Non-null; PIT visibility key |
+| `revenue`, `net_income`, `net_income_parent` | `float64` (nullable) | VND values from income statement |
+| `source_url` | `string` | Non-null HTTP(S) Vietcap IQ endpoint URL |
+| `fetched_at` | `string` (ISO UTC `YYYY-MM-DDTHH:MM:SSZ`) | Non-null |
+
+### 6. Daily SSI Trading-Status Archive (`data/status_snapshots/YYYY-MM-DD.json`)
+
+- **Producer:** `ingestion/disclosures.py` (`archive_ssi_status_snapshot`); written only when the HOSE+HNX `adminStatus`/`tradingStatus` map changes relative to the latest archived snapshot.
+- **Schema:** Top-level JSON keys `snapshot_date` (`YYYY-MM-DD`, matching filename), `fetched_at` (ISO UTC), `ticker_count` (`int == len(statuses)`), `non_normal_count` (`int`), and `statuses` mapping `{TICKER: {exchange, adminStatus, tradingStatus, stockType}}`.
+
+### 7. Corporate Actions (`data/corporate_actions.csv`)
+
+- **Producer:** `ingestion/corporate_actions.py`; adjustment verification helper `check_adjustment(ohlcv, actions, tol_pct)` using `config/data_sources.yml → corporate_actions.tol_pct` (`0.75%`).
+- **Audit sidecar:** `data/corporate_actions_audit.json` (reports observed vs theoretical ex-date `adj_close` mismatches; never auto-fixes OHLCV).
+- **Primary key:** `(ex_date, ticker, action_type, ratio_or_amount)`.
+
+| Column | Type | Constraints |
+|---|---|---|
+| `ex_date` | `string` (ISO `YYYY-MM-DD`) | Non-null ex-rights / ex-dividend date (`GDKHQ`) |
+| `ticker` | `string` | Non-empty uppercase symbol |
+| `action_type` | `string` | `cash_dividend \| stock_dividend \| bonus \| rights \| split` |
+| `ratio_or_amount` | `string` | Non-empty normalized ratio or VND/share amount (e.g. `1000 VND/share`, `100:15`, `1:1 @ 10000 VND`) |
+| `source_url` | `string` | Non-null HTTP(S) CafeF event URL |
+| `fetched_at` | `string` (ISO UTC `YYYY-MM-DDTHH:MM:SSZ`) | Non-null |

@@ -8,6 +8,14 @@ name: Daily EOD Market Ingestion & Medallion Sync
 #      stored adj_close; anything inconsistent leaves that ticker un-advanced for the day).
 #   2. Rebuild dashboard_bundle.json + per-ticker files (web/public/data/tickers/*.json),
 #      docs/validation_report.md and the latest brief HTML from the refreshed dataset.
+#   2b. Non-fatal Phase 1 fast daily steps (before publish, total ~2-3 min):
+#      - HNX non-marginable list check (Mondays & workflow_dispatch)
+#      - HOSE non-marginable list daily JSON sync (--daily)
+#      - Disclosures & SSI trading-status daily sync (--daily)
+#      - Corporate actions incremental sync (tickers with events in last 30d + new pages)
+#      Heavy steps (~35 min full-market OHLCV incremental + weekly 711-ticker Vietcap/CA sweeps)
+#      run in .github/workflows/daily_phase1_heavy.yml at 20:17 ICT weekdays to stay within
+#      this job's 45-minute budget and keep the 16:23 ICT dashboard publish fast.
 #   3. [publish enabled]       Commit artifacts back to main ONLY when their content changed
 #                              (ignoring wall-clock fields). The push triggers Render auto-deploy of the
 #                              Static Site (vn-market-risk-workspace) and the FastAPI service.
@@ -89,6 +97,42 @@ jobs:
 
       - name: Rebuild dashboard bundle, per-ticker files & validation report
         run: python scripts/build_dashboard_data.py
+
+      - name: HNX non-marginable list check (weekly Mondays, non-fatal)
+        continue-on-error: true
+        run: |
+          if [ "$(date -u +%u)" = "1" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if ! python -m ingestion.margin_lists.hnx --incremental; then
+              echo "::warning::HNX non-marginable list check failed (non-fatal)"
+              exit 1
+            fi
+          else
+            echo "Skipping HNX weekly list check (runs Mondays or workflow_dispatch)."
+          fi
+
+      - name: HOSE non-marginable list daily sync (non-fatal)
+        continue-on-error: true
+        run: |
+          if ! python -m ingestion.margin_lists.hose --daily; then
+            echo "::warning::HOSE non-marginable list daily sync failed (non-fatal)"
+            exit 1
+          fi
+
+      - name: Disclosures & SSI trading-status daily sync (non-fatal)
+        continue-on-error: true
+        run: |
+          if ! python -m ingestion.disclosures --daily --lookback-days 14; then
+            echo "::warning::Disclosures & status daily sync failed (non-fatal)"
+            exit 1
+          fi
+
+      - name: Corporate actions incremental sync (30d active tickers + new pages, non-fatal)
+        continue-on-error: true
+        run: |
+          if ! python -m ingestion.corporate_actions --incremental --lookback-days 30; then
+            echo "::warning::Corporate actions incremental sync failed (non-fatal)"
+            exit 1
+          fi
 
       - name: Commit refreshed artifacts (auto-redeploys Render)
         id: publish

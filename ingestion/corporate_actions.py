@@ -22,7 +22,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 import json
 import logging
@@ -52,6 +52,8 @@ DEFAULT_BRONZE_DIR = _REPO_ROOT / "data" / "bronze_corporate_actions"
 DEFAULT_OUTPUT_PATH = _REPO_ROOT / "data" / "corporate_actions.csv"
 DEFAULT_AUDIT_PATH = _REPO_ROOT / "data" / "corporate_actions_audit.json"
 DEFAULT_OHLCV_PATH = _REPO_ROOT / "data" / "vn_market_ohlcv.csv.gz"
+DEFAULT_OHLCV_AUDIT_PATH = _REPO_ROOT / "data" / "vn_market_ohlcv_audit.json"
+DEFAULT_DISCLOSURE_EVENTS_PATH = _REPO_ROOT / "data" / "disclosure_events.csv"
 
 BROWSER_HEADERS: dict[str, str] = {
     "User-Agent": (
@@ -1130,10 +1132,276 @@ def crawl_corporate_actions(
     return summary
 
 
+def select_recent_event_tickers(
+    *,
+    as_of: date,
+    lookback_days: int = 30,
+    corporate_actions_path: Path | str | None = DEFAULT_OUTPUT_PATH,
+    disclosure_events_path: Path | str | None = DEFAULT_DISCLOSURE_EVENTS_PATH,
+    ohlcv_audit_path: Path | str | None = DEFAULT_OHLCV_AUDIT_PATH,
+) -> list[str]:
+    """Select tickers with events in the last `lookback_days` (corporate actions, disclosures, or OHLCV rescales)."""
+    cutoff = (as_of - timedelta(days=max(1, int(lookback_days)))).isoformat()
+    selected: set[str] = set()
+
+    if corporate_actions_path is not None and Path(corporate_actions_path).exists():
+        ca_df = pd.read_csv(corporate_actions_path, dtype=str)
+        if not ca_df.empty and {"ex_date", "ticker"}.issubset(ca_df.columns):
+            recent = ca_df.loc[ca_df["ex_date"].fillna("") >= cutoff, "ticker"]
+            selected.update(str(t).strip().upper() for t in recent.dropna().tolist() if str(t).strip())
+
+    if disclosure_events_path is not None and Path(disclosure_events_path).exists():
+        ev_df = pd.read_csv(disclosure_events_path, dtype=str)
+        if not ev_df.empty and {"event_date", "ticker"}.issubset(ev_df.columns):
+            recent = ev_df.loc[ev_df["event_date"].fillna("") >= cutoff, "ticker"]
+            selected.update(str(t).strip().upper() for t in recent.dropna().tolist() if str(t).strip())
+
+    if ohlcv_audit_path is not None and Path(ohlcv_audit_path).exists():
+        try:
+            audit_obj = json.loads(Path(ohlcv_audit_path).read_text(encoding="utf-8"))
+            last_upd = audit_obj.get("last_incremental_update") if isinstance(audit_obj, dict) else None
+            per_tk = last_upd.get("per_ticker") if isinstance(last_upd, dict) else None
+            if isinstance(per_tk, dict):
+                for tk, rep in per_tk.items():
+                    if isinstance(rep, dict) and rep.get("status") == "rescaled_and_appended":
+                        selected.add(str(tk).strip().upper())
+        except (OSError, ValueError):
+            pass
+
+    return sorted(selected)
+
+
+def crawl_corporate_actions_incremental(
+    tickers: Sequence[str] | None = None,
+    *,
+    as_of: date | None = None,
+    lookback_days: int = 30,
+    all_tickers: bool = False,
+    since: date | str = "2018-01-01",
+    universe_path: Path | str = DEFAULT_UNIVERSE_PATH,
+    output_path: Path | str = DEFAULT_OUTPUT_PATH,
+    bronze_dir: Path | str = DEFAULT_BRONZE_DIR,
+    audit_path: Path | str = DEFAULT_AUDIT_PATH,
+    ohlcv_path: Path | str | None = DEFAULT_OHLCV_PATH,
+    disclosure_events_path: Path | str | None = DEFAULT_DISCLOSURE_EVENTS_PATH,
+    ohlcv_audit_path: Path | str | None = DEFAULT_OHLCV_AUDIT_PATH,
+    config_path: Path | str | None = None,
+    max_rps: float | None = None,
+    max_pages: int | None = None,
+    session: Any = None,
+    monotonic: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Incremental corporate actions update: active tickers (last `lookback_days`) + new pages only, merged into existing CSV."""
+    cfg = load_corporate_actions_config(config_path)
+    eff_rps = min(max(float(max_rps if max_rps is not None else cfg["max_rps"]), 0.1), 1.0)
+    eff_max_pages = int(max_pages if max_pages is not None else cfg["max_pages"])
+    as_of_dt = as_of or date.today()
+    since_dt = (
+        since
+        if isinstance(since, date)
+        else datetime.strptime(str(since), "%Y-%m-%d").date()
+    )
+    since_str = since_dt.isoformat()
+
+    out_path = Path(output_path)
+    existing_df = (
+        pd.read_csv(out_path, dtype=str)[CORPORATE_ACTION_COLUMNS]
+        if out_path.exists()
+        else pd.DataFrame(columns=CORPORATE_ACTION_COLUMNS)
+    )
+
+    if tickers is not None:
+        ticker_list = sorted({str(t).strip().upper() for t in tickers if str(t).strip()})
+    elif all_tickers or existing_df.empty:
+        ticker_list = load_universe_tickers(universe_path)
+    else:
+        ticker_list = select_recent_event_tickers(
+            as_of=as_of_dt,
+            lookback_days=lookback_days,
+            corporate_actions_path=out_path,
+            disclosure_events_path=disclosure_events_path,
+            ohlcv_audit_path=ohlcv_audit_path,
+        )
+
+    existing_max_ex: dict[str, date] = {}
+    if not existing_df.empty:
+        for tk, grp in existing_df.groupby("ticker", sort=False):
+            mx = str(grp["ex_date"].max() or "").strip()[:10]
+            try:
+                existing_max_ex[str(tk).strip().upper()] = date.fromisoformat(mx)
+            except ValueError:
+                pass
+
+    b_dir = Path(bronze_dir)
+    b_dir.mkdir(parents=True, exist_ok=True)
+    aud_path = Path(audit_path)
+
+    sess = session
+    if sess is None:
+        sess = requests.Session()
+        sess.headers.update(BROWSER_HEADERS)
+
+    pacer = _HostPacer(max_rps=eff_rps, monotonic=monotonic, sleep=sleep)
+    t0 = monotonic()
+
+    incoming_frames: list[pd.DataFrame] = []
+    failures: list[dict[str, Any]] = []
+    fetched_live_pages = 0
+
+    for tk in ticker_list:
+        prev_max = existing_max_ex.get(tk)
+        stop_date = (
+            max(since_dt, prev_max - timedelta(days=max(1, int(lookback_days))))
+            if prev_max is not None
+            else since_dt
+        )
+        for pg in range(1, eff_max_pages + 1):
+            fetched_ts = _utc_now_iso()
+            try:
+                html = _fetch_cafef_events_page(
+                    sess,
+                    tk,
+                    pg,
+                    pacer=pacer,
+                    page_size=cfg["page_size"],
+                    timeout_s=cfg["timeout_s"],
+                    max_retries=cfg["max_retries"],
+                    backoff_base_s=cfg["backoff_base_s"],
+                    sleep=sleep,
+                )
+            except Exception as exc:  # noqa: BLE001 — fail soft per ticker
+                failures.append({"ticker": tk, "page": pg, "error": str(exc)})
+                logger.warning("CafeF incremental fetch failed for %s p%d: %s", tk, pg, exc)
+                break
+            fetched_live_pages += 1
+            (b_dir / f"cafef_{tk}_p{pg}.html").write_text(html, encoding="utf-8")
+
+            items, oldest_post = extract_cafef_event_items(html)
+            df_pg = parse_cafef_events_html(html, tk, fetched_at=fetched_ts, since=since_dt)
+            if not df_pg.empty:
+                incoming_frames.append(df_pg)
+
+            # Stop once we reach a short page or already-covered history (only fetch new pages)
+            if len(items) < CAFEF_EFFECTIVE_PAGE_SIZE:
+                break
+            if oldest_post is not None and oldest_post < stop_date:
+                break
+
+    parts: list[pd.DataFrame] = []
+    if not existing_df.empty:
+        parts.append(existing_df[CORPORATE_ACTION_COLUMNS])
+    if incoming_frames:
+        parts.append(pd.concat(incoming_frames, ignore_index=True)[CORPORATE_ACTION_COLUMNS])
+
+    if parts:
+        # Existing rows first so keep="first" preserves original fetched_at on unchanged keys
+        out_df = (
+            pd.concat(parts, ignore_index=True)
+            .drop_duplicates(
+                subset=["ex_date", "ticker", "action_type", "ratio_or_amount"],
+                keep="first",
+            )
+            .sort_values(["ex_date", "ticker", "action_type", "ratio_or_amount"])
+            .reset_index(drop=True)
+        )
+    else:
+        out_df = pd.DataFrame(columns=CORPORATE_ACTION_COLUMNS)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_df.to_csv(out_path, index=False)
+
+    adj_summary: dict[str, Any] = {
+        "ohlcv_path": None,
+        "tol_pct": cfg["tol_pct"],
+        "evaluated_ex_dates": 0,
+        "matches_count": 0,
+        "mismatches_count": 0,
+        "mismatches": [],
+    }
+    if ohlcv_path is not None and Path(ohlcv_path).exists():
+        op = Path(ohlcv_path)
+        ohlcv_df = pd.read_csv(op)
+        evaluated = evaluate_adjustments(ohlcv_df, out_df, config_path=config_path)
+        mismatches = (
+            evaluated.loc[evaluated["status"] == "MISMATCH"].reset_index(drop=True)
+            if not evaluated.empty
+            else pd.DataFrame(columns=ADJUSTMENT_CHECK_COLUMNS)
+        )
+        rel_ohlcv = (
+            op.resolve().relative_to(_REPO_ROOT).as_posix()
+            if op.resolve().is_relative_to(_REPO_ROOT)
+            else op.name
+        )
+        adj_summary = {
+            "ohlcv_path": rel_ohlcv,
+            "tol_pct": cfg["tol_pct"],
+            "evaluated_ex_dates": int(len(evaluated)),
+            "matches_count": int((evaluated["status"] == "MATCH").sum()) if not evaluated.empty else 0,
+            "mismatches_count": int(len(mismatches)),
+            "mismatches": mismatches.to_dict(orient="records"),
+        }
+
+    by_action_type = (
+        {str(k): int(v) for k, v in sorted(out_df["action_type"].value_counts().items())}
+        if not out_df.empty
+        else {}
+    )
+    summary: dict[str, Any] = {
+        "generated_at_utc": _utc_now_iso(),
+        "mode": "incremental",
+        "as_of": as_of_dt.isoformat(),
+        "lookback_days": int(lookback_days),
+        "all_tickers": bool(all_tickers),
+        "source": "cafef_corporate_actions",
+        "endpoint": CAFEF_EVENTS_URL,
+        "since": since_str,
+        "max_rps": eff_rps,
+        "max_pages": eff_max_pages,
+        "tickers_requested": len(ticker_list),
+        "tickers_with_actions": int(out_df["ticker"].nunique()) if not out_df.empty else 0,
+        "fetched_live_pages": fetched_live_pages,
+        "new_rows": max(0, int(len(out_df)) - int(len(existing_df))),
+        "total_rows": int(len(out_df)),
+        "unique_tickers": int(out_df["ticker"].nunique()) if not out_df.empty else 0,
+        "date_range": (
+            [str(out_df["ex_date"].min()), str(out_df["ex_date"].max())]
+            if not out_df.empty
+            else [None, None]
+        ),
+        "by_action_type": by_action_type,
+        "failures_count": len(failures),
+        "failures": failures,
+        "adjustment_check": adj_summary,
+        "crawl_seconds": round(monotonic() - t0, 1),
+    }
+
+    aud_path.parent.mkdir(parents=True, exist_ok=True)
+    aud_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    return summary
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Crawl CafeF corporate actions and verify OHLCV adj_close adjustments."
     )
+    parser.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Incremental daily update: only tickers with events in the last --lookback-days plus new pages, merged into existing CSV.",
+    )
+    parser.add_argument(
+        "--lookback-days",
+        type=int,
+        default=30,
+        help="Recent-event window in calendar days for --incremental (default: 30).",
+    )
+    parser.add_argument(
+        "--all-tickers",
+        action="store_true",
+        help="With --incremental: sweep page 1 (+ new pages) across all universe tickers.",
+    )
+    parser.add_argument("--as-of", default=None, help="Reference date YYYY-MM-DD for --incremental (default: today).")
     parser.add_argument("--since", default="2018-01-01", help="Earliest ex_date YYYY-MM-DD (default: 2018-01-01)")
     parser.add_argument("--universe", default=str(DEFAULT_UNIVERSE_PATH), help="Universe CSV with `ticker` column.")
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT_PATH), help="Output corporate_actions.csv path.")
@@ -1150,20 +1418,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--only", nargs="*", default=None, help="Restrict crawl to specific ticker(s).")
     args = parser.parse_args(argv)
 
-    summary = crawl_corporate_actions(
-        tickers=args.only,
-        since=args.since,
-        universe_path=args.universe,
-        output_path=args.output,
-        bronze_dir=args.bronze_dir,
-        audit_path=args.audit,
-        ohlcv_path=args.ohlcv,
-        config_path=args.config,
-        max_rps=args.max_rps,
-        max_pages=args.max_pages,
-        resume=args.resume,
-        use_cache=args.use_cache,
-    )
+    if args.incremental:
+        summary = crawl_corporate_actions_incremental(
+            tickers=args.only,
+            as_of=date.fromisoformat(args.as_of) if args.as_of else None,
+            lookback_days=args.lookback_days,
+            all_tickers=args.all_tickers,
+            since=args.since,
+            universe_path=args.universe,
+            output_path=args.output,
+            bronze_dir=args.bronze_dir,
+            audit_path=args.audit,
+            ohlcv_path=args.ohlcv,
+            config_path=args.config,
+            max_rps=args.max_rps,
+            max_pages=args.max_pages,
+        )
+    else:
+        summary = crawl_corporate_actions(
+            tickers=args.only,
+            since=args.since,
+            universe_path=args.universe,
+            output_path=args.output,
+            bronze_dir=args.bronze_dir,
+            audit_path=args.audit,
+            ohlcv_path=args.ohlcv,
+            config_path=args.config,
+            max_rps=args.max_rps,
+            max_pages=args.max_pages,
+            resume=args.resume,
+            use_cache=args.use_cache,
+        )
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     return 0
 

@@ -1342,6 +1342,45 @@ def _display_path(path: Path | None) -> str:
         return path.as_posix()
 
 
+def _merge_events_preserving_fetched_at(
+    existing: pd.DataFrame,
+    incoming: pd.DataFrame,
+) -> pd.DataFrame:
+    """Merge incoming disclosure events onto existing rows without churning fetched_at on unchanged keys."""
+    if existing.empty:
+        return normalize_events_df(incoming)
+    if incoming.empty:
+        return normalize_events_df(existing)
+    # Keep existing rows first so normalize_events_df's drop_duplicates(keep="first") preserves fetched_at
+    combined = pd.concat([existing[DISCLOSURE_EVENT_COLUMNS], incoming[DISCLOSURE_EVENT_COLUMNS]], ignore_index=True)
+    return normalize_events_df(combined)
+
+
+def _merge_financials_preserving_fetched_at(
+    existing: pd.DataFrame,
+    incoming: pd.DataFrame,
+) -> pd.DataFrame:
+    """Merge incoming PIT financials onto existing rows, preserving fetched_at when values are unchanged."""
+    if existing.empty:
+        return normalize_financials_df(incoming)
+    if incoming.empty:
+        return normalize_financials_df(existing)
+    ext = normalize_financials_df(existing).set_index(["ticker", "period"])
+    inc = normalize_financials_df(incoming).set_index(["ticker", "period"])
+    shared = inc.index.intersection(ext.index)
+    if len(shared) > 0:
+        same = ext.loc[shared, "public_date"] == inc.loc[shared, "public_date"]
+        for col in ("revenue", "net_income", "net_income_parent"):
+            a = pd.to_numeric(ext.loc[shared, col], errors="coerce")
+            b = pd.to_numeric(inc.loc[shared, col], errors="coerce")
+            same &= (a.isna() & b.isna()) | ((a - b).abs() <= 1e-6)
+        unchanged_idx = shared[same]
+        if len(unchanged_idx) > 0:
+            inc.loc[unchanged_idx, "fetched_at"] = ext.loc[unchanged_idx, "fetched_at"]
+    combined = pd.concat([ext.reset_index(), inc.reset_index()], ignore_index=True)
+    return normalize_financials_df(combined)
+
+
 def run_disclosures_pipeline(
     *,
     issuer_since: date = date(2025, 5, 5),
@@ -1356,15 +1395,22 @@ def run_disclosures_pipeline(
     audit_out: Path | str = DEFAULT_AUDIT_PATH,
     use_cache: bool = True,
     max_rps: float = 1.0,
+    daily: bool = False,
+    lookback_days: int = 14,
+    include_financials: bool = True,
     session: Any = None,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
-    """Run full disclosures + SSI status + Vietcap IQ point-in-time financials ingestion."""
+    """Run full or daily incremental disclosures + SSI status + optional Vietcap IQ PIT financials."""
     end_date = until or date.today()
     fetched_at = _utc_now_iso()
     b_dir = Path(bronze_dir)
     b_dir.mkdir(parents=True, exist_ok=True)
+
+    eff_issuer_since = (end_date - timedelta(days=max(1, int(lookback_days)))) if daily else issuer_since
+    eff_viol_since = (end_date - timedelta(days=max(1, int(lookback_days)))) if daily else violations_since
+    eff_use_cache = False if daily else use_cache
 
     client = PoliteHttpClient(
         session=session,
@@ -1373,14 +1419,18 @@ def run_disclosures_pipeline(
         monotonic=monotonic,
     )
 
-    logger.info("1/4 Fetching HOSE issuer news (>=%s) and violations (>=%s)...", issuer_since, violations_since)
+    logger.info(
+        "1/4 Fetching HOSE issuer news (>=%s) and violations (>=%s)...",
+        eff_issuer_since,
+        eff_viol_since,
+    )
     hsx_issuer_df, hsx_viol_df, hsx_news_meta, hsx_news_failures = fetch_hsx_news(
         client,
-        issuer_since=issuer_since,
-        violations_since=violations_since,
+        issuer_since=eff_issuer_since,
+        violations_since=eff_viol_since,
         until=end_date,
         bronze_dir=b_dir,
-        use_cache=use_cache,
+        use_cache=eff_use_cache,
         fetched_at=fetched_at,
     )
 
@@ -1388,7 +1438,7 @@ def run_disclosures_pipeline(
     hsx_status_df, hsx_status_failures = fetch_hsx_stock_status(
         client,
         bronze_dir=b_dir,
-        use_cache=use_cache,
+        use_cache=eff_use_cache,
         fetched_at=fetched_at,
     )
 
@@ -1397,7 +1447,7 @@ def run_disclosures_pipeline(
         client,
         snapshot_date=end_date,
         bronze_dir=b_dir,
-        use_cache=use_cache,
+        use_cache=eff_use_cache,
         fetched_at=fetched_at,
     )
     snapshot_path, snapshot_changed = (None, False)
@@ -1409,16 +1459,38 @@ def run_disclosures_pipeline(
             fetched_at=fetched_at,
         )
 
-    tickers = load_universe_tickers(universe_path)
-    logger.info("4/4 Fetching Vietcap IQ INCOME_STATEMENT (%d+) for %d tickers...", min_year, len(tickers))
-    fin_df, vc_loss_df, vc_stats, vc_failures = fetch_vietcap_financials(
-        client,
-        tickers,
-        min_year=min_year,
-        bronze_dir=b_dir,
-        use_cache=use_cache,
-        fetched_at=fetched_at,
-    )
+    audit_path = Path(audit_out)
+    prev_audit: dict[str, Any] = {}
+    if audit_path.exists():
+        try:
+            loaded = json.loads(audit_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                prev_audit = loaded
+        except json.JSONDecodeError:
+            prev_audit = {}
+
+    fin_path = Path(financials_out)
+    if include_financials:
+        tickers = load_universe_tickers(universe_path)
+        logger.info("4/4 Fetching Vietcap IQ INCOME_STATEMENT (%d+) for %d tickers...", min_year, len(tickers))
+        fin_df, vc_loss_df, vc_stats, vc_failures = fetch_vietcap_financials(
+            client,
+            tickers,
+            min_year=min_year,
+            bronze_dir=b_dir,
+            use_cache=eff_use_cache,
+            fetched_at=fetched_at,
+        )
+        if daily and fin_path.exists():
+            existing_fin = pd.read_csv(fin_path, dtype=str)
+            fin_df = _merge_financials_preserving_fetched_at(existing_fin, fin_df)
+        fin_path.parent.mkdir(parents=True, exist_ok=True)
+        fin_df.to_csv(fin_path, index=False)
+    else:
+        logger.info("4/4 Skipping Vietcap IQ financials crawl (--daily without --include-financials).")
+        vc_loss_df = pd.DataFrame(columns=DISCLOSURE_EVENT_COLUMNS)
+        vc_stats = dict(prev_audit.get("financials_coverage") or {})
+        vc_failures = []
 
     # Combine all event sources into canonical disclosure_events.csv
     event_parts = [
@@ -1426,19 +1498,21 @@ def run_disclosures_pipeline(
         for df in (hsx_issuer_df, hsx_viol_df, hsx_status_df, ssi_events_df, vc_loss_df)
         if not df.empty
     ]
-    all_events_df = (
+    new_events_df = (
         normalize_events_df(pd.concat(event_parts, ignore_index=True))
         if event_parts
         else pd.DataFrame(columns=DISCLOSURE_EVENT_COLUMNS)
     )
 
     events_path = Path(events_out)
+    if daily and events_path.exists():
+        existing_events = pd.read_csv(events_path, dtype=str)
+        all_events_df = _merge_events_preserving_fetched_at(existing_events, new_events_df)
+    else:
+        all_events_df = new_events_df
+
     events_path.parent.mkdir(parents=True, exist_ok=True)
     all_events_df.to_csv(events_path, index=False)
-
-    fin_path = Path(financials_out)
-    fin_path.parent.mkdir(parents=True, exist_ok=True)
-    fin_df.to_csv(fin_path, index=False)
 
     # Track per-source counts (both pre-dedup per feed and final CSV by source URL host)
     rows_by_feed = {
@@ -1472,8 +1546,9 @@ def run_disclosures_pipeline(
 
     audit: dict[str, Any] = {
         "generated_at_utc": fetched_at,
-        "issuer_since": issuer_since.isoformat(),
-        "violations_since": violations_since.isoformat(),
+        "mode": "daily" if daily else "full",
+        "issuer_since": eff_issuer_since.isoformat(),
+        "violations_since": eff_viol_since.isoformat(),
         "until": end_date.isoformat(),
         "min_year": int(min_year),
         "disclosure_events_total": int(len(all_events_df)),
@@ -1488,8 +1563,8 @@ def run_disclosures_pipeline(
             "written": snapshot_changed,
             "path": _display_path(snapshot_path),
             "latest_snapshot": _display_path(
-                Path(snapshots_dir) / f"{end_date.isoformat()}.json"
-                if (Path(snapshots_dir) / f"{end_date.isoformat()}.json").exists()
+                max(Path(snapshots_dir).glob("*.json"), default=None)
+                if Path(snapshots_dir).exists()
                 else None
             ),
         },
@@ -1499,7 +1574,6 @@ def run_disclosures_pipeline(
         "warnings": client.warnings,
     }
 
-    audit_path = Path(audit_out)
     _atomic_write_text(audit_path, json.dumps(audit, ensure_ascii=False, indent=2))
     return audit
 
@@ -1508,6 +1582,22 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(
         description="Crawl HOSE disclosures, SSI status snapshots, and Vietcap IQ PIT financials."
+    )
+    parser.add_argument(
+        "--daily",
+        action="store_true",
+        help="Daily incremental update (recent HOSE news/status + SSI snapshot, merges into existing CSVs, skips Vietcap unless --include-financials)",
+    )
+    parser.add_argument(
+        "--lookback-days",
+        type=int,
+        default=14,
+        help="Trailing calendar days for HOSE news/violations in --daily mode (default: 14)",
+    )
+    parser.add_argument(
+        "--include-financials",
+        action="store_true",
+        help="Also refresh Vietcap IQ PIT financials in --daily mode (for weekly sweeps)",
     )
     parser.add_argument("--issuer-since", default="2025-05-05", help="HOSE issuer news start date YYYY-MM-DD")
     parser.add_argument("--violations-since", default="2021-12-22", help="HOSE violations start date YYYY-MM-DD")
@@ -1527,6 +1617,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    include_fin = args.include_financials if args.daily else True
     audit = run_disclosures_pipeline(
         issuer_since=date.fromisoformat(args.issuer_since),
         violations_since=date.fromisoformat(args.violations_since),
@@ -1540,6 +1631,9 @@ def main(argv: list[str] | None = None) -> int:
         audit_out=Path(args.audit_out),
         use_cache=not args.no_cache,
         max_rps=args.max_rps,
+        daily=args.daily,
+        lookback_days=args.lookback_days,
+        include_financials=include_fin,
     )
 
     summary = {

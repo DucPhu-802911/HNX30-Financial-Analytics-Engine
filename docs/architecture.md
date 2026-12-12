@@ -4,21 +4,34 @@
 
 ```mermaid
 flowchart LR
-    subgraph Sources["Vietnam EOD Market Feeds"]
-        CF["CafeF PriceHistory API
-(Primary OHLCV)"]
+    subgraph Sources["Vietnam EOD Market Feeds & Regulatory Sources"]
+        CF["CafeF PriceHistory & Events API
+(OHLCV + Corporate Actions)"]
         VD["VNDirect dchart API
 (Cross-check, gap fill, OHLC repair)"]
+        EX["HOSE (api.hsx.vn) & HNX (hnx.vn)
+(Margin Lists, Disclosures, Universe)"]
+        BRK["SSI iBoard & Vietcap IQ
+(Trading Status + PIT Financials)"]
     end
 
     subgraph Ingest["Ingestion & Orchestration (GitHub Actions)"]
         CRAWL["crawl_expanded_universe.py
 full backfill, 103 symbols"]
-        INC["update_ohlcv_incremental.py
-45-day window, overlap-verified splice,
-corporate-action rescale"]
+        INC["daily_ingest.yml (16:23 & 19:37 ICT)
+update_ohlcv_incremental.py (103) +
+non-fatal Phase 1 fast daily steps:
+margin_lists, disclosures, corp_actions"]
+        HEAVY["daily_phase1_heavy.yml (20:17 ICT)
+full_market --daily (711 tickers, ~35m) +
+weekly sweeps (universe, Vietcap, CA)"]
         GZ["data/vn_market_ohlcv.csv.gz
 (+ audit JSON, quarantine CSV)"]
+        P1["Phase 1 PIT Datasets (data/)
+margin_ineligible_lists.csv
+full_market/year=YYYY/month=MM.parquet
+disclosure_events.csv · financials_pit.csv
+status_snapshots/ · corporate_actions.csv"]
         TRIG["trigger_databricks_job.py
 POST jobs/run-now (after commit)"]
     end
@@ -57,8 +70,16 @@ Jinja2 HTML + Numeric Guard"]
     VD --> CRAWL
     CF --> INC
     VD --> INC
+    EX --> INC
+    BRK --> INC
+    CF --> HEAVY
+    VD --> HEAVY
+    EX --> HEAVY
+    BRK --> HEAVY
     CRAWL --> GZ
     INC --> GZ
+    INC --> P1
+    HEAVY --> P1
     GZ -->|"Git checkout"| BR
     TRIG --> Medallion
     BR --> SI
@@ -74,7 +95,7 @@ Gold and the web bundle are produced by the same pandas core (`databricks/ohlcv_
 
 ## 2. Key Architectural Decisions
 1. **Strict Separation of Configuration and Code**:
-   - `config/risk_weights.yml`, `config/universe.yml`, and `config/alerts.yml` govern all quantitative parameters, exchange price bands (`HOSE 7% / HNX 10% / UPCoM 15%`), margin tier cutoffs, and alert thresholds.
+   - `config/risk_weights.yml`, `config/universe.yml`, `config/alerts.yml`, and `config/data_sources.yml` govern all quantitative parameters, exchange price bands (`HOSE 7% / HNX 10% / UPCoM 15%`), margin tier cutoffs, alert thresholds, margin-list classification overlap (`0.60`), and corporate-action adjustment tolerances (`0.75%`).
 2. **Dual-Mode Execution (Databricks Free Edition + Zero-Cost Offline Local Build)**:
    - `databricks/*.py` supports both `--mode spark` (Unity Catalog Delta tables via `databricks/job.yml`) and `--mode local` (pandas).
    - `scripts/build_dashboard_data.py` compiles a deterministic `web/public/data/dashboard_bundle.json` (0.58 MB; 0.09 MB gzip) plus one lazily loaded `web/public/data/tickers/{TICKER}.json` per stock (price history, 250 OHLCV bars, risk history), matching `docs/data_contract.md`, enabling instant static deployment of the React workspace alongside optional live FastAPI `/api/stress-test`.

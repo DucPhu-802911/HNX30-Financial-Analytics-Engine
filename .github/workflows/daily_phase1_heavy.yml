@@ -1,0 +1,134 @@
+name: Daily Phase 1 Heavy Ingestion (Full-Market OHLCV & Weekly Sweeps)
+
+# Split out of daily_ingest.yml so the 16:23 / 19:37 ICT dashboard publish stays ~5-6 min
+# inside its 45-minute budget.
+#
+# Flow (Mon-Fri 20:17 ICT = 13:17 UTC, idempotent, all ingestion steps non-fatal):
+#   1. [Mondays / manual sweep] Reconcile data/full_market/universe_history.csv against live HSX/HNX.
+#   2. [Daily weekdays]         Full-market OHLCV incremental refresh (711 tickers, ~35 min @ <=1 req/s).
+#   3. [Mondays / manual sweep] Weekly Vietcap IQ PIT financials refresh (~13 min @ <=1 req/s).
+#   4. [Mondays / manual sweep] Weekly full-universe corporate actions new-page sweep (~12 min @ <=1 req/s).
+#   5. [publish enabled]        Commit only changed Phase 1 artifacts back to main via detect_artifact_changes.py.
+
+on:
+  schedule:
+    # 20:17 ICT (13:17 UTC) Mon-Fri — off-peak minute, after daily_ingest.yml (19:37 ICT) finishes.
+    - cron: "17 13 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      lookback_days:
+        description: "Trailing window (calendar days) for full-market incremental OHLCV"
+        required: false
+        default: "45"
+      run_weekly_sweeps:
+        description: "Also run weekly full-universe sweeps (universe history, Vietcap financials, all-ticker corp actions)"
+        required: false
+        default: false
+        type: boolean
+      publish:
+        description: "Commit refreshed Phase 1 datasets back to main"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-phase1-heavy
+  cancel-in-progress: false
+
+env:
+  LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '45' }}
+
+jobs:
+  phase1-heavy-ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Reconcile full-market universe history (weekly Mondays, non-fatal)
+        continue-on-error: true
+        run: |
+          if [ "$(date -u +%u)" = "1" ] || [ "${{ github.event.inputs.run_weekly_sweeps }}" = "true" ]; then
+            if ! python -m ingestion.full_market --build-universe; then
+              echo "::warning::Full-market universe history reconciliation failed (non-fatal)"
+              exit 1
+            fi
+          else
+            echo "Skipping weekly universe reconciliation (runs Mondays or run_weekly_sweeps=true)."
+          fi
+
+      - name: Full-market OHLCV daily incremental refresh (711 tickers, non-fatal)
+        continue-on-error: true
+        run: |
+          if ! python -m ingestion.full_market --daily --lookback-days "$LOOKBACK_DAYS" --max-rps 1.0; then
+            echo "::warning::Full-market OHLCV daily incremental refresh failed (non-fatal)"
+            exit 1
+          fi
+
+      - name: Weekly Vietcap IQ PIT financials refresh (Mondays, non-fatal)
+        continue-on-error: true
+        run: |
+          if [ "$(date -u +%u)" = "1" ] || [ "${{ github.event.inputs.run_weekly_sweeps }}" = "true" ]; then
+            if ! python -m ingestion.disclosures --daily --lookback-days 14 --include-financials; then
+              echo "::warning::Weekly Vietcap IQ PIT financials refresh failed (non-fatal)"
+              exit 1
+            fi
+          else
+            echo "Skipping weekly Vietcap IQ financials refresh (runs Mondays or run_weekly_sweeps=true)."
+          fi
+
+      - name: Weekly full-universe corporate actions new-page sweep (Mondays, non-fatal)
+        continue-on-error: true
+        run: |
+          if [ "$(date -u +%u)" = "1" ] || [ "${{ github.event.inputs.run_weekly_sweeps }}" = "true" ]; then
+            if ! python -m ingestion.corporate_actions --incremental --all-tickers --lookback-days 30; then
+              echo "::warning::Weekly corporate actions full-universe sweep failed (non-fatal)"
+              exit 1
+            fi
+          else
+            echo "Skipping weekly corporate actions sweep (runs Mondays or run_weekly_sweeps=true)."
+          fi
+
+      - name: Commit refreshed Phase 1 heavy artifacts
+        id: publish
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          vars.PUBLISH_ARTIFACTS != 'false' &&
+          (github.event_name == 'schedule' || github.event.inputs.publish == 'true')
+        run: |
+          CHANGED=$(python scripts/detect_artifact_changes.py \
+            data/full_market \
+            data/full_market_audit.json \
+            data/full_market_quarantine.csv \
+            data/disclosure_events.csv \
+            data/financials_pit.csv \
+            data/disclosures_audit.json \
+            data/status_snapshots \
+            data/corporate_actions.csv \
+            data/corporate_actions_audit.json)
+          if [ -z "$CHANGED" ]; then
+            echo "No meaningful Phase 1 heavy artifact changes — nothing to publish."
+            exit 0
+          fi
+          echo "Publishing:"; echo "$CHANGED"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "$CHANGED" | xargs git add -A --
+          RUN_DATE=$(date -u +%Y-%m-%d)
+          git commit -m "chore(data): refresh Phase 1 full-market & weekly datasets (${RUN_DATE})"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "published=true" >> "$GITHUB_OUTPUT"

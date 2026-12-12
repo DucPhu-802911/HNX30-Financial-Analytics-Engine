@@ -477,6 +477,7 @@ def fetch_hnx_lists(
     session: Any = None,
     use_cache: bool = False,
     audit_out: dict[str, Any] | None = None,
+    initial_prev_full: set[str] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> pd.DataFrame:
@@ -555,7 +556,7 @@ def fetch_hnx_lists(
     filtered.sort(key=lambda n: (n.announce_date, n.article_id))
 
     frames: list[pd.DataFrame] = []
-    prev_full: set[str] = set()
+    prev_full: set[str] = {str(t).strip().upper() for t in initial_prev_full} if initial_prev_full else set()
     per_notice: list[dict[str, Any]] = []
     skipped_non_excel: list[dict[str, Any]] = []
     unparsed_notices: list[dict[str, Any]] = []
@@ -725,53 +726,127 @@ def fetch_hnx_lists(
     return out
 
 
+def _merge_hnx_incremental(existing_hnx: pd.DataFrame, incoming_hnx: pd.DataFrame) -> pd.DataFrame:
+    """Merge newly fetched HNX rows into existing HNX history, preserving fetched_at on unchanged rows."""
+    if incoming_hnx.empty:
+        return existing_hnx
+    if existing_hnx.empty:
+        return incoming_hnx
+    pk = ["announce_date", "exchange", "ticker", "list_type"]
+    ext = normalize_lists_df(existing_hnx)
+    inc = normalize_lists_df(incoming_hnx)
+    # Keep existing rows first so drop_duplicates(keep='first') preserves existing fetched_at on unchanged keys
+    merged = pd.concat([ext, inc], ignore_index=True)
+    merged = merged.drop_duplicates(subset=pk, keep="first")
+    return normalize_lists_df(merged)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(description="Crawl HNX official non-marginable securities lists.")
     parser.add_argument("--since", default="2018-01-01", help="Start date YYYY-MM-DD (default: 2018-01-01)")
     parser.add_argument("--until", default=None, help="End date YYYY-MM-DD (default: today)")
+    parser.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Check only recent HNX notices since last announce_date and merge without wiping history",
+    )
+    parser.add_argument(
+        "--lookback-days",
+        type=int,
+        default=90,
+        help="Fallback lookback days for --incremental when no HNX history exists (default: 90)",
+    )
     parser.add_argument("--output", default=str(DEFAULT_LISTS_PATH), help="Output canonical CSV path")
     parser.add_argument("--audit", default=str(DEFAULT_AUDIT_PATH), help="Output audit JSON path")
     parser.add_argument("--bronze-dir", default=str(DEFAULT_BRONZE_DIR), help="Raw cache directory")
     parser.add_argument("--use-cache", action="store_true", help="Reuse cached bronze files when available")
     args = parser.parse_args(argv)
 
-    since_date = date.fromisoformat(args.since)
     until_date = date.fromisoformat(args.until) if args.until else date.today()
-    audit: dict[str, Any] = {}
+    out_path = Path(args.output)
+    existing = load_lists(out_path) if out_path.exists() else pd.DataFrame(columns=MARGIN_LIST_COLUMNS)
+    other_ex = existing.loc[existing["exchange"] != "HNX"].copy()
+    existing_hnx = existing.loc[existing["exchange"] == "HNX"].copy()
 
+    initial_prev_full: set[str] | None = None
+    if args.incremental:
+        if not existing_hnx.empty:
+            last_ann = date.fromisoformat(str(existing_hnx["announce_date"].max()))
+            since_date = last_ann - timedelta(days=14)
+            full_rows = existing_hnx.loc[existing_hnx["list_type"] == "full_list"]
+            if not full_rows.empty:
+                latest_full_dt = str(full_rows["announce_date"].max())
+                initial_prev_full = set(
+                    full_rows.loc[full_rows["announce_date"] == latest_full_dt, "ticker"].tolist()
+                )
+        else:
+            since_date = until_date - timedelta(days=max(1, int(args.lookback_days)))
+    else:
+        since_date = date.fromisoformat(args.since)
+
+    audit: dict[str, Any] = {}
     hnx_df = fetch_hnx_lists(
         since=since_date,
         until=until_date,
         bronze_dir=Path(args.bronze_dir),
         use_cache=args.use_cache,
         audit_out=audit,
+        initial_prev_full=initial_prev_full,
     )
 
-    out_path = Path(args.output)
-    if out_path.exists():
-        existing = load_lists(out_path)
-        other_ex = existing.loc[existing["exchange"] != "HNX"]
-        combined = pd.concat([other_ex, hnx_df], ignore_index=True) if not other_ex.empty else hnx_df
+    if args.incremental:
+        final_hnx = _merge_hnx_incremental(existing_hnx, hnx_df)
+    elif hnx_df.empty and not existing_hnx.empty:
+        # Fail soft: never wipe committed HNX history if HNX is temporarily unreachable
+        final_hnx = existing_hnx
     else:
-        combined = hnx_df
+        final_hnx = hnx_df
 
+    combined = pd.concat([other_ex, final_hnx], ignore_index=True) if not other_ex.empty else final_hnx
     save_lists(combined, out_path)
 
     audit_path = Path(args.audit)
     audit_path.parent.mkdir(parents=True, exist_ok=True)
-    audit_path.write_text(json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8")
+    prev_audit: dict[str, Any] = {}
+    if audit_path.exists():
+        try:
+            loaded = json.loads(audit_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                prev_audit = loaded
+        except json.JSONDecodeError:
+            prev_audit = {}
+
+    if args.incremental or (hnx_df.empty and prev_audit):
+        merged_audit = dict(prev_audit)
+        merged_audit["total_rows"] = int(len(final_hnx))
+        merged_audit["unique_tickers"] = int(final_hnx["ticker"].nunique()) if not final_hnx.empty else 0
+        merged_audit["last_incremental_check"] = {
+            "ran_at_utc": audit.get("generated_at_utc", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")),
+            "since": since_date.isoformat(),
+            "until": until_date.isoformat(),
+            "fetched_rows": int(len(hnx_df)),
+            "new_rows": max(0, int(len(final_hnx)) - int(len(existing_hnx))),
+            "warnings": audit.get("warnings", []),
+        }
+    else:
+        merged_audit = dict(audit)
+        if "hose" in prev_audit:
+            merged_audit["hose"] = prev_audit["hose"]
+
+    audit_path.write_text(json.dumps(merged_audit, ensure_ascii=False, indent=2), encoding="utf-8")
 
     summary = {
+        "mode": "incremental" if args.incremental else "full",
         "output": str(out_path),
         "audit": str(audit_path),
-        "total_rows": audit["total_rows"],
-        "unique_tickers": audit["unique_tickers"],
-        "full_list_quarters_count": audit["full_list_quarters_count"],
-        "missing_quarters": audit["missing_quarters"],
-        "unparsed_notices": len(audit["unparsed_notices"]),
-        "skipped_non_excel": len(audit["skipped_non_excel"]),
-        "warnings": len(audit["warnings"]),
+        "total_rows": merged_audit.get("total_rows", int(len(final_hnx))),
+        "unique_tickers": merged_audit.get("unique_tickers", 0),
+        "full_list_quarters_count": merged_audit.get("full_list_quarters_count", 0),
+        "missing_quarters": merged_audit.get("missing_quarters", []),
+        "unparsed_notices": len(audit.get("unparsed_notices", [])),
+        "skipped_non_excel": len(audit.get("skipped_non_excel", [])),
+        "warnings": len(audit.get("warnings", [])),
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
