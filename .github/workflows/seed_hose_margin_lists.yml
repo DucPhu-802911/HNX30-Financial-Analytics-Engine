@@ -101,6 +101,8 @@ jobs:
           assert 'hose' in audit, 'Missing hose key in data/margin_lists_audit.json'
           hose_a = audit['hose']
           print('HOSE quarters:', hose_a.get('full_list_quarters_count'), hose_a.get('full_list_quarters'))
+          print('Per-quarter grid counts:', json.dumps(hose_a.get('per_quarter', {}), ensure_ascii=False))
+          print('Grid mismatches:', json.dumps(hose_a.get('grid_mismatch', []), ensure_ascii=False))
           print('OCR mismatches:', json.dumps(hose_a.get('ocr_mismatch', []), ensure_ascii=False))
           print('Quarantine count:', hose_a.get('quarantine_count', 0))
           print(
@@ -135,3 +137,14 @@ jobs:
           git commit -m "chore(data): seed HOSE non-marginable lists via OCR"
           git pull --rebase origin main
           git push origin HEAD:main
+
+      - name: Upload per-page OCR text and quarantine CSV artifact
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: hose-ocr-seed-diagnostics-${{ github.run_id }}
+          path: |
+            data/bronze_margin_lists/hose/pdfs/*.ocr.txt
+            data/bronze_margin_lists/hose/quarantine.csv
+          if-no-files-found: warn
+          retention-days: 30

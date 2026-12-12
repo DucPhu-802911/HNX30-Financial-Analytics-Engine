@@ -62,3 +62,5 @@ scratch/
 data/bronze_phase0/
 data/bronze_margin_lists/
 data/bronze_disclosures/
+data/bronze_full_market/
+data/bronze_corporate_actions/

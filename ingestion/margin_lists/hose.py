@@ -26,6 +26,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import io
 import json
 import logging
@@ -204,6 +205,43 @@ _TICKER_RE = re.compile(r"^[A-Z][A-Z0-9]{2,7}$")
 _OCR_CANDIDATE_RE = re.compile(r"^[A-Z0-9]{3,8}$")
 _YEAR_OR_CODE_RE = re.compile(r"^(?:19|20)\d{2}$|^Q[1-4]$|^BH\d+$|^BM\d+$|^T\d{1,2}$")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+# Common single-character OCR confusions (bidirectional: 0<->O, 1<->I, 5<->S, 8<->B, 2<->Z).
+# Because the 5 pairs are disjoint, mapping digits to their letter partner defines an exact
+# canonical equivalence key for constrained universe lookup.
+_OCR_CONFUSION_CANON: dict[str, str] = {
+    "0": "O",
+    "1": "I",
+    "5": "S",
+    "8": "B",
+    "2": "Z",
+}
+
+QUARANTINE_COLUMNS: list[str] = [
+    "announce_date",
+    "quarter",
+    "exchange",
+    "news_id",
+    "page",
+    "row_seq",
+    "token",
+    "reason",
+    "cell_image_hash",
+    "candidates",
+    "source_url",
+    "fetched_at",
+]
+
+
+@dataclass(frozen=True)
+class TickerCellOcrResult:
+    ticker: str | None
+    raw_token: str
+    status: str  # "accepted" | "accepted_retry" | "accepted_corrected" | "quarantined"
+    quarantine_reason: str | None
+    cell_image_hash: str
+    candidates: tuple[str, ...] = ()
+    attempts: tuple[dict[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -400,6 +438,8 @@ def _scrub_ocr_text(text: str, universe_upper: set[str]) -> str:
 def parse_ocr_rows(
     text: str,
     universe: set[str],
+    *,
+    details_out: dict[str, Any] | None = None,
 ) -> tuple[list[tuple[str, str]], list[str]]:
     """Parse OCR text of a HOSE non-marginable list into ((ticker, reason_text), rejected_tokens).
 
@@ -417,6 +457,9 @@ def parse_ocr_rows(
     structured_reasons: dict[str, str] = {}
     rejected_order: list[str] = []
     rejected_set: set[str] = set()
+    structured_rows_detected = 0
+    structured_quarantined: list[dict[str, Any]] = []
+    unstructured_rejected: list[str] = []
 
     def _accept(tok: str, line_i: int, reason_override: str | None = None) -> None:
         if tok in universe_upper and tok not in accepted_set:
@@ -431,10 +474,15 @@ def parse_ocr_rows(
         if t not in rejected_set and _is_plausible_rejected_token(t, universe_upper):
             rejected_set.add(t)
             rejected_order.append(t)
+            unstructured_rejected.append(t)
 
-    # Structured cell-OCR line emitted by `_ocr_pdf_default`:
+    # Structured cell-OCR lines emitted by `_ocr_pdf_default`:
     #   "ROW|<stt>|<ticker_cell>|<reason_cell>"
+    #   "ROW_QUARANTINED|<stt>|<raw_token>|<reason>|<cell_image_hash>|<candidates_csv>|<reason_cell>"
     structured_row_re = re.compile(r"^ROW\|([^|]*)\|([^|]*)\|(.*)$")
+    structured_quarantined_re = re.compile(
+        r"^ROW_QUARANTINED\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|([^|]*)\|(.*)$"
+    )
 
     # Row-anchored patterns (for unstructured full-page OCR / legacy fixtures):
     # 1) Start-of-line STT + token (tolerating OCR'd vertical table grid lines '|'):
@@ -455,11 +503,45 @@ def parse_ocr_rows(
     _header_cell_tokens = frozenset({"STT", "MACK", "MCK", "MA", "MACHUNGKHOAN"})
 
     for idx, line in enumerate(lines):
+        m_quar = structured_quarantined_re.match(line)
+        if m_quar:
+            structured_rows_detected += 1
+            seq_s, raw_tk_s, q_reason_s, cell_hash_s, cands_s, _rsn_s = m_quar.groups()
+            raw_tk = re.sub(r"[^A-Z0-9]", "", raw_tk_s.upper())
+            q_reason = q_reason_s.strip() or ("empty_ticker_ocr" if not raw_tk else "unknown_ticker")
+            cands = [c.strip() for c in cands_s.split(",") if c.strip()]
+            structured_quarantined.append(
+                {
+                    "row_seq": int(seq_s.strip()) if seq_s.strip().isdigit() else None,
+                    "token": raw_tk,
+                    "reason": q_reason,
+                    "cell_image_hash": cell_hash_s.strip(),
+                    "candidates": cands,
+                }
+            )
+            if raw_tk and raw_tk not in rejected_set:
+                rejected_set.add(raw_tk)
+                rejected_order.append(raw_tk)
+            continue
+
         m_struct = structured_row_re.match(line)
         if m_struct:
+            seq_s = m_struct.group(1).strip()
             raw_tk = re.sub(r"[^A-Z0-9]", "", m_struct.group(2).upper())
             rsn_cell = _clean_text(m_struct.group(3))[:400]
-            if not raw_tk or raw_tk in _header_cell_tokens:
+            if raw_tk in _header_cell_tokens:
+                continue
+            structured_rows_detected += 1
+            if not raw_tk:
+                structured_quarantined.append(
+                    {
+                        "row_seq": int(seq_s) if seq_s.isdigit() else None,
+                        "token": "",
+                        "reason": "empty_ticker_ocr",
+                        "cell_image_hash": "",
+                        "candidates": [],
+                    }
+                )
                 continue
             if raw_tk in universe_upper:
                 _accept(raw_tk, idx, reason_override=rsn_cell)
@@ -534,6 +616,17 @@ def parse_ocr_rows(
             else:
                 rsn = _clean_text(lines[start_i])[:400]
         rows_out.append((tk, rsn or "Không đủ điều kiện giao dịch ký quỹ"))
+
+    if details_out is not None:
+        details_out.clear()
+        details_out.update(
+            {
+                "structured_rows_detected": structured_rows_detected,
+                "rows_accepted": len(rows_out),
+                "structured_quarantined": structured_quarantined,
+                "unstructured_rejected": unstructured_rejected,
+            }
+        )
 
     return rows_out, rejected_order
 
@@ -918,22 +1011,275 @@ def _tight_crop_cell(gray_img: Any, *, pad: int = 24, ink_thresh: int = 200) -> 
     return ImageOps.expand(cropped, border=pad, fill=255)
 
 
+def hash_cell_image(cell_img: Any) -> str:
+    """Compute a deterministic SHA-256 hex digest of a grayscale cell image for quarantine audit."""
+    gray = cell_img.convert("L")
+    w, h = gray.size
+    payload = f"L:{w}x{h}:".encode("ascii") + gray.tobytes()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _otsu_threshold(gray_arr: np.ndarray) -> int:
+    """Compute Otsu optimal binarization threshold (pure numpy, clamped to [60, 235])."""
+    flat = gray_arr.ravel()
+    if flat.size == 0 or int(flat.max()) == int(flat.min()):
+        return 180
+    hist = np.bincount(flat, minlength=256).astype(np.float64)
+    total = float(flat.size)
+    sum_total = float(np.dot(np.arange(256, dtype=np.float64), hist))
+    w_bg = 0.0
+    sum_bg = 0.0
+    best_var = -1.0
+    best_thresh = 180
+    for t in range(256):
+        w_bg += hist[t]
+        if w_bg <= 0.0:
+            continue
+        w_fg = total - w_bg
+        if w_fg <= 0.0:
+            break
+        sum_bg += t * hist[t]
+        mu_bg = sum_bg / w_bg
+        mu_fg = (sum_total - sum_bg) / w_fg
+        var_between = w_bg * w_fg * (mu_bg - mu_fg) ** 2
+        if var_between > best_var:
+            best_var = var_between
+            best_thresh = t
+    return max(60, min(235, int(best_thresh)))
+
+
+def _binarize_cell_image(cell_img: Any, *, denoise: bool = False) -> Any:
+    """Binarize a cropped ticker cell into pure black (0) on white (255) using Otsu thresholding."""
+    from PIL import Image, ImageFilter
+
+    gray = cell_img.convert("L")
+    if denoise:
+        gray = gray.filter(ImageFilter.MedianFilter(size=3))
+    arr = np.asarray(gray, dtype=np.uint8)
+    thresh = _otsu_threshold(arr)
+    bin_arr = np.where(arr <= thresh, 0, 255).astype(np.uint8)
+    return Image.fromarray(bin_arr, mode="L")
+
+
+def _scale_cell_image(cell_img: Any, *, scale: int = 2) -> Any:
+    """Upscale a cropped ticker cell image by an integer factor using bicubic interpolation."""
+    from PIL import Image
+
+    w, h = cell_img.size
+    factor = max(int(scale), 1)
+    if factor == 1 or w <= 0 or h <= 0:
+        return cell_img
+    return cell_img.resize((w * factor, h * factor), Image.BICUBIC)
+
+
+def _confusion_key(token: str) -> str:
+    """Canonical key collapsing common bidirectional OCR confusions (0<->O, 1<->I, 5<->S, 8<->B, 2<->Z)."""
+    return "".join(_OCR_CONFUSION_CANON.get(ch, ch) for ch in token.upper())
+
+
+def _build_confusion_index(universe: set[str]) -> dict[str, list[str]]:
+    """Group historical universe tickers by their canonical OCR-confusion key."""
+    buckets: dict[str, set[str]] = {}
+    for raw in universe:
+        tk = str(raw).strip().upper()
+        if not tk:
+            continue
+        buckets.setdefault(_confusion_key(tk), set()).add(tk)
+    return {k: sorted(v) for k, v in buckets.items()}
+
+
+def find_confusion_candidates(
+    raw_token: str,
+    universe: set[str],
+    *,
+    confusion_index: dict[str, list[str]] | None = None,
+) -> list[str]:
+    """Return sorted universe tickers reachable from `raw_token` via (0<->O, 1<->I, 5<->S, 8<->B, 2<->Z)."""
+    tok = re.sub(r"[^A-Z0-9]", "", str(raw_token or "").upper())
+    if not tok or len(tok) < 3 or len(tok) > 8:
+        return []
+    universe_upper = {str(u).strip().upper() for u in universe if str(u).strip()}
+    if tok in universe_upper:
+        return [tok]
+    idx = confusion_index if confusion_index is not None else _build_confusion_index(universe_upper)
+    return list(idx.get(_confusion_key(tok), ()))
+
+
+def constrained_correct_ticker(
+    raw_token: str,
+    universe: set[str],
+    *,
+    confusion_index: dict[str, list[str]] | None = None,
+) -> tuple[str | None, list[str]]:
+    """Resolve `raw_token` against `universe` via constrained confusion mapping.
+
+    Accepts ONLY if exactly one candidate exists in the historical ticker universe.
+    Returns `(accepted_ticker_or_None, sorted_candidates)`. Never invents when 0 or >1 candidates match.
+    """
+    candidates = find_confusion_candidates(raw_token, universe, confusion_index=confusion_index)
+    if len(candidates) == 1:
+        return candidates[0], candidates
+    return None, candidates
+
+
+def _ocr_ticker_cell_with_retry(
+    pytesseract: Any,
+    cell_img: Any,
+    universe: set[str] | None = None,
+    *,
+    confusion_index: dict[str, list[str]] | None = None,
+) -> TickerCellOcrResult:
+    """OCR a detected table row's `Mã CK` cell with retry settings and constrained universe correction.
+
+    1. Primary pass: `lang='eng'`, `--psm 6`, `A-Z0-9` whitelist.
+    2. If rejected against `universe`, retry with alternative settings:
+       `--psm 7` and `--psm 8`, Otsu binarization, 2x upscaling, and 2x + binarization.
+    3. If still not an exact universe match, apply constrained confusion mapping
+       (`0<->O, 1<->I, 5<->S, 8<->B, 2<->Z`) and accept ONLY if exactly one candidate
+       exists in `universe`. Otherwise quarantine with explicit reason and `cell_image_hash`.
+    """
+    whitelist = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    cell_hash = hash_cell_image(cell_img)
+    universe_upper = (
+        {str(u).strip().upper() for u in universe if str(u).strip()}
+        if universe is not None
+        else None
+    )
+    if universe_upper is not None and confusion_index is None:
+        confusion_index = _build_confusion_index(universe_upper)
+
+    attempts: list[dict[str, str]] = []
+    observed: list[str] = []
+
+    def _run_one(img_variant: Any, variant_name: str, psm: int) -> str:
+        cfg = f"--oem 3 --psm {psm} -c tessedit_char_whitelist={whitelist}"
+        raw = pytesseract.image_to_string(img_variant, lang="eng", config=cfg)
+        tok = re.sub(r"[^A-Z0-9]", "", str(raw or "").upper())
+        attempts.append({"variant": variant_name, "psm": str(psm), "token": tok})
+        if tok and tok not in observed:
+            observed.append(tok)
+        return tok
+
+    # 1. Primary pass
+    tok0 = _run_one(cell_img, "orig", 6)
+
+    # Legacy behavior when caller provides no universe (only retry psm 7/8 if <3 chars)
+    if universe_upper is None:
+        if len(tok0) >= 3:
+            return TickerCellOcrResult(
+                ticker=tok0,
+                raw_token=tok0,
+                status="accepted",
+                quarantine_reason=None,
+                cell_image_hash=cell_hash,
+                attempts=tuple(attempts),
+            )
+        for psm in (7, 8):
+            alt_tok = _run_one(cell_img, "orig", psm)
+            if len(alt_tok) >= 3:
+                return TickerCellOcrResult(
+                    ticker=alt_tok,
+                    raw_token=alt_tok,
+                    status="accepted_retry",
+                    quarantine_reason=None,
+                    cell_image_hash=cell_hash,
+                    attempts=tuple(attempts),
+                )
+        return TickerCellOcrResult(
+            ticker=tok0 or None,
+            raw_token=tok0,
+            status="accepted" if tok0 else "quarantined",
+            quarantine_reason=None if tok0 else "empty_ticker_ocr",
+            cell_image_hash=cell_hash,
+            attempts=tuple(attempts),
+        )
+
+    if tok0 in universe_upper:
+        return TickerCellOcrResult(
+            ticker=tok0,
+            raw_token=tok0,
+            status="accepted",
+            quarantine_reason=None,
+            cell_image_hash=cell_hash,
+            attempts=tuple(attempts),
+        )
+
+    # 2. Alternative OCR settings on rejected cell: psm 7 & 8, binarization, scale 2x
+    bin_1x = _binarize_cell_image(cell_img, denoise=False)
+    scale_2x = _scale_cell_image(cell_img, scale=2)
+    scale_2x_bin = _binarize_cell_image(scale_2x, denoise=True)
+
+    retry_plan: list[tuple[str, Any, int]] = [
+        ("orig", cell_img, 7),
+        ("orig", cell_img, 8),
+        ("binarized", bin_1x, 7),
+        ("binarized", bin_1x, 8),
+        ("scale_2x", scale_2x, 7),
+        ("scale_2x", scale_2x, 8),
+        ("scale_2x", scale_2x, 6),
+        ("scale_2x_binarized", scale_2x_bin, 7),
+        ("scale_2x_binarized", scale_2x_bin, 8),
+        ("scale_2x_binarized", scale_2x_bin, 6),
+    ]
+    for variant_name, img_variant, psm in retry_plan:
+        retry_tok = _run_one(img_variant, variant_name, psm)
+        if retry_tok in universe_upper:
+            return TickerCellOcrResult(
+                ticker=retry_tok,
+                raw_token=retry_tok,
+                status="accepted_retry",
+                quarantine_reason=None,
+                cell_image_hash=cell_hash,
+                attempts=tuple(attempts),
+            )
+
+    # 3. Constrained confusion correction: accept iff exactly 1 candidate in historical universe
+    matched_candidates: set[str] = set()
+    for obs in observed:
+        matched_candidates.update(
+            find_confusion_candidates(obs, universe_upper, confusion_index=confusion_index)
+        )
+
+    best_raw = next((t for t in observed if len(t) >= 3), observed[0] if observed else "")
+    if len(matched_candidates) == 1:
+        resolved = next(iter(matched_candidates))
+        return TickerCellOcrResult(
+            ticker=resolved,
+            raw_token=best_raw,
+            status="accepted_corrected",
+            quarantine_reason=None,
+            cell_image_hash=cell_hash,
+            candidates=(resolved,),
+            attempts=tuple(attempts),
+        )
+
+    if len(matched_candidates) > 1:
+        return TickerCellOcrResult(
+            ticker=None,
+            raw_token=best_raw,
+            status="quarantined",
+            quarantine_reason="ambiguous_ticker",
+            cell_image_hash=cell_hash,
+            candidates=tuple(sorted(matched_candidates)),
+            attempts=tuple(attempts),
+        )
+
+    q_reason = "empty_ticker_ocr" if not best_raw else "unknown_ticker"
+    return TickerCellOcrResult(
+        ticker=None,
+        raw_token=best_raw,
+        status="quarantined",
+        quarantine_reason=q_reason,
+        cell_image_hash=cell_hash,
+        candidates=(),
+        attempts=tuple(attempts),
+    )
+
+
 def _ocr_ticker_cell(pytesseract: Any, cell_img: Any) -> str:
     """OCR a single cropped `Mã CK` cell with `eng`, `--psm 6`, and `A-Z0-9` whitelist."""
-    whitelist = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-    base_cfg = f"--oem 3 --psm 6 -c tessedit_char_whitelist={whitelist}"
-    raw = pytesseract.image_to_string(cell_img, lang="eng", config=base_cfg)
-    tok = re.sub(r"[^A-Z0-9]", "", str(raw or "").upper())
-    if len(tok) >= 3:
-        return tok
-    # Fallback PSMs ONLY when --psm 6 produced empty or <3 chars on an isolated short code
-    for psm in (7, 8):
-        alt_cfg = f"--oem 3 --psm {psm} -c tessedit_char_whitelist={whitelist}"
-        alt_raw = pytesseract.image_to_string(cell_img, lang="eng", config=alt_cfg)
-        alt_tok = re.sub(r"[^A-Z0-9]", "", str(alt_raw or "").upper())
-        if len(alt_tok) >= 3:
-            return alt_tok
-    return tok
+    res = _ocr_ticker_cell_with_retry(pytesseract, cell_img, universe=None)
+    return res.ticker or res.raw_token
 
 
 def _ocr_pdf_default(
@@ -942,15 +1288,19 @@ def _ocr_pdf_default(
     raw_pages_dir: Path | None = None,
     cache_stem: str | None = None,
     max_workers: int = 1,
+    universe: set[str] | None = None,
+    meta_out: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """Extract structured table rows from a scanned HOSE PDF at 300 DPI using Tesseract OCR.
 
     Primary path: deskewed Red channel -> 4-column table grid detection -> per-cell OCR
     (`lang='eng'`, `--psm 6`, `A-Z0-9` whitelist for `Mã CK`; `lang='vie+eng'`, `--psm 6`
-    for `Lý do`), joining wrapped 2-line ETF/fund tickers cleanly and ignoring footers/stamps.
+    for `Lý do`), retrying rejected ticker cells with 2x scaling, `--psm 7`/`8`, and Otsu
+    binarization followed by constrained confusion correction against `universe`.
     Falls back to full-page OCR if a page has no detectable 4-column table grid.
     When `raw_pages_dir` is provided, writes raw per-page OCR text files (`*_page_01.ocr.txt`, ...)
-    into the bronze cache for audit.
+    into the bronze cache for audit. When `meta_out` is provided, populates grid row counts and
+    per-row quarantine/recovery metadata.
     """
     embedded_text = ""
     try:
@@ -1005,8 +1355,22 @@ def _ocr_pdf_default(
     if workers > 1:
         os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
+    universe_upper = (
+        {str(u).strip().upper() for u in universe if str(u).strip()}
+        if universe is not None
+        else None
+    )
+    confusion_index = (
+        _build_confusion_index(universe_upper) if universe_upper is not None else None
+    )
+
     page_texts: list[str] = []
     row_seq = 0
+    grid_pages = 0
+    total_grid_rows = 0
+    per_page_rows_detected: list[int] = []
+    quarantined_rows: list[dict[str, Any]] = []
+    corrected_rows: list[dict[str, Any]] = []
 
     for page_idx, img in enumerate(images):
         # Taking the Red channel suppresses red official HOSE ink stamps while keeping black text dark.
@@ -1015,6 +1379,7 @@ def _ocr_pdf_default(
         deskewed, row_ranges, col_bounds = detect_hose_table_grid(red_channel)
 
         if len(col_bounds) == 5 and row_ranges:
+            grid_pages += 1
             w, h = deskewed.size
             pad_x = max(5, int(round(w * 0.004)))
             pad_y = max(3, int(round(h * 0.002)))
@@ -1038,25 +1403,35 @@ def _ocr_pdf_default(
                     if not any(ch.isdigit() for ch in str(stt_txt or "")):
                         data_rows = data_rows[1:]
 
-            # Prepare cropped (ticker_img, reason_img) pairs in row order
+            # Prepare cropped (ticker_img, reason_img) pairs in row order (never silently drop a grid row)
             row_crops: list[tuple[Any, Any | None]] = []
             for y1, y2 in data_rows:
                 cy1, cy2 = y1 + pad_y, y2 - pad_y
                 if cy2 <= cy1 or tk_x2 <= tk_x1:
                     continue
                 tk_crop = deskewed.crop((tk_x1, cy1, tk_x2, cy2))
-                tk_clean = _tight_crop_cell(tk_crop, pad=24)
-                if tk_clean is None:
-                    continue
+                tk_clean = (
+                    _tight_crop_cell(tk_crop, pad=24, ink_thresh=200)
+                    or _tight_crop_cell(tk_crop, pad=24, ink_thresh=235)
+                    or ImageOps.expand(tk_crop, border=24, fill=255)
+                )
                 rsn_clean = None
                 if rsn_x2 > rsn_x1:
                     rsn_crop = deskewed.crop((rsn_x1, cy1, rsn_x2, cy2))
                     rsn_clean = _tight_crop_cell(rsn_crop, pad=16)
                 row_crops.append((tk_clean, rsn_clean))
 
-            def _ocr_one_row(pair: tuple[Any, Any | None]) -> tuple[str, str]:
+            per_page_rows_detected.append(len(row_crops))
+            total_grid_rows += len(row_crops)
+
+            def _ocr_one_row(pair: tuple[Any, Any | None]) -> tuple[TickerCellOcrResult, str]:
                 tk_img, rsn_img = pair
-                tk_val = _ocr_ticker_cell(pytesseract, tk_img)
+                tk_res = _ocr_ticker_cell_with_retry(
+                    pytesseract,
+                    tk_img,
+                    universe_upper,
+                    confusion_index=confusion_index,
+                )
                 if rsn_img is not None:
                     rsn_raw = pytesseract.image_to_string(
                         rsn_img,
@@ -1066,7 +1441,7 @@ def _ocr_pdf_default(
                     rsn_val = _clean_text(rsn_raw).replace("|", " ")
                 else:
                     rsn_val = ""
-                return tk_val, rsn_val
+                return tk_res, rsn_val
 
             if workers > 1 and len(row_crops) > 1:
                 with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -1075,11 +1450,41 @@ def _ocr_pdf_default(
                 ocr_pairs = [_ocr_one_row(pair) for pair in row_crops]
 
             page_lines: list[str] = []
-            for tk_val, rsn_val in ocr_pairs:
+            for tk_res, rsn_val in ocr_pairs:
                 row_seq += 1
-                page_lines.append(f"ROW|{row_seq}|{tk_val}|{rsn_val}")
+                if tk_res.ticker is not None and tk_res.quarantine_reason is None:
+                    page_lines.append(f"ROW|{row_seq}|{tk_res.ticker}|{rsn_val}")
+                    if tk_res.status in ("accepted_retry", "accepted_corrected"):
+                        corrected_rows.append(
+                            {
+                                "page": page_idx + 1,
+                                "row_seq": row_seq,
+                                "raw_token": tk_res.raw_token,
+                                "ticker": tk_res.ticker,
+                                "status": tk_res.status,
+                                "cell_image_hash": tk_res.cell_image_hash,
+                            }
+                        )
+                else:
+                    q_reason = tk_res.quarantine_reason or "unknown_ticker"
+                    cands_csv = ",".join(tk_res.candidates)
+                    page_lines.append(
+                        f"ROW_QUARANTINED|{row_seq}|{tk_res.raw_token}|{q_reason}|"
+                        f"{tk_res.cell_image_hash}|{cands_csv}|{rsn_val}"
+                    )
+                    quarantined_rows.append(
+                        {
+                            "page": page_idx + 1,
+                            "row_seq": row_seq,
+                            "token": tk_res.raw_token,
+                            "reason": q_reason,
+                            "cell_image_hash": tk_res.cell_image_hash,
+                            "candidates": list(tk_res.candidates),
+                        }
+                    )
             page_txt = "\n".join(page_lines)
         else:
+            per_page_rows_detected.append(0)
             page_txt = pytesseract.image_to_string(
                 deskewed,
                 lang="vie+eng",
@@ -1090,6 +1495,19 @@ def _ocr_pdf_default(
         if raw_pages_dir is not None:
             page_cache = raw_pages_dir / f"{stem}_page_{page_idx + 1:02d}.ocr.txt"
             page_cache.write_text(page_txt, encoding="utf-8")
+
+    if meta_out is not None:
+        meta_out.clear()
+        meta_out.update(
+            {
+                "total_pages": len(images),
+                "grid_pages": grid_pages,
+                "rows_detected": total_grid_rows,
+                "per_page_rows_detected": per_page_rows_detected,
+                "quarantined_rows": quarantined_rows,
+                "corrected_rows": corrected_rows,
+            }
+        )
 
     return "\n".join(page_texts), "ocr"
 
@@ -1565,6 +1983,8 @@ def fetch_hose_notices(
     unparsed_notices: list[dict[str, Any]] = []
     rows_per_quarter: dict[str, int] = {}
     parse_method_by_quarter: dict[str, str] = {}
+    per_quarter: dict[str, dict[str, int]] = {}
+    grid_mismatch: list[dict[str, Any]] = []
 
     for notice in notices:
         adhoc_pairs = parse_adhoc_notice_title(notice.title)
@@ -1698,6 +2118,7 @@ def fetch_hose_notices(
         # OCR / extract text from PDF
         ocr_txt_cache = pdfs_dir / f"{quarter}_{notice.news_id}.ocr.txt"
         parse_method = "ocr"
+        ocr_meta: dict[str, Any] = {}
         try:
             if ocr_fn is not None:
                 res = ocr_fn(pdf_cache)
@@ -1713,6 +2134,8 @@ def fetch_hose_notices(
                     raw_pages_dir=pdfs_dir,
                     cache_stem=f"{quarter}_{notice.news_id}",
                     max_workers=min(4, os.cpu_count() or 2),
+                    universe=active_universe,
+                    meta_out=ocr_meta,
                 )
                 ocr_txt_cache.write_text(ocr_text, encoding="utf-8")
         except Exception as exc:  # noqa: BLE001
@@ -1729,24 +2152,85 @@ def fetch_hose_notices(
             )
             continue
 
-        parsed_rows, rejected_tokens = parse_ocr_rows(ocr_text, active_universe or set())
+        parse_details: dict[str, Any] = {}
+        parsed_rows, rejected_tokens = parse_ocr_rows(
+            ocr_text,
+            active_universe or set(),
+            details_out=parse_details,
+        )
 
-        # Review Focus 1: quarantine every rejected OCR token with reason=unknown_ticker
-        for bad_tok in rejected_tokens:
+        # Collect quarantined rows (preferring live grid-cell metadata with page + cell_image_hash)
+        notice_quarantine_entries: list[dict[str, Any]] = []
+        if ocr_meta.get("quarantined_rows"):
+            notice_quarantine_entries.extend(ocr_meta["quarantined_rows"])
+        elif parse_details.get("structured_quarantined"):
+            notice_quarantine_entries.extend(parse_details["structured_quarantined"])
+
+        for bad_tok in parse_details.get("unstructured_rejected") or []:
+            notice_quarantine_entries.append(
+                {
+                    "page": "",
+                    "row_seq": "",
+                    "token": bad_tok,
+                    "reason": "unknown_ticker",
+                    "cell_image_hash": "",
+                    "candidates": [],
+                }
+            )
+
+        # Review Focus 1: quarantine every rejected OCR row/token with explicit reason & cell_image_hash
+        for q_item in notice_quarantine_entries:
+            cands = q_item.get("candidates") or []
             quarantine_rows.append(
                 {
                     "announce_date": notice.announce_date,
                     "quarter": quarter,
                     "exchange": "HOSE",
                     "news_id": notice.news_id,
-                    "token": bad_tok,
-                    "reason": "unknown_ticker",
+                    "page": q_item.get("page", ""),
+                    "row_seq": q_item.get("row_seq", ""),
+                    "token": q_item.get("token", ""),
+                    "reason": q_item.get("reason", "unknown_ticker"),
+                    "cell_image_hash": q_item.get("cell_image_hash", ""),
+                    "candidates": ";".join(cands) if isinstance(cands, (list, tuple)) else str(cands),
                     "source_url": pdf_url,
                     "fetched_at": fetched_at,
                 }
             )
 
+        notice_rows_accepted = len(parsed_rows)
+        notice_rows_quarantined = len(notice_quarantine_entries)
+        grid_detected: int | None = None
+        if ocr_meta.get("grid_pages", 0) > 0:
+            grid_detected = int(ocr_meta.get("rows_detected", 0))
+        elif int(parse_details.get("structured_rows_detected") or 0) > 0:
+            grid_detected = int(parse_details["structured_rows_detected"])
+        notice_rows_detected = (
+            grid_detected
+            if grid_detected is not None
+            else (notice_rows_accepted + notice_rows_quarantined)
+        )
+        notice_expected_rows = notice_rows_detected
+
         if not parsed_rows:
+            if notice_rows_detected > 0 and quarter not in per_quarter:
+                per_quarter[quarter] = {
+                    "rows_detected": int(notice_rows_detected),
+                    "rows_accepted": 0,
+                    "rows_quarantined": int(notice_rows_quarantined),
+                    "expected_rows": int(notice_expected_rows),
+                }
+            if notice_expected_rows > 0:
+                grid_mismatch.append(
+                    {
+                        "quarter": quarter,
+                        "news_id": notice.news_id,
+                        "expected_rows": int(notice_expected_rows),
+                        "rows_detected": int(notice_rows_detected),
+                        "rows_accepted": 0,
+                        "rows_quarantined": int(notice_rows_quarantined),
+                    }
+                )
             unparsed_notices.append(
                 {
                     "news_id": notice.news_id,
@@ -1754,6 +2238,9 @@ def fetch_hose_notices(
                     "announce_date": notice.announce_date,
                     "title": notice.title,
                     "source_url": pdf_url,
+                    "expected_rows": int(notice_expected_rows),
+                    "rows_detected": int(notice_rows_detected),
+                    "rows_quarantined": int(notice_rows_quarantined),
                     "reason": "zero_tickers_parsed",
                 }
             )
@@ -1771,6 +2258,24 @@ def fetch_hose_notices(
             prev_full = set(tickers)
             rows_per_quarter[quarter] = len(tickers)
             parse_method_by_quarter[quarter] = parse_method
+            per_quarter[quarter] = {
+                "rows_detected": int(notice_rows_detected),
+                "rows_accepted": int(notice_rows_accepted),
+                "rows_quarantined": int(notice_rows_quarantined),
+                "expected_rows": int(notice_expected_rows),
+            }
+
+        if notice_rows_accepted != notice_expected_rows:
+            grid_mismatch.append(
+                {
+                    "quarter": quarter,
+                    "news_id": notice.news_id,
+                    "expected_rows": int(notice_expected_rows),
+                    "rows_detected": int(notice_rows_detected),
+                    "rows_accepted": int(notice_rows_accepted),
+                    "rows_quarantined": int(notice_rows_quarantined),
+                }
+            )
 
         pdf_records = [
             {
@@ -1798,7 +2303,11 @@ def fetch_hose_notices(
                 "list_type": list_type,
                 "parse_method": parse_method,
                 "rows": int(len(df_pdf)),
-                "rejected_tokens": len(rejected_tokens),
+                "expected_rows": int(notice_expected_rows),
+                "rows_detected": int(notice_rows_detected),
+                "rows_accepted": int(notice_rows_accepted),
+                "rows_quarantined": int(notice_rows_quarantined),
+                "rejected_tokens": int(notice_rows_quarantined),
                 "source_url": pdf_url,
             }
         )
@@ -1812,9 +2321,13 @@ def fetch_hose_notices(
     if quarantine_out is not None:
         quarantine_out.extend(quarantine_rows)
 
-    if quarantine_rows:
-        q_path = b_dir / "quarantine.csv"
-        pd.DataFrame(quarantine_rows).to_csv(q_path, index=False)
+    q_path = b_dir / "quarantine.csv"
+    q_df = (
+        pd.DataFrame(quarantine_rows)[QUARANTINE_COLUMNS]
+        if quarantine_rows
+        else pd.DataFrame(columns=QUARANTINE_COLUMNS)
+    )
+    q_df.to_csv(q_path, index=False)
 
     if audit_out is not None:
         verification = verify_quarter_counts(rows_per_quarter, coverage_csv=coverage_csv)
@@ -1831,9 +2344,11 @@ def fetch_hose_notices(
                 "full_list_quarters_count": len(full_quarters),
                 "full_list_quarters": full_quarters,
                 "rows_per_quarter": rows_per_quarter,
+                "per_quarter": per_quarter,
                 "parse_method_by_quarter": parse_method_by_quarter,
                 "matched_quarters": verification["matched_quarters"],
                 "ocr_mismatch": verification["ocr_mismatch"],
+                "grid_mismatch": grid_mismatch,
                 "quarantine_count": len(quarantine_rows),
                 "quarantine_sample": quarantine_rows[:50],
                 "unparsed_notices": unparsed_notices,
@@ -1868,6 +2383,7 @@ def run_seed_ocr(
     audit_path: Path | str = DEFAULT_AUDIT_PATH,
     bronze_dir: Path | str = DEFAULT_BRONZE_DIR,
     coverage_csv: Path | str = DEFAULT_COVERAGE_PATH,
+    config_path: Path | str | None = None,
     use_cache: bool = False,
     session: Any = None,
     universe: set[str] | None = None,
@@ -1883,6 +2399,7 @@ def run_seed_ocr(
     live_df = snapshot_margin_trade(
         as_of=end_date,
         bronze_dir=bronze_dir,
+        config_path=config_path,
         session=session,
         sleep=sleep,
         monotonic=monotonic,
@@ -1897,6 +2414,7 @@ def run_seed_ocr(
         until=end_date,
         include_full_lists=True,
         bronze_dir=bronze_dir,
+        config_path=config_path,
         session=session,
         use_cache=use_cache,
         universe=universe,
@@ -2073,9 +2591,11 @@ def run_daily(
                     "full_list_quarters_count",
                     "full_list_quarters",
                     "rows_per_quarter",
+                    "per_quarter",
                     "parse_method_by_quarter",
                     "matched_quarters",
                     "ocr_mismatch",
+                    "grid_mismatch",
                     "quarantine_count",
                 ):
                     if keep_key in prev_hose and keep_key not in daily_audit:

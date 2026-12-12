@@ -13,3 +13,15 @@ margin_lists:
     max_retries: 3
     backoff_base_s: 1.5
     page_size: 50
+
+corporate_actions:
+  # Tolerance (%) for comparing observed vs theoretical ex-date adj_close adjustment ratio.
+  tol_pct: 0.75
+  cafef:
+    # Polite crawling limit (strictly <= 1.0 req/s per host).
+    max_rps: 1.0
+    timeout_s: 20.0
+    max_retries: 3
+    backoff_base_s: 1.5
+    page_size: 50
+    max_pages: 5

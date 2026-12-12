@@ -1,0 +1,5900 @@
+{
+  "generated_at_utc": "2026-12-12T07:25:12Z",
+  "data_mode": "ohlcv_live_full_market",
+  "data_dir": "data/full_market",
+  "universe_history_path": "data/full_market/universe_history.csv",
+  "requested_range": [
+    "2020-01-01",
+    "2026-12-11"
+  ],
+  "date_range": [
+    "2020-01-02",
+    "2026-12-11"
+  ],
+  "universe_tickers_total": 711,
+  "tickers_with_history": 227,
+  "tickers_complete": 227,
+  "tickers_remaining": 484,
+  "tickers_by_exchange": {
+    "HOSE": 148,
+    "HNX": 79
+  },
+  "rows": 368006,
+  "rows_by_source": {
+    "cafef": 366322,
+    "vndirect_gapfill": 1684
+  },
+  "quarantine_rows_total": 160,
+  "quarantine_by_reason": {
+    "ohlc_envelope_violation": 153,
+    "weekend_session": 7
+  },
+  "quarantine_repaired_from_fallback": 147,
+  "partitions_count": 84,
+  "total_parquet_bytes": 7844850,
+  "total_parquet_mb": 7.4814,
+  "partitions": [
+    {
+      "path": "year=2020/month=01.parquet",
+      "year": 2020,
+      "month": 1,
+      "rows": 3157,
+      "bytes": 63434,
+      "size_mb": 0.0605
+    },
+    {
+      "path": "year=2020/month=02.parquet",
+      "year": 2020,
+      "month": 2,
+      "rows": 3720,
+      "bytes": 72808,
+      "size_mb": 0.0694
+    },
+    {
+      "path": "year=2020/month=03.parquet",
+      "year": 2020,
+      "month": 3,
+      "rows": 4130,
+      "bytes": 81947,
+      "size_mb": 0.0782
+    },
+    {
+      "path": "year=2020/month=04.parquet",
+      "year": 2020,
+      "month": 4,
+      "rows": 3800,
+      "bytes": 77690,
+      "size_mb": 0.0741
+    },
+    {
+      "path": "year=2020/month=05.parquet",
+      "year": 2020,
+      "month": 5,
+      "rows": 3800,
+      "bytes": 77523,
+      "size_mb": 0.0739
+    },
+    {
+      "path": "year=2020/month=06.parquet",
+      "year": 2020,
+      "month": 6,
+      "rows": 4180,
+      "bytes": 85766,
+      "size_mb": 0.0818
+    },
+    {
+      "path": "year=2020/month=07.parquet",
+      "year": 2020,
+      "month": 7,
+      "rows": 4378,
+      "bytes": 87317,
+      "size_mb": 0.0833
+    },
+    {
+      "path": "year=2020/month=08.parquet",
+      "year": 2020,
+      "month": 8,
+      "rows": 4033,
+      "bytes": 83548,
+      "size_mb": 0.0797
+    },
+    {
+      "path": "year=2020/month=09.parquet",
+      "year": 2020,
+      "month": 9,
+      "rows": 4058,
+      "bytes": 84596,
+      "size_mb": 0.0807
+    },
+    {
+      "path": "year=2020/month=10.parquet",
+      "year": 2020,
+      "month": 10,
+      "rows": 4295,
+      "bytes": 87758,
+      "size_mb": 0.0837
+    },
+    {
+      "path": "year=2020/month=11.parquet",
+      "year": 2020,
+      "month": 11,
+      "rows": 4168,
+      "bytes": 87132,
+      "size_mb": 0.0831
+    },
+    {
+      "path": "year=2020/month=12.parquet",
+      "year": 2020,
+      "month": 12,
+      "rows": 4595,
+      "bytes": 99230,
+      "size_mb": 0.0946
+    },
+    {
+      "path": "year=2021/month=01.parquet",
+      "year": 2021,
+      "month": 1,
+      "rows": 4058,
+      "bytes": 89513,
+      "size_mb": 0.0854
+    },
+    {
+      "path": "year=2021/month=02.parquet",
+      "year": 2021,
+      "month": 2,
+      "rows": 3065,
+      "bytes": 69751,
+      "size_mb": 0.0665
+    },
+    {
+      "path": "year=2021/month=03.parquet",
+      "year": 2021,
+      "month": 3,
+      "rows": 4744,
+      "bytes": 99398,
+      "size_mb": 0.0948
+    },
+    {
+      "path": "year=2021/month=04.parquet",
+      "year": 2021,
+      "month": 4,
+      "rows": 4158,
+      "bytes": 89300,
+      "size_mb": 0.0852
+    },
+    {
+      "path": "year=2021/month=05.parquet",
+      "year": 2021,
+      "month": 5,
+      "rows": 4155,
+      "bytes": 89233,
+      "size_mb": 0.0851
+    },
+    {
+      "path": "year=2021/month=06.parquet",
+      "year": 2021,
+      "month": 6,
+      "rows": 4576,
+      "bytes": 97817,
+      "size_mb": 0.0933
+    },
+    {
+      "path": "year=2021/month=07.parquet",
+      "year": 2021,
+      "month": 7,
+      "rows": 4576,
+      "bytes": 96344,
+      "size_mb": 0.0919
+    },
+    {
+      "path": "year=2021/month=08.parquet",
+      "year": 2021,
+      "month": 8,
+      "rows": 4570,
+      "bytes": 99394,
+      "size_mb": 0.0948
+    },
+    {
+      "path": "year=2021/month=09.parquet",
+      "year": 2021,
+      "month": 9,
+      "rows": 4153,
+      "bytes": 94060,
+      "size_mb": 0.0897
+    },
+    {
+      "path": "year=2021/month=10.parquet",
+      "year": 2021,
+      "month": 10,
+      "rows": 4383,
+      "bytes": 98020,
+      "size_mb": 0.0935
+    },
+    {
+      "path": "year=2021/month=11.parquet",
+      "year": 2021,
+      "month": 11,
+      "rows": 4606,
+      "bytes": 103930,
+      "size_mb": 0.0991
+    },
+    {
+      "path": "year=2021/month=12.parquet",
+      "year": 2021,
+      "month": 12,
+      "rows": 4850,
+      "bytes": 109031,
+      "size_mb": 0.104
+    },
+    {
+      "path": "year=2022/month=01.parquet",
+      "year": 2022,
+      "month": 1,
+      "rows": 4010,
+      "bytes": 92473,
+      "size_mb": 0.0882
+    },
+    {
+      "path": "year=2022/month=02.parquet",
+      "year": 2022,
+      "month": 2,
+      "rows": 3379,
+      "bytes": 79587,
+      "size_mb": 0.0759
+    },
+    {
+      "path": "year=2022/month=03.parquet",
+      "year": 2022,
+      "month": 3,
+      "rows": 4896,
+      "bytes": 107641,
+      "size_mb": 0.1027
+    },
+    {
+      "path": "year=2022/month=04.parquet",
+      "year": 2022,
+      "month": 4,
+      "rows": 4260,
+      "bytes": 97782,
+      "size_mb": 0.0933
+    },
+    {
+      "path": "year=2022/month=05.parquet",
+      "year": 2022,
+      "month": 5,
+      "rows": 4260,
+      "bytes": 93768,
+      "size_mb": 0.0894
+    },
+    {
+      "path": "year=2022/month=06.parquet",
+      "year": 2022,
+      "month": 6,
+      "rows": 4686,
+      "bytes": 100174,
+      "size_mb": 0.0955
+    },
+    {
+      "path": "year=2022/month=07.parquet",
+      "year": 2022,
+      "month": 7,
+      "rows": 4482,
+      "bytes": 94513,
+      "size_mb": 0.0901
+    },
+    {
+      "path": "year=2022/month=08.parquet",
+      "year": 2022,
+      "month": 8,
+      "rows": 4922,
+      "bytes": 103611,
+      "size_mb": 0.0988
+    },
+    {
+      "path": "year=2022/month=09.parquet",
+      "year": 2022,
+      "month": 9,
+      "rows": 4280,
+      "bytes": 92663,
+      "size_mb": 0.0884
+    },
+    {
+      "path": "year=2022/month=10.parquet",
+      "year": 2022,
+      "month": 10,
+      "rows": 4510,
+      "bytes": 95407,
+      "size_mb": 0.091
+    },
+    {
+      "path": "year=2022/month=11.parquet",
+      "year": 2022,
+      "month": 11,
+      "rows": 4730,
+      "bytes": 98524,
+      "size_mb": 0.094
+    },
+    {
+      "path": "year=2022/month=12.parquet",
+      "year": 2022,
+      "month": 12,
+      "rows": 4730,
+      "bytes": 97505,
+      "size_mb": 0.093
+    },
+    {
+      "path": "year=2023/month=01.parquet",
+      "year": 2023,
+      "month": 1,
+      "rows": 3440,
+      "bytes": 76608,
+      "size_mb": 0.0731
+    },
+    {
+      "path": "year=2023/month=02.parquet",
+      "year": 2023,
+      "month": 2,
+      "rows": 4300,
+      "bytes": 89947,
+      "size_mb": 0.0858
+    },
+    {
+      "path": "year=2023/month=03.parquet",
+      "year": 2023,
+      "month": 3,
+      "rows": 4945,
+      "bytes": 98817,
+      "size_mb": 0.0942
+    },
+    {
+      "path": "year=2023/month=04.parquet",
+      "year": 2023,
+      "month": 4,
+      "rows": 4300,
+      "bytes": 91025,
+      "size_mb": 0.0868
+    },
+    {
+      "path": "year=2023/month=05.parquet",
+      "year": 2023,
+      "month": 5,
+      "rows": 4299,
+      "bytes": 92395,
+      "size_mb": 0.0881
+    },
+    {
+      "path": "year=2023/month=06.parquet",
+      "year": 2023,
+      "month": 6,
+      "rows": 4729,
+      "bytes": 101595,
+      "size_mb": 0.0969
+    },
+    {
+      "path": "year=2023/month=07.parquet",
+      "year": 2023,
+      "month": 7,
+      "rows": 4517,
+      "bytes": 98411,
+      "size_mb": 0.0939
+    },
+    {
+      "path": "year=2023/month=08.parquet",
+      "year": 2023,
+      "month": 8,
+      "rows": 4968,
+      "bytes": 106571,
+      "size_mb": 0.1016
+    },
+    {
+      "path": "year=2023/month=09.parquet",
+      "year": 2023,
+      "month": 9,
+      "rows": 4101,
+      "bytes": 93220,
+      "size_mb": 0.0889
+    },
+    {
+      "path": "year=2023/month=10.parquet",
+      "year": 2023,
+      "month": 10,
+      "rows": 4750,
+      "bytes": 101474,
+      "size_mb": 0.0968
+    },
+    {
+      "path": "year=2023/month=11.parquet",
+      "year": 2023,
+      "month": 11,
+      "rows": 4752,
+      "bytes": 99357,
+      "size_mb": 0.0948
+    },
+    {
+      "path": "year=2023/month=12.parquet",
+      "year": 2023,
+      "month": 12,
+      "rows": 4536,
+      "bytes": 95581,
+      "size_mb": 0.0912
+    },
+    {
+      "path": "year=2024/month=01.parquet",
+      "year": 2024,
+      "month": 1,
+      "rows": 4752,
+      "bytes": 99062,
+      "size_mb": 0.0945
+    },
+    {
+      "path": "year=2024/month=02.parquet",
+      "year": 2024,
+      "month": 2,
+      "rows": 3456,
+      "bytes": 78867,
+      "size_mb": 0.0752
+    },
+    {
+      "path": "year=2024/month=03.parquet",
+      "year": 2024,
+      "month": 3,
+      "rows": 4536,
+      "bytes": 98890,
+      "size_mb": 0.0943
+    },
+    {
+      "path": "year=2024/month=04.parquet",
+      "year": 2024,
+      "month": 4,
+      "rows": 4104,
+      "bytes": 91641,
+      "size_mb": 0.0874
+    },
+    {
+      "path": "year=2024/month=05.parquet",
+      "year": 2024,
+      "month": 5,
+      "rows": 4752,
+      "bytes": 103423,
+      "size_mb": 0.0986
+    },
+    {
+      "path": "year=2024/month=06.parquet",
+      "year": 2024,
+      "month": 6,
+      "rows": 4320,
+      "bytes": 96943,
+      "size_mb": 0.0925
+    },
+    {
+      "path": "year=2024/month=07.parquet",
+      "year": 2024,
+      "month": 7,
+      "rows": 4968,
+      "bytes": 106652,
+      "size_mb": 0.1017
+    },
+    {
+      "path": "year=2024/month=08.parquet",
+      "year": 2024,
+      "month": 8,
+      "rows": 4752,
+      "bytes": 102292,
+      "size_mb": 0.0976
+    },
+    {
+      "path": "year=2024/month=09.parquet",
+      "year": 2024,
+      "month": 9,
+      "rows": 4103,
+      "bytes": 90176,
+      "size_mb": 0.086
+    },
+    {
+      "path": "year=2024/month=10.parquet",
+      "year": 2024,
+      "month": 10,
+      "rows": 4975,
+      "bytes": 104742,
+      "size_mb": 0.0999
+    },
+    {
+      "path": "year=2024/month=11.parquet",
+      "year": 2024,
+      "month": 11,
+      "rows": 4557,
+      "bytes": 97208,
+      "size_mb": 0.0927
+    },
+    {
+      "path": "year=2024/month=12.parquet",
+      "year": 2024,
+      "month": 12,
+      "rows": 4773,
+      "bytes": 101877,
+      "size_mb": 0.0972
+    },
+    {
+      "path": "year=2025/month=01.parquet",
+      "year": 2025,
+      "month": 1,
+      "rows": 3694,
+      "bytes": 82187,
+      "size_mb": 0.0784
+    },
+    {
+      "path": "year=2025/month=02.parquet",
+      "year": 2025,
+      "month": 2,
+      "rows": 4373,
+      "bytes": 98494,
+      "size_mb": 0.0939
+    },
+    {
+      "path": "year=2025/month=03.parquet",
+      "year": 2025,
+      "month": 3,
+      "rows": 4599,
+      "bytes": 100120,
+      "size_mb": 0.0955
+    },
+    {
+      "path": "year=2025/month=04.parquet",
+      "year": 2025,
+      "month": 4,
+      "rows": 4386,
+      "bytes": 97291,
+      "size_mb": 0.0928
+    },
+    {
+      "path": "year=2025/month=05.parquet",
+      "year": 2025,
+      "month": 5,
+      "rows": 4400,
+      "bytes": 95813,
+      "size_mb": 0.0914
+    },
+    {
+      "path": "year=2025/month=06.parquet",
+      "year": 2025,
+      "month": 6,
+      "rows": 4619,
+      "bytes": 97193,
+      "size_mb": 0.0927
+    },
+    {
+      "path": "year=2025/month=07.parquet",
+      "year": 2025,
+      "month": 7,
+      "rows": 5060,
+      "bytes": 108499,
+      "size_mb": 0.1035
+    },
+    {
+      "path": "year=2025/month=08.parquet",
+      "year": 2025,
+      "month": 8,
+      "rows": 4620,
+      "bytes": 102673,
+      "size_mb": 0.0979
+    },
+    {
+      "path": "year=2025/month=09.parquet",
+      "year": 2025,
+      "month": 9,
+      "rows": 4400,
+      "bytes": 95344,
+      "size_mb": 0.0909
+    },
+    {
+      "path": "year=2025/month=10.parquet",
+      "year": 2025,
+      "month": 10,
+      "rows": 5076,
+      "bytes": 105211,
+      "size_mb": 0.1003
+    },
+    {
+      "path": "year=2025/month=11.parquet",
+      "year": 2025,
+      "month": 11,
+      "rows": 4420,
+      "bytes": 92885,
+      "size_mb": 0.0886
+    },
+    {
+      "path": "year=2025/month=12.parquet",
+      "year": 2025,
+      "month": 12,
+      "rows": 5101,
+      "bytes": 102933,
+      "size_mb": 0.0982
+    },
+    {
+      "path": "year=2026/month=01.parquet",
+      "year": 2026,
+      "month": 1,
+      "rows": 4449,
+      "bytes": 99188,
+      "size_mb": 0.0946
+    },
+    {
+      "path": "year=2026/month=02.parquet",
+      "year": 2026,
+      "month": 2,
+      "rows": 3345,
+      "bytes": 76687,
+      "size_mb": 0.0731
+    },
+    {
+      "path": "year=2026/month=03.parquet",
+      "year": 2026,
+      "month": 3,
+      "rows": 4906,
+      "bytes": 102603,
+      "size_mb": 0.0978
+    },
+    {
+      "path": "year=2026/month=04.parquet",
+      "year": 2026,
+      "month": 4,
+      "rows": 4460,
+      "bytes": 92910,
+      "size_mb": 0.0886
+    },
+    {
+      "path": "year=2026/month=05.parquet",
+      "year": 2026,
+      "month": 5,
+      "rows": 4466,
+      "bytes": 92262,
+      "size_mb": 0.088
+    },
+    {
+      "path": "year=2026/month=06.parquet",
+      "year": 2026,
+      "month": 6,
+      "rows": 4928,
+      "bytes": 97229,
+      "size_mb": 0.0927
+    },
+    {
+      "path": "year=2026/month=07.parquet",
+      "year": 2026,
+      "month": 7,
+      "rows": 5161,
+      "bytes": 100725,
+      "size_mb": 0.0961
+    },
+    {
+      "path": "year=2026/month=08.parquet",
+      "year": 2026,
+      "month": 8,
+      "rows": 4500,
+      "bytes": 89091,
+      "size_mb": 0.085
+    },
+    {
+      "path": "year=2026/month=09.parquet",
+      "year": 2026,
+      "month": 9,
+      "rows": 4500,
+      "bytes": 89136,
+      "size_mb": 0.085
+    },
+    {
+      "path": "year=2026/month=10.parquet",
+      "year": 2026,
+      "month": 10,
+      "rows": 4950,
+      "bytes": 95082,
+      "size_mb": 0.0907
+    },
+    {
+      "path": "year=2026/month=11.parquet",
+      "year": 2026,
+      "month": 11,
+      "rows": 4512,
+      "bytes": 87906,
+      "size_mb": 0.0838
+    },
+    {
+      "path": "year=2026/month=12.parquet",
+      "year": 2026,
+      "month": 12,
+      "rows": 2043,
+      "bytes": 48426,
+      "size_mb": 0.0462
+    }
+  ],
+  "units": {
+    "prices": "thousand VND",
+    "volume": "shares (order-matched)",
+    "value_vnd": "VND (order-matched)"
+  },
+  "per_ticker": {
+    "AAA": {
+      "cafef_rows": 1726,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1726,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0017,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "AAM": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0004,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 61,
+      "band_breaches_by_year": {}
+    },
+    "AAN": {
+      "cafef_rows": 142,
+      "vndirect_rows": 142,
+      "overlap_sessions": 142,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9993,
+      "gapfill_rows": 0,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 142,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2026-05-22",
+        "2026-12-11"
+      ],
+      "first_date": "2026-05-22",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "AAT": {
+      "cafef_rows": 1424,
+      "vndirect_rows": 1428,
+      "overlap_sessions": 1424,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.07,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9968,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1428,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-03-24",
+        "2026-12-11"
+      ],
+      "first_date": "2021-03-24",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "ABR": {
+      "cafef_rows": 1189,
+      "vndirect_rows": 1193,
+      "overlap_sessions": 1189,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9955,
+      "gapfill_rows": 3,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1192,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2022-03-03",
+        "2026-12-11"
+      ],
+      "first_date": "2022-03-04",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 253,
+      "band_breaches_by_year": {}
+    },
+    "ABS": {
+      "cafef_rows": 1676,
+      "vndirect_rows": 1683,
+      "overlap_sessions": 1676,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 3.52,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9988,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1683,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-03-18",
+        "2026-12-11"
+      ],
+      "first_date": "2020-03-18",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {
+        "2022": 1
+      }
+    },
+    "ABT": {
+      "cafef_rows": 1720,
+      "vndirect_rows": 1726,
+      "overlap_sessions": 1720,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9979,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1726,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 290,
+      "band_breaches_by_year": {
+        "2021": 1
+      }
+    },
+    "ACB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-12-09",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1497,
+      "first_date": "2020-12-09",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "ACC": {
+      "cafef_rows": 1726,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1726,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9944,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 21,
+      "band_breaches_by_year": {}
+    },
+    "ACG": {
+      "cafef_rows": 1038,
+      "vndirect_rows": 1041,
+      "overlap_sessions": 1038,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.096,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9962,
+      "gapfill_rows": 3,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1041,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2022-10-10",
+        "2026-12-11"
+      ],
+      "first_date": "2022-10-10",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 12,
+      "band_breaches_by_year": {}
+    },
+    "ACL": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9961,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 45,
+      "band_breaches_by_year": {}
+    },
+    "ADC": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99908,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 2.493,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0101,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 779,
+      "band_breaches_by_year": {}
+    },
+    "ADG": {
+      "cafef_rows": 1446,
+      "vndirect_rows": 1450,
+      "overlap_sessions": 1446,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9995,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1450,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-02-22",
+        "2026-12-11"
+      ],
+      "first_date": "2021-02-22",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 79,
+      "band_breaches_by_year": {}
+    },
+    "ADP": {
+      "cafef_rows": 838,
+      "vndirect_rows": 842,
+      "overlap_sessions": 838,
+      "cafef_vs_vndirect_median_close_ratio": 1.0437,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 53.103,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9971,
+      "gapfill_rows": 3,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 841,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2023-07-27",
+        "2026-12-11"
+      ],
+      "first_date": "2023-07-28",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 68,
+      "band_breaches_by_year": {}
+    },
+    "ADS": {
+      "cafef_rows": 1726,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1726,
+      "cafef_vs_vndirect_median_close_ratio": 0.95543,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 93.511,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9973,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 5,
+      "band_breaches_by_year": {}
+    },
+    "AFX": {
+      "cafef_rows": 249,
+      "vndirect_rows": 251,
+      "overlap_sessions": 249,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9982,
+      "gapfill_rows": 2,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 251,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2025-12-08",
+        "2026-12-11"
+      ],
+      "first_date": "2025-12-08",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "AGG": {
+      "cafef_rows": 1721,
+      "vndirect_rows": 1727,
+      "overlap_sessions": 1721,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9972,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1727,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-09",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-09",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {
+        "2022": 1
+      }
+    },
+    "AGR": {
+      "cafef_rows": 1726,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1726,
+      "cafef_vs_vndirect_median_close_ratio": 1.00026,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 43.105,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0011,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {
+        "2024": 1
+      }
+    },
+    "ALT": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 0.99946,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.999,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "notrade_ohl_pinned_to_close": 1,
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {
+          "notrade_ohl_pinned_to_close": 1
+        }
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 734,
+      "band_breaches_by_year": {}
+    },
+    "AMC": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.00083,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0147,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "notrade_ohl_pinned_to_close": 1,
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {
+          "notrade_ohl_pinned_to_close": 1
+        }
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 940,
+      "band_breaches_by_year": {}
+    },
+    "AME": {
+      "cafef_rows": 1723,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1723,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9931,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 559,
+      "band_breaches_by_year": {}
+    },
+    "AMV": {
+      "cafef_rows": 1722,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1722,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 32.636,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9997,
+      "gapfill_rows": 10,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 302,
+      "band_breaches_by_year": {
+        "2026": 1
+      }
+    },
+    "AMY": {
+      "cafef_rows": 15,
+      "vndirect_rows": 15,
+      "overlap_sessions": 15,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9929,
+      "gapfill_rows": 0,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 15,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2026-11-20",
+        "2026-12-11"
+      ],
+      "first_date": "2026-11-20",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "ANT": {
+      "cafef_rows": 220,
+      "vndirect_rows": 222,
+      "overlap_sessions": 220,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9937,
+      "gapfill_rows": 2,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 222,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2026-01-20",
+        "2026-12-11"
+      ],
+      "first_date": "2026-01-20",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 2,
+      "band_breaches_by_year": {}
+    },
+    "ANV": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "APG": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9994,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "APH": {
+      "cafef_rows": 1587,
+      "vndirect_rows": 1592,
+      "overlap_sessions": 1587,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.126,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0002,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1592,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-07-28",
+        "2026-12-11"
+      ],
+      "first_date": "2020-07-28",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "API": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 38.573,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9988,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 45,
+      "band_breaches_by_year": {}
+    },
+    "APS": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0006,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 17,
+      "band_breaches_by_year": {}
+    },
+    "ARM": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.00004,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 11.536,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0556,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1408,
+      "band_breaches_by_year": {}
+    },
+    "ASG": {
+      "cafef_rows": 1540,
+      "vndirect_rows": 1545,
+      "overlap_sessions": 1540,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 12.468,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9958,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1545,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-09-24",
+        "2026-12-11"
+      ],
+      "first_date": "2020-09-24",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 229,
+      "band_breaches_by_year": {
+        "2021": 2
+      }
+    },
+    "ASM": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0018,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "ASP": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9977,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "AST": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9986,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 15,
+      "band_breaches_by_year": {}
+    },
+    "ATS": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.076,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1309,
+      "band_breaches_by_year": {}
+    },
+    "BAB": {
+      "cafef_rows": 1433,
+      "vndirect_rows": 1443,
+      "overlap_sessions": 1433,
+      "cafef_vs_vndirect_median_close_ratio": 1.01329,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 75.227,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9998,
+      "gapfill_rows": 10,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1442,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-03-03",
+        "2026-12-11"
+      ],
+      "first_date": "2021-03-03",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 2,
+      "band_breaches_by_year": {}
+    },
+    "BAF": {
+      "cafef_rows": 1247,
+      "vndirect_rows": 1251,
+      "overlap_sessions": 1247,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9981,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1251,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-12-03",
+        "2026-12-11"
+      ],
+      "first_date": "2021-12-03",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BAX": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99941,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 18.957,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9979,
+      "gapfill_rows": 10,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 3,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 4
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 4,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 464,
+      "band_breaches_by_year": {}
+    },
+    "BBS": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 33.527,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0121,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1082,
+      "band_breaches_by_year": {}
+    },
+    "BCC": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.999,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BCE": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9967,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BCF": {
+      "cafef_rows": 1678,
+      "vndirect_rows": 1694,
+      "overlap_sessions": 1678,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.834,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0062,
+      "gapfill_rows": 19,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 3,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1687,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "notrade_ohl_pinned_to_close": 9,
+          "weekend_session": 7,
+          "ohlc_envelope_violation": 3
+        },
+        "after_fallback_repair": {
+          "notrade_ohl_pinned_to_close": 9,
+          "weekend_session": 7
+        }
+      },
+      "quarantined_rows": 10,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-03-16",
+        "2026-12-11"
+      ],
+      "first_date": "2020-03-16",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 571,
+      "band_breaches_by_year": {
+        "2020": 1,
+        "2021": 2,
+        "2022": 2
+      }
+    },
+    "BCM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-08-31",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1568,
+      "first_date": "2020-08-31",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "BED": {
+      "cafef_rows": 1723,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1723,
+      "cafef_vs_vndirect_median_close_ratio": 0.99995,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.696,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0754,
+      "gapfill_rows": 20,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 11,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "notrade_ohl_pinned_to_close": 1,
+          "ohlc_envelope_violation": 11
+        },
+        "after_fallback_repair": {
+          "notrade_ohl_pinned_to_close": 1
+        }
+      },
+      "quarantined_rows": 11,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1643,
+      "band_breaches_by_year": {}
+    },
+    "BFC": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 12.855,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9996,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BHN": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9977,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 91,
+      "band_breaches_by_year": {}
+    },
+    "BIC": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.05865,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 97.279,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9971,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1,
+      "band_breaches_by_year": {}
+    },
+    "BID": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1731,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "BKC": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0014,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 370,
+      "band_breaches_by_year": {}
+    },
+    "BKG": {
+      "cafef_rows": 1476,
+      "vndirect_rows": 1481,
+      "overlap_sessions": 1476,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.068,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.998,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1480,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-12-31",
+        "2026-12-11"
+      ],
+      "first_date": "2021-01-04",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {
+        "2024": 1
+      }
+    },
+    "BMC": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9978,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BMI": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 0.99994,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9983,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BMJ": {
+      "cafef_rows": 15,
+      "vndirect_rows": 15,
+      "overlap_sessions": 15,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9629,
+      "gapfill_rows": 0,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 15,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2026-11-20",
+        "2026-12-11"
+      ],
+      "first_date": "2026-11-20",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BMP": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.04447,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 77.302,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0002,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BNA": {
+      "cafef_rows": 1532,
+      "vndirect_rows": 1539,
+      "overlap_sessions": 1532,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 16.123,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9968,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1539,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-10-12",
+        "2026-12-11"
+      ],
+      "first_date": "2020-10-12",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 121,
+      "band_breaches_by_year": {}
+    },
+    "BPC": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.174,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9978,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "notrade_ohl_pinned_to_close": 1,
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {
+          "notrade_ohl_pinned_to_close": 1
+        }
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 935,
+      "band_breaches_by_year": {
+        "2020": 1
+      }
+    },
+    "BRC": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9943,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 237,
+      "band_breaches_by_year": {}
+    },
+    "BSI": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1726,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "BSR": {
+      "cafef_rows": 467,
+      "vndirect_rows": 471,
+      "overlap_sessions": 467,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0031,
+      "gapfill_rows": 3,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 470,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2025-01-17",
+        "2026-12-11"
+      ],
+      "first_date": "2025-01-20",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BTP": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9976,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 16,
+      "band_breaches_by_year": {}
+    },
+    "BTS": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9953,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 67,
+      "band_breaches_by_year": {}
+    },
+    "BTT": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.07054,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 93.688,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.002,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 983,
+      "band_breaches_by_year": {}
+    },
+    "BTW": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.04631,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 77.146,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0256,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1134,
+      "band_breaches_by_year": {}
+    },
+    "BVB": {
+      "cafef_rows": 100,
+      "vndirect_rows": 100,
+      "overlap_sessions": 100,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9996,
+      "gapfill_rows": 0,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 100,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2026-07-21",
+        "2026-12-11"
+      ],
+      "first_date": "2026-07-21",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BVH": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "BVS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "BWE": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9996,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "BXH": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 0.99691,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0036,
+      "gapfill_rows": 10,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1328,
+      "band_breaches_by_year": {}
+    },
+    "C32": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.00012,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 21.019,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9972,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 42,
+      "band_breaches_by_year": {}
+    },
+    "C47": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9977,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 2,
+      "band_breaches_by_year": {
+        "2022": 1
+      }
+    },
+    "C69": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.00068,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9939,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CAG": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 330,
+      "band_breaches_by_year": {}
+    },
+    "CAN": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0101,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 858,
+      "band_breaches_by_year": {}
+    },
+    "CAP": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 7,
+      "quarantined_rows": 1
+    },
+    "CAR": {
+      "cafef_rows": 525,
+      "vndirect_rows": 532,
+      "overlap_sessions": 525,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 532,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2024-10-23",
+        "2026-12-11"
+      ],
+      "first_date": "2024-10-23",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 377,
+      "band_breaches_by_year": {}
+    },
+    "CCC": {
+      "cafef_rows": 408,
+      "vndirect_rows": 411,
+      "overlap_sessions": 408,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9979,
+      "gapfill_rows": 2,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 410,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2025-04-21",
+        "2026-12-11"
+      ],
+      "first_date": "2025-04-22",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 41,
+      "band_breaches_by_year": {}
+    },
+    "CCI": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9999,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 387,
+      "band_breaches_by_year": {}
+    },
+    "CCL": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9991,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CCR": {
+      "cafef_rows": 1254,
+      "vndirect_rows": 1261,
+      "overlap_sessions": 1254,
+      "cafef_vs_vndirect_median_close_ratio": 0.99627,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0042,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1261,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-11-19",
+        "2026-12-11"
+      ],
+      "first_date": "2021-11-19",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 237,
+      "band_breaches_by_year": {}
+    },
+    "CDC": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.996,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 30,
+      "band_breaches_by_year": {}
+    },
+    "CDN": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9978,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 107,
+      "band_breaches_by_year": {}
+    },
+    "CEO": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "CET": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9952,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 322,
+      "band_breaches_by_year": {}
+    },
+    "CHP": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 0.96486,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 81.413,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9973,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 8,
+      "band_breaches_by_year": {
+        "2022": 1
+      }
+    },
+    "CIA": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.995,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 58,
+      "band_breaches_by_year": {}
+    },
+    "CIG": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9972,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 16,
+      "band_breaches_by_year": {}
+    },
+    "CII": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "CJC": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.1249,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1542,
+      "band_breaches_by_year": {}
+    },
+    "CKG": {
+      "cafef_rows": 1673,
+      "vndirect_rows": 1678,
+      "overlap_sessions": 1673,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0002,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1678,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-03-25",
+        "2026-12-11"
+      ],
+      "first_date": "2020-03-25",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CKV": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99841,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 7.652,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0057,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1198,
+      "band_breaches_by_year": {}
+    },
+    "CLC": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9962,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 122,
+      "band_breaches_by_year": {}
+    },
+    "CLH": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99965,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 8.232,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9962,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 140,
+      "band_breaches_by_year": {
+        "2020": 1
+      }
+    },
+    "CLL": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9986,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 54,
+      "band_breaches_by_year": {}
+    },
+    "CLM": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.02317,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 77.159,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0025,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 860,
+      "band_breaches_by_year": {}
+    },
+    "CLW": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0135,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1139,
+      "band_breaches_by_year": {
+        "2020": 1
+      }
+    },
+    "CMC": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0051,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0101,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 554,
+      "band_breaches_by_year": {}
+    },
+    "CMG": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9981,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CMS": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9965,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 38,
+      "band_breaches_by_year": {}
+    },
+    "CMV": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0028,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 519,
+      "band_breaches_by_year": {}
+    },
+    "CMX": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0003,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {
+        "2022": 1
+      }
+    },
+    "CNG": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.00003,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 10.648,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9988,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 4,
+      "band_breaches_by_year": {}
+    },
+    "COM": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9972,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 671,
+      "band_breaches_by_year": {}
+    },
+    "CPC": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 0.99988,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0076,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 564,
+      "band_breaches_by_year": {}
+    },
+    "CRC": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9967,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CRE": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9992,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CRV": {
+      "cafef_rows": 290,
+      "vndirect_rows": 292,
+      "overlap_sessions": 290,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0039,
+      "gapfill_rows": 2,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 292,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2025-10-10",
+        "2026-12-11"
+      ],
+      "first_date": "2025-10-10",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 108,
+      "band_breaches_by_year": {}
+    },
+    "CSC": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99858,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9976,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 3,
+      "band_breaches_by_year": {}
+    },
+    "CSM": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.997,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 8,
+      "band_breaches_by_year": {}
+    },
+    "CST": {
+      "cafef_rows": 457,
+      "vndirect_rows": 460,
+      "overlap_sessions": 457,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9982,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 460,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2025-02-10",
+        "2026-12-11"
+      ],
+      "first_date": "2025-02-10",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1,
+      "band_breaches_by_year": {}
+    },
+    "CSV": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.00027,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 49.16,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0013,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CTB": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.00334,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0025,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 699,
+      "band_breaches_by_year": {}
+    },
+    "CTD": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "CTF": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9953,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CTG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "CTI": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9996,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CTP": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99538,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9928,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 15,
+      "band_breaches_by_year": {}
+    },
+    "CTR": {
+      "cafef_rows": 1195,
+      "vndirect_rows": 1199,
+      "overlap_sessions": 1195,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.084,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9996,
+      "gapfill_rows": 3,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1198,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2022-02-23",
+        "2026-12-11"
+      ],
+      "first_date": "2022-02-24",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CTS": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.00016,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 38.137,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.001,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "CTT": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.00019,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0256,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1189,
+      "band_breaches_by_year": {}
+    },
+    "CVT": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.231,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9955,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 528,
+      "band_breaches_by_year": {
+        "2021": 1
+      }
+    },
+    "CX8": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 0.984,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 53.016,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0526,
+      "gapfill_rows": 10,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 3
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 3,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1048,
+      "band_breaches_by_year": {}
+    },
+    "D11": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.00059,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.999,
+      "gapfill_rows": 8,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 233,
+      "band_breaches_by_year": {}
+    },
+    "D2D": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 10.249,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9994,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "DAD": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99922,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 512,
+      "band_breaches_by_year": {}
+    },
+    "DAE": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.99799,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 1.0132,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "notrade_ohl_pinned_to_close": 1
+      },
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 904,
+      "band_breaches_by_year": {}
+    },
+    "DAH": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9982,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "DAT": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9972,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 322,
+      "band_breaches_by_year": {}
+    },
+    "DBC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "DBD": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 3.011,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9971,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 3,
+      "band_breaches_by_year": {}
+    },
+    "DBT": {
+      "cafef_rows": 1522,
+      "vndirect_rows": 1527,
+      "overlap_sessions": 1522,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.066,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9978,
+      "gapfill_rows": 5,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1527,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-10-28",
+        "2026-12-11"
+      ],
+      "first_date": "2020-10-28",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 79,
+      "band_breaches_by_year": {}
+    },
+    "DC2": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 0.9958,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 22.203,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9957,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 3
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 3,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 429,
+      "band_breaches_by_year": {}
+    },
+    "DC4": {
+      "cafef_rows": 1529,
+      "vndirect_rows": 1533,
+      "overlap_sessions": 1529,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.065,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9992,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1533,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-10-20",
+        "2026-12-11"
+      ],
+      "first_date": "2020-10-20",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "DCL": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9976,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "DCM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "DGC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-07-28",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1592,
+      "first_date": "2020-07-28",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "DGW": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "DHA": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9992,
+      "gapfill_rows": 6,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 2,
+      "band_breaches_by_year": {}
+    },
+    "DHC": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.999,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 1
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 1,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "DHG": {
+      "cafef_rows": 1727,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1727,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.0,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9993,
+      "gapfill_rows": 7,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "band_breaches_by_year": {}
+    },
+    "DHM": {
+      "cafef_rows": 1728,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1728,
+      "cafef_vs_vndirect_median_close_ratio": 0.37211,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 92.014,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": true,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9965,
+      "gapfill_rows": 4,
+      "gapfill_skipped_basis_mismatch": 0,
+      "exchange": "HOSE",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {},
+      "quarantined_rows": 0,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 43,
+      "band_breaches_by_year": {}
+    },
+    "DHP": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 1.0,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9952,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 1,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 871,
+      "band_breaches_by_year": {}
+    },
+    "DHT": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1,
+      "quarantined_rows": 1
+    },
+    "DIG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "DIH": {
+      "cafef_rows": 1724,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1724,
+      "cafef_vs_vndirect_median_close_ratio": 0.99419,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.058,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9959,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 1,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1731,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 207,
+      "band_breaches_by_year": {}
+    },
+    "DL1": {
+      "cafef_rows": 1725,
+      "vndirect_rows": 1732,
+      "overlap_sessions": 1725,
+      "cafef_vs_vndirect_median_close_ratio": 1.00739,
+      "cafef_vs_vndirect_pct_sessions_gt_1pct": 0.116,
+      "unit_mismatch_1000x": false,
+      "adjustment_basis_differs": false,
+      "cafef_value_vs_close_x_volume_median_ratio": 0.9979,
+      "gapfill_rows": 9,
+      "gapfill_skipped_basis_mismatch": 0,
+      "primary_rows_repaired_from_vndirect": 2,
+      "exchange": "HNX",
+      "index_group": "FULL",
+      "valid_sessions": 1732,
+      "quarantined": {
+        "primary_rows_rejected": {
+          "ohlc_envelope_violation": 2
+        },
+        "after_fallback_repair": {}
+      },
+      "quarantined_rows": 2,
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 239,
+      "band_breaches_by_year": {}
+    },
+    "DP3": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 108,
+      "quarantined_rows": 1
+    },
+    "DPM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "DTD": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1731,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "DVM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2022-07-19",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1098,
+      "first_date": "2022-07-19",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 36,
+      "quarantined_rows": 1
+    },
+    "DXG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "DXP": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1731,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 24,
+      "quarantined_rows": 1
+    },
+    "EIB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "FPT": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "FRT": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 2
+    },
+    "FTS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "GAS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "GEX": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "GMD": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "GVR": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-03-17",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1684,
+      "first_date": "2020-03-17",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "HAH": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "HCM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1731,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "HDB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "HDG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "HGM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 930,
+      "quarantined_rows": 3
+    },
+    "HPG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "HSG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "HUT": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "IDC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 4,
+      "quarantined_rows": 1
+    },
+    "IDV": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 2,
+      "quarantined_rows": 1
+    },
+    "KBC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "KDC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "KDH": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "L14": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "L18": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 191,
+      "quarantined_rows": 3
+    },
+    "LAS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 1,
+      "quarantined_rows": 2
+    },
+    "LCG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "LHC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 83,
+      "quarantined_rows": 1
+    },
+    "LPB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-11-09",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1519,
+      "first_date": "2020-11-09",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "MBB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "MBS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "MSN": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "MWG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "NKG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "NLG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "NTP": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "NVL": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "OCB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-01-28",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1462,
+      "first_date": "2021-01-28",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "PC1": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "PDR": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "PLC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "PLX": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "PNJ": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 2
+    },
+    "POW": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "PSD": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 33,
+      "quarantined_rows": 1
+    },
+    "PVB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "PVC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "PVD": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "PVI": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1731,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "PVS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "PVT": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "REE": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 2
+    },
+    "SAB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "SHB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-10-11",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1290,
+      "first_date": "2021-10-11",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "SHS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "SLS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 13,
+      "quarantined_rows": 1
+    },
+    "SSB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-03-24",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1428,
+      "first_date": "2021-03-24",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "SSI": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "STB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "TCB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "TMB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 158,
+      "quarantined_rows": 1
+    },
+    "TNG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "TPB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VC3": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1731,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "VCB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VCG": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-12-29",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1483,
+      "first_date": "2020-12-29",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "VCI": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VCS": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HNX",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 1
+    },
+    "VHC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VHM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VIB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-11-10",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1518,
+      "first_date": "2020-11-10",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VIC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VIX": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2021-01-08",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1476,
+      "first_date": "2021-01-08",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VJC": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VND": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1726,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VNM": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VPB": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    },
+    "VRE": {
+      "seeded_from": "data/vn_market_ohlcv.csv.gz",
+      "backfill_complete": true,
+      "backfill_requested_range": [
+        "2020-01-01",
+        "2026-12-11"
+      ],
+      "exchange": "HOSE",
+      "valid_sessions": 1732,
+      "first_date": "2020-01-02",
+      "last_date": "2026-12-11",
+      "zero_volume_sessions": 0,
+      "quarantined_rows": 0
+    }
+  },
+  "backfill_run": {
+    "shard_index": 0,
+    "shard_count": 1,
+    "skipped_complete": 102,
+    "processed_tickers": 125,
+    "stopped_by_time_budget": true,
+    "seconds": 6970.8
+  }
+}

@@ -21,3 +21,4 @@ autogen-agentchat>=0.7.0
 autogen-ext[openai]>=0.7.0
 openpyxl>=3.1.0
 xlrd>=2.0.1
+pyarrow>=17.0.0
