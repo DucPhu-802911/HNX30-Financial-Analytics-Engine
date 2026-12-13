@@ -164,10 +164,10 @@ def _detect_call_data_mode(
     if prices is None or prices.empty:
         return "eod_close_proxy"
 
-    df = prices
-    if "date" in df.columns:
-        parsed_dates = pd.to_datetime(df["date"], errors="coerce")
-        df = df.loc[parsed_dates.notna() & (parsed_dates.dt.date <= as_of)]
+    if "date" not in prices.columns:
+        raise ValueError("prices DataFrame must contain a 'date' column")
+    parsed_dates = pd.to_datetime(prices["date"], errors="coerce")
+    df = prices.loc[parsed_dates.notna() & (parsed_dates.dt.date <= as_of)]
     if df.empty:
         return "eod_close_proxy"
 
@@ -197,6 +197,7 @@ def _extract_raw_close_prices(
 ) -> tuple[dict[tuple[str, str], Decimal], dict[str, Decimal], dict[str, str]]:
     """Extract latest causal raw ``close`` (thousand VND) per ticker strictly for ``date <= as_of``.
 
+    Requires an explicit ``date`` column for non-empty inputs; undated prices are rejected.
     Never reads ``adj_close`` and never looks past ``as_of``. Non-finite or non-positive closes
     are ignored so unpriced tickers remain missing rather than coerced to zero.
     """
@@ -207,26 +208,22 @@ def _extract_raw_close_prices(
     if prices is None or prices.empty:
         return by_exch_ticker, by_ticker, exch_by_ticker
 
-    if "ticker" not in prices.columns or "close" not in prices.columns:
-        raise ValueError("prices DataFrame must contain 'ticker' and 'close' columns")
+    if not {"date", "ticker", "close"}.issubset(prices.columns):
+        raise ValueError("prices DataFrame must contain 'date', 'ticker' and 'close' columns")
 
-    cols = ["ticker", "close"]
-    has_date = "date" in prices.columns
+    cols = ["date", "ticker", "close"]
     has_exchange = "exchange" in prices.columns
-    if has_date:
-        cols.append("date")
     if has_exchange:
         cols.append("exchange")
 
     df = prices[cols].copy()
-    if has_date:
-        parsed_dates = pd.to_datetime(df["date"], errors="coerce")
-        df = df.loc[parsed_dates.notna()].copy()
-        df["_parsed_date"] = parsed_dates.loc[df.index].dt.date
-        df = df.loc[df["_parsed_date"] <= as_of].copy()
-        if df.empty:
-            return by_exch_ticker, by_ticker, exch_by_ticker
-        df = df.sort_values("_parsed_date", kind="mergesort")
+    parsed_dates = pd.to_datetime(df["date"], errors="coerce")
+    df = df.loc[parsed_dates.notna()].copy()
+    df["_parsed_date"] = parsed_dates.loc[df.index].dt.date
+    df = df.loc[df["_parsed_date"] <= as_of].copy()
+    if df.empty:
+        return by_exch_ticker, by_ticker, exch_by_ticker
+    df = df.sort_values("_parsed_date", kind="mergesort")
 
     close_num = pd.to_numeric(df["close"], errors="coerce")
     df = df.assign(close_num=close_num)
@@ -446,6 +443,8 @@ def build_call_list(
     """Compute the full account early-warning snapshot strictly under the approved ``policy``.
 
     Every account is evaluated without mutating ``accounts``:
+    - Requires frozen position quantities. Convert synthetic market values using
+      ``freeze_synthetic_loan_book`` with dated base prices before calling this function.
     - Uses ``policy.items`` exclusively for margin ratios (tickers absent from the approved
       policy receive 0%; pending/draft ratios are ignored).
     - Looks up raw ``close`` (thousand VND * 1,000) strictly with ``date <= as_of``.
@@ -502,27 +501,24 @@ def build_call_list(
             ex = _normalize_exchange(raw_ex)
             sec = str(pos.get("sector", ""))
 
+            if "quantity" not in pos:
+                raise ValueError(
+                    f"Position for {tk} requires frozen 'quantity'; "
+                    "use freeze_synthetic_loan_book with dated base prices for synthetic books"
+                )
             close_thousand = price_by_exch_tk.get((ex, tk)) or price_by_tk.get(tk)
             if close_thousand is None or bool(pos.get("base_price_missing")):
                 missing_tickers.append(tk)
                 continue
 
-            if "quantity" in pos:
-                raw_qty = pos["quantity"]
-                if raw_qty is None:
-                    missing_tickers.append(tk)
-                    continue
-                qty_dec = _to_finite_decimal(raw_qty, f"quantity({tk})")
-                if qty_dec < _DEC_0:
-                    raise ValueError(f"Negative quantity for {tk}: {qty_dec}")
-                mv_vnd = qty_dec * close_thousand * _DEC_THOUSAND
-            elif "market_value_mn_vnd" in pos:
-                mv_mn = _to_finite_decimal(pos["market_value_mn_vnd"], f"market_value_mn_vnd({tk})")
-                if mv_mn < _DEC_0:
-                    raise ValueError(f"Negative market_value_mn_vnd for {tk}: {mv_mn}")
-                mv_vnd = mv_mn * _DEC_MILLION
-            else:
-                raise ValueError(f"Position for {tk} requires 'quantity' or 'market_value_mn_vnd'")
+            raw_qty = pos["quantity"]
+            if raw_qty is None:
+                missing_tickers.append(tk)
+                continue
+            qty_dec = _to_finite_decimal(raw_qty, f"quantity({tk})")
+            if qty_dec < _DEC_0:
+                raise ValueError(f"Negative quantity for {tk}: {qty_dec}")
+            mv_vnd = qty_dec * close_thousand * _DEC_THOUSAND
 
             if ex not in price_bands_dec:
                 raise ValueError(f"Exchange {ex!r} for ticker {tk} is not configured in risk_cfg['price_bands']")
@@ -689,7 +685,10 @@ def build_call_list(
     resolved_snap_id = (
         snapshot_id
         if snapshot_id is not None
-        else uuid5(NAMESPACE_URL, f"desk:call-snapshot:{ws_id}:{policy.version.id}:{content_hash}")
+        else uuid5(
+            NAMESPACE_URL,
+            f"desk:call-snapshot:{ws_id}:{policy.version.id}:{resolved_book_id}:{resolved_run_id}:{content_hash}",
+        )
     )
 
     return CallSnapshot(

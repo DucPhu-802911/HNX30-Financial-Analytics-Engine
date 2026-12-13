@@ -80,6 +80,87 @@ def _prices_df(rows: list[dict[str, Any]]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def test_market_value_positions_require_freezing_before_price_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base_date = date(2026, 12, 10)
+    next_date = date(2026, 12, 11)
+    policy = _make_policy([("HNX", "SHS", Decimal("50"))], as_of=base_date)
+    accounts = [{
+        "account_id": "ACC-PRICE-CHANGE",
+        "loan_mn_vnd": 340.0,
+        "positions": [{"ticker": "SHS", "exchange": "HNX", "market_value_mn_vnd": 1000.0}],
+    }]
+    prices = _prices_df([
+        {"date": base_date, "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+        {"date": next_date, "ticker": "SHS", "exchange": "HNX", "close": 10.0},
+    ])
+    before = json.dumps(accounts, sort_keys=True)
+    # A market value alone cannot define a holding across changes in price.
+    for as_of in (base_date, next_date):
+        with pytest.raises(ValueError, match="requires.*quantity"):
+            build_call_list(as_of, accounts, prices, policy, None, None)
+
+    monkeypatch.setattr(
+        "risk.desk.calls.generate_synthetic_loan_book",
+        lambda *args, **kwargs: {"accounts": accounts, "book_summary": {"seed": 42}},
+    )
+    book = freeze_synthetic_loan_book([], base_as_of=base_date, base_prices=prices)
+    assert book.accounts[0]["positions"][0]["quantity"] == 50_000
+    frozen_before = json.dumps(book.accounts, sort_keys=True)
+    base = build_call_list(base_date, book.accounts, prices, policy, None, None).rows[0]
+    later = build_call_list(next_date, book.accounts, prices, policy, None, None).rows[0]
+    assert base.market_collateral_now_vnd == 1_000_000_000
+    assert base.status_now == CallStatus.OK
+    assert later.market_collateral_now_vnd == 500_000_000
+    assert later.approved_collateral_now_vnd == 250_000_000
+    assert later.approved_collateral_stress_vnd == 225_000_000
+    assert later.loan_vnd == base.loan_vnd == 340_000_000
+    assert later.status_now == later.status_stress == CallStatus.FORCE_SELL
+    assert later.shortfall_vnd == 182_500_000
+    assert json.dumps(accounts, sort_keys=True) == before
+    assert json.dumps(book.accounts, sort_keys=True) == frozen_before
+
+
+def test_calls_reject_undated_prices() -> None:
+    policy = _make_policy([("HNX", "SHS", Decimal("50"))])
+    accounts = [{
+        "account_id": "ACC-UNDATED",
+        "loan_vnd": 340_000_000,
+        "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+    }]
+    prices = _prices_df([{"ticker": "SHS", "exchange": "HNX", "close": 20.0}])
+    with pytest.raises(ValueError, match="date"):
+        build_call_list(date(2026, 12, 11), accounts, prices, policy, None, None)
+
+
+@pytest.mark.parametrize("provenance", ["book_id", "run_id"])
+@pytest.mark.parametrize("explicit_ids", [False, True])
+def test_snapshot_identity_includes_resolved_provenance(
+    provenance: str, explicit_ids: bool,
+) -> None:
+    as_of = date(2026, 12, 11)
+    policy = _make_policy([("HNX", "SHS", Decimal("50"))])
+    accounts = [{
+        "account_id": "ACC-PROVENANCE",
+        "loan_vnd": 340_000_000,
+        "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+    }]
+    prices = _prices_df([{"date": as_of, "ticker": "SHS", "exchange": "HNX", "close": 20.0}])
+    ids = {"book_id": uuid.uuid4(), "run_id": uuid.uuid4()} if explicit_ids else {}
+    original = build_call_list(as_of, accounts, prices, policy, None, None, **ids)
+    retry = build_call_list(as_of, accounts, prices, policy, None, None, **ids)
+    resolved_ids = {"book_id": original.book_id, "run_id": original.run_id}
+    explicit_retry = build_call_list(as_of, accounts, prices, policy, None, None, **resolved_ids)
+    changed_ids = {**resolved_ids, provenance: uuid.uuid4()}
+    changed = build_call_list(as_of, accounts, prices, policy, None, None, **changed_ids)
+    changed_retry = build_call_list(as_of, accounts, prices, policy, None, None, **changed_ids)
+    assert original.id == retry.id == explicit_retry.id
+    assert changed.id == changed_retry.id
+    assert original.rows == changed.rows
+    assert original.id != changed.id
+
+
 # ---------------------------------------------------------------------------
 # 1. Review Focus #3: Approved policy + exchange band + pending ratio ignored
 # ---------------------------------------------------------------------------
@@ -247,7 +328,7 @@ def test_call_boundaries_zero_capacity_and_units() -> None:
         {
             "account_id": "ACC-CALL-EXACT",
             "loan_mn_vnd": 350.0,  # engine million -> 350,000,000 VND
-            "positions": [{"ticker": "SHS", "exchange": "HNX", "market_value_mn_vnd": 1000.0}],
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
         },
         # Exact force-sell boundary now: 425M / 500M == 0.85 -> FORCE_SELL now (and under stress)
         {
