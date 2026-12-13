@@ -105,7 +105,122 @@ To quantify survivorship bias without modifying the main dashboard universe, we 
 
 > **Honest CafeF Coverage Caveat**: additional curated delisted/suspended names (`ART`, `FLC`, `HAI`, `KLF`) were queried from CafeF but excluded from the quantitative study because CafeF wiped their pre-delisting HOSE/HNX history after UPCoM migration and only serves frozen zero-volume post-suspension placeholder ticks (see `data/delisted_ohlcv_audit.json`). No prices are ever fabricated.
 
-## 6. Known Limitations & Survivorship Disclosure
+## 6. Marginability vs official lists
+
+Walk-forward evaluation forecasting which currently-marginable HOSE + HNX common stocks will be **newly added** to the exchange's next quarterly official non-marginable securities list (`newly_added_next`, ground truth from official HOSE/HNX exchange lists — never self-generated).
+
+- **Label & Eligibility**: Eligible common stock at decision announce date `t` (not on official list `announce_date <= t`, listed `>= 180` days, non-ETF, not delisted before next full list); `y = 1` if present on the next strictly adjacent quarterly full list.
+- **Strict Walk-Forward & Label Maturity**: Chronological folds by `(as_of, exchange)` with minimum `4` matured training decision dates prior to the first test fold. In fold `t`, a training row is usable **only if** `row.as_of < t` **and** `row.next_list_announce_date <= t` (preventing both within-exchange and cross-exchange future-label leakage). HistGradientBoosting hyper-parameters are selected strictly on each fold's matured training window via a nested chronological split.
+- **Test-Fold Coverage**: **38** test folds evaluated (**31** included in macro averages, **7** flagged & excluded for `< 3` positives; **4** initial warmup folds skipped before 4 matured training dates). Pooled test set: **10,645** stock-quarters, **328** newly-added positives (base rate **3.08%**; included-fold base rate **3.54%**).
+- **Desk Review Budget**: Top **20** ranked stocks per exchange per quarter (`review_budget_top_k=20`).
+- **Production Artifact**: `models/marginability.joblib` (`model_version=0.1.0`, `84.2 KB` <= 5.0 MB limit, trained on **11,510** rows / **367** positives, `config_hash=f0f35d817f16`).
+
+### Overall Walk-Forward Comparison (Test Folds Only)
+
+| Model / Baseline | Macro PR-AUC | Pooled PR-AUC | Macro ROC-AUC | Pooled ROC-AUC | Macro P@20 | Lift@20 | Macro R@20 | Pooled Brier |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Baseline (a): Current Tier Rule (D/E) | 0.0428 | 0.0364 | 0.5672 | 0.5758 | 4.35% | 1.23x | 8.62% | 0.6076 |
+| Baseline (b): Published-Rule Proxy | 0.0665 | 0.0347 | 0.5392 | 0.5165 | 5.30% | 1.50x | 14.36% | 0.0389 |
+| Baseline (c): Logistic Regression | 0.3136 | 0.1788 | 0.8074 | 0.7813 | 21.77% | 6.15x | 43.58% | 0.1225 |
+| Model: HistGradientBoosting | 0.2840 | 0.1708 | 0.8062 | 0.8011 | 21.45% | 6.06x | 41.93% | 0.0279 |
+
+### Per-Exchange Walk-Forward Results (HOSE vs HNX)
+
+#### HNX — **19** test folds (**12** included, **7** excluded `< 3` pos) | **4,519** rows | **164** positives (base rate **3.63%**)
+
+| Model / Baseline | Macro PR-AUC | Pooled PR-AUC | Macro ROC-AUC | Macro P@20 | Lift@20 | Macro R@20 | Pooled Brier |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Baseline (a): Current Tier Rule (D/E) | 0.0549 | 0.0377 | 0.5155 | 5.47% | 1.02x | 8.65% | 0.8066 |
+| Baseline (b): Published-Rule Proxy | 0.0740 | 0.0390 | 0.5195 | 6.30% | 1.18x | 11.85% | 0.0405 |
+| Baseline (c): Logistic Regression | 0.3477 | 0.1927 | 0.7830 | 28.75% | 5.36x | 39.55% | 0.1451 |
+| Model: HistGradientBoosting | 0.3153 | 0.1731 | 0.7796 | 27.08% | 5.05x | 37.17% | 0.0329 |
+
+#### HOSE — **19** test folds (**19** included, **0** excluded `< 3` pos) | **6,126** rows | **164** positives (base rate **2.68%**)
+
+| Model / Baseline | Macro PR-AUC | Pooled PR-AUC | Macro ROC-AUC | Macro P@20 | Lift@20 | Macro R@20 | Pooled Brier |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Baseline (a): Current Tier Rule (D/E) | 0.0351 | 0.0344 | 0.5998 | 3.64% | 1.36x | 8.60% | 0.4608 |
+| Baseline (b): Published-Rule Proxy | 0.0619 | 0.0321 | 0.5516 | 4.67% | 1.75x | 15.94% | 0.0377 |
+| Baseline (c): Logistic Regression | 0.2921 | 0.1726 | 0.8228 | 17.37% | 6.49x | 46.13% | 0.1059 |
+| Model: HistGradientBoosting | 0.2643 | 0.1744 | 0.8230 | 17.89% | 6.68x | 44.94% | 0.0242 |
+
+### Calibration Reliability (Pooled Test Predictions — HistGradientBoosting)
+
+| Bin | Prob Range | Count | Positives | Mean Pred Prob | Observed Rate |
+|---:|---|---:|---:|---:|---:|
+| 1 | [0.0001, 0.0035] | 2129 | 18 | 0.21% | 0.85% |
+| 2 | [0.0035, 0.0061] | 2129 | 16 | 0.48% | 0.75% |
+| 3 | [0.0061, 0.0097] | 2129 | 25 | 0.76% | 1.17% |
+| 4 | [0.0097, 0.0209] | 2129 | 55 | 1.41% | 2.58% |
+| 5 | [0.0209, 0.7616] | 2129 | 214 | 9.23% | 10.05% |
+
+### Per-Quarter Walk-Forward Breakdown
+
+| Exch | Quarter | As-Of | N | Pos | Base Rate | Avg Flag | Tier PR | Pub PR | LR PR | HGB PR | HGB P@20 | HGB R@20 |
+|---|---|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| HNX | 2021Q1 | 2021-01-08 | 204 | 3 | 1.47% | INC | 0.018 | 0.015 | 0.348 | 0.142 | 5.0% | 33.3% |
+| HNX | 2021Q2 | 2021-04-08 | 229 | 1 | 0.44% | EXCL (<3 pos) | 0.005 | 0.004 | 0.008 | 0.013 | 0.0% | 0.0% |
+| HNX | 2021Q3 | 2021-07-08 | 241 | 16 | 6.64% | INC | 0.062 | 0.066 | 0.436 | 0.426 | 35.0% | 43.8% |
+| HNX | 2021Q4 | 2021-10-08 | 232 | 2 | 0.86% | EXCL (<3 pos) | 0.012 | 0.009 | 0.040 | 0.157 | 5.0% | 50.0% |
+| HOSE | 2022Q1 | 2022-01-05 | 314 | 3 | 0.96% | INC | 0.010 | 0.010 | 0.470 | 0.251 | 10.0% | 66.7% |
+| HNX | 2022Q1 | 2022-01-08 | 235 | 3 | 1.28% | INC | 0.012 | 0.120 | 0.093 | 0.091 | 5.0% | 33.3% |
+| HOSE | 2022Q2 | 2022-04-05 | 321 | 4 | 1.25% | INC | 0.012 | 0.134 | 0.400 | 0.193 | 15.0% | 75.0% |
+| HNX | 2022Q2 | 2022-04-14 | 257 | 3 | 1.17% | INC | 0.011 | 0.012 | 0.041 | 0.025 | 0.0% | 0.0% |
+| HOSE | 2022Q3 | 2022-07-04 | 328 | 13 | 3.96% | INC | 0.046 | 0.040 | 0.259 | 0.206 | 25.0% | 38.5% |
+| HNX | 2022Q3 | 2022-07-07 | 260 | 27 | 10.38% | INC | 0.101 | 0.104 | 0.344 | 0.357 | 40.0% | 29.6% |
+| HOSE | 2022Q4 | 2022-10-04 | 326 | 3 | 0.92% | INC | 0.018 | 0.009 | 0.091 | 0.403 | 10.0% | 66.7% |
+| HOSE | 2023Q1 | 2023-01-03 | 327 | 16 | 4.89% | INC | 0.059 | 0.049 | 0.362 | 0.358 | 45.0% | 56.2% |
+| HOSE | 2023Q2 | 2023-04-05 | 320 | 10 | 3.12% | INC | 0.028 | 0.061 | 0.141 | 0.192 | 25.0% | 50.0% |
+| HNX | 2023Q2 | 2023-04-06 | 250 | 4 | 1.60% | INC | 0.014 | 0.016 | 0.049 | 0.114 | 5.0% | 25.0% |
+| HOSE | 2023Q3 | 2023-07-05 | 317 | 20 | 6.31% | INC | 0.074 | 0.063 | 0.394 | 0.370 | 35.0% | 35.0% |
+| HNX | 2023Q3 | 2023-07-06 | 248 | 33 | 13.31% | INC | 0.133 | 0.159 | 0.613 | 0.505 | 55.0% | 33.3% |
+| HOSE | 2023Q4 | 2023-10-04 | 306 | 3 | 0.98% | INC | 0.022 | 0.010 | 0.099 | 0.067 | 5.0% | 33.3% |
+| HNX | 2023Q4 | 2023-10-10 | 227 | 0 | 0.00% | EXCL (<3 pos) | n/a | n/a | n/a | n/a | 0.0% | n/a |
+| HOSE | 2024Q1 | 2024-01-03 | 306 | 12 | 3.92% | INC | 0.044 | 0.039 | 0.141 | 0.217 | 20.0% | 33.3% |
+| HOSE | 2024Q2 | 2024-04-03 | 316 | 4 | 1.27% | INC | 0.019 | 0.259 | 0.103 | 0.071 | 5.0% | 25.0% |
+| HOSE | 2024Q3 | 2024-07-03 | 319 | 20 | 6.27% | INC | 0.077 | 0.063 | 0.298 | 0.259 | 30.0% | 30.0% |
+| HNX | 2024Q3 | 2024-07-05 | 239 | 23 | 9.62% | INC | 0.109 | 0.096 | 0.658 | 0.627 | 70.0% | 60.9% |
+| HOSE | 2024Q4 | 2024-10-03 | 311 | 4 | 1.29% | INC | 0.019 | 0.131 | 0.359 | 0.443 | 10.0% | 50.0% |
+| HNX | 2024Q4 | 2024-10-09 | 221 | 1 | 0.45% | EXCL (<3 pos) | 0.005 | 0.005 | 0.010 | 0.023 | 0.0% | 0.0% |
+| HOSE | 2025Q1 | 2025-01-03 | 311 | 3 | 0.96% | INC | 0.009 | 0.054 | 0.618 | 0.448 | 15.0% | 100.0% |
+| HNX | 2025Q1 | 2025-01-08 | 221 | 6 | 2.71% | INC | 0.032 | 0.027 | 0.344 | 0.269 | 15.0% | 50.0% |
+| HOSE | 2025Q2 | 2025-04-03 | 326 | 3 | 0.92% | INC | 0.012 | 0.009 | 0.035 | 0.019 | 0.0% | 0.0% |
+| HNX | 2025Q2 | 2025-04-09 | 239 | 2 | 0.84% | EXCL (<3 pos) | 0.007 | 0.008 | 0.032 | 0.070 | 5.0% | 50.0% |
+| HOSE | 2025Q3 | 2025-07-03 | 336 | 16 | 4.76% | INC | 0.065 | 0.048 | 0.494 | 0.446 | 40.0% | 50.0% |
+| HNX | 2025Q3 | 2025-07-09 | 245 | 14 | 5.71% | INC | 0.066 | 0.057 | 0.597 | 0.636 | 45.0% | 64.3% |
+| HOSE | 2025Q4 | 2025-10-02 | 329 | 3 | 0.91% | INC | 0.021 | 0.048 | 0.506 | 0.504 | 10.0% | 66.7% |
+| HNX | 2025Q4 | 2025-10-10 | 240 | 1 | 0.42% | EXCL (<3 pos) | 0.005 | 0.004 | 0.006 | 0.008 | 0.0% | 0.0% |
+| HOSE | 2026Q1 | 2026-01-07 | 330 | 8 | 2.42% | INC | 0.040 | 0.039 | 0.136 | 0.120 | 5.0% | 12.5% |
+| HNX | 2026Q1 | 2026-01-09 | 241 | 2 | 0.83% | EXCL (<3 pos) | 0.009 | 0.104 | 0.514 | 0.537 | 5.0% | 50.0% |
+| HOSE | 2026Q2 | 2026-04-03 | 337 | 4 | 1.19% | INC | 0.016 | 0.059 | 0.301 | 0.165 | 5.0% | 25.0% |
+| HNX | 2026Q2 | 2026-04-09 | 249 | 8 | 3.21% | INC | 0.037 | 0.153 | 0.133 | 0.082 | 5.0% | 12.5% |
+| HOSE | 2026Q3 | 2026-07-03 | 346 | 15 | 4.34% | INC | 0.078 | 0.050 | 0.343 | 0.289 | 30.0% | 40.0% |
+| HNX | 2026Q3 | 2026-07-09 | 241 | 15 | 6.22% | INC | 0.065 | 0.062 | 0.514 | 0.508 | 45.0% | 60.0% |
+
+- **Folds excluded from macro averages (`< 3` positives, count=7)**: HNX 2021Q2 (2021-04-08, 1 pos / 229 rows), HNX 2021Q4 (2021-10-08, 2 pos / 232 rows), HNX 2023Q4 (2023-10-10, 0 pos / 227 rows), HNX 2024Q4 (2024-10-09, 1 pos / 221 rows), HNX 2025Q2 (2025-04-09, 2 pos / 239 rows), HNX 2025Q4 (2025-10-10, 1 pos / 240 rows), HNX 2026Q1 (2026-01-09, 2 pos / 241 rows).
+- **Warmup folds skipped (`< 4` matured training dates, count=4)**: HNX 2020Q1 (2020-01-07, 3 pos), HNX 2020Q2 (2020-04-01, 6 pos), HNX 2020Q3 (2020-07-06, 30 pos), HNX 2020Q4 (2020-10-07, 0 pos).
+
+### Secondary Task: Removals from Official Non-Marginable List (`removed_next`)
+
+Evaluated on currently-ineligible stocks (`eligible == False`) because kept positives exceed the configured `>= 50` viability gate: **38** test folds (**29** included, **9** excluded `< 3` pos), **1,879** stock-quarters, **299** removals (base rate **15.91%**). Rule baselines are inverted (`1 - rule`, predicting recovery for non-distressed stocks).
+
+| Model / Baseline | Macro PR-AUC | Pooled PR-AUC | Macro ROC-AUC | Macro P@20 | Macro R@20 | Pooled Brier |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline (a): Current Tier Rule (D/E) | 0.2065 | 0.1605 | 0.4956 | 19.43% | 43.12% | 0.3129 |
+| Baseline (b): Published-Rule Proxy | 0.2340 | 0.1806 | 0.5651 | 22.78% | 51.07% | 0.5184 |
+| Baseline (c): Logistic Regression | 0.4443 | 0.2333 | 0.7202 | 30.34% | 68.67% | 0.2093 |
+| Model: HistGradientBoosting | 0.4690 | 0.2880 | 0.7393 | 32.07% | 72.67% | 0.1341 |
+
+### Excluded Rows, Missing History & Limitations
+
+- **Label-stage exclusions** (out of **15,893** total candidate rows): `listing_lt_6m` (**203** newly listed stocks `< 180` days), `delisted_before_next_list` (**10** stocks exiting before the next full list — excluded rather than labelled 0), `non_common_stock` (**0**).
+- **Skipped non-adjacent decision dates**: HNX missing-quarter gaps `2022-10-10, 2024-01-05` (no full list published in 2023Q1 or 2024Q2 — transitions across gaps are never used as 'next'); terminal quarters with no next list yet (`HOSE 2026-10-02`, `HNX 2026-10-08`).
+- **Missing price history (never filled)**: **2,135** rows dropped across `data/marginability_features.parquet` (`HNX: 2,134`, `HOSE: 1`) — overwhelmingly 2018Q1–2019Q4 HNX quarters predating the 2020-01-02 full-market OHLCV backfill start. Retained: **13,758** feature rows (**11,510** primary eligible rows with **367** positives; **2,084** secondary rows with **323** removals).
+- **HOSE History Starts 2022Q1**: Official HOSE quarterly non-marginable PDFs on `api.hsx.vn` begin `2022-01-05` (19 adjacent transitions through 2026Q3), whereas HNX spans `2020Q1–2026Q3` in the OHLCV window (23 adjacent transitions). Early HOSE folds (`2022Q1–2022Q4`) therefore rely primarily on HNX training history.
+- **Partial Historical Disclosure Depth**: Vietcap IQ PIT financials (`public_date`) cover `2018Q1–2026Q3` and HOSE violation notices cover `2021-12+`, but HOSE issuer status/audit-opinion CMS history begins `2025-05-05` (Phase 0 §2). Pre-2025 status flags are sparse; daily archival accumulates going forward.
+- **Universe Survivorship Caveat**: `universe_history.csv` covers the 711 currently-listed common stocks plus 15 verified `delisted_ohlcv` tickers; historical delisted/UPCoM-migrated names outside those two sets are absent.
+
+## 7. Known Limitations & Survivorship Disclosure
 
 1. **Survivorship Bias (Quantified in Section 5)**: the main dashboard universe remains today's 100 VN30 / HOSE mid-cap / HNX30 constituents backfilled to 2020-01-02. Section 5 quantifies the impact of adding 15 verified delisted/suspended tickers in a strict PIT study, and daily VN30/HNX30 constituents archiving (`data/constituents/YYYY-MM-DD.json`) tracks future rebalances going forward.
 2. **Static Listing Venue**: `exchange` is the CURRENT venue. Sessions a stock spent on UPCoM/HNX before moving to HOSE are evaluated against the HOSE band, so genuine UPCoM/HNX-era floor closes are classified `venue_band_or_transfer` and excluded from floor streaks (conservative: fewer floors, never invented ones).

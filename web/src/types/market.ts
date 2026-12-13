@@ -589,6 +589,66 @@ export interface SurvivorshipStudyBundle {
   combined_by_exchange?: ValidationExchangeRow[];
 }
 
+export interface MarginabilityReason {
+  feature: string;
+  contribution: number;
+}
+
+export interface MarginabilityScoreRow {
+  ticker: string;
+  exchange: ExchangeCode;
+  p_ineligible_next: number;
+  top_reasons: MarginabilityReason[];
+}
+
+export interface MarginabilityModelMetric {
+  model: string;
+  display_name: string;
+  macro_pr_auc: number | null;
+  pooled_pr_auc: number | null;
+  macro_roc_auc: number | null;
+  pooled_roc_auc: number | null;
+  macro_precision_at_k: number | null;
+  macro_recall_at_k: number | null;
+  lift_precision_at_k_vs_base: number | null;
+  pooled_brier_score: number | null;
+}
+
+export interface MarginabilityExchangeEval {
+  folds_evaluated: number;
+  folds_included: number;
+  folds_excluded_lt_min_positives: number;
+  test_rows: number;
+  test_positives: number;
+  base_rate: number;
+  models: MarginabilityModelMetric[];
+}
+
+export interface MarginabilityEvalSummary {
+  target: string;
+  config_hash: string;
+  label_maturity_rule: string;
+  review_budget_top_k: number;
+  folds_evaluated: number;
+  folds_included: number;
+  folds_excluded_lt_min_positives: number;
+  test_rows: number;
+  test_positives: number;
+  base_rate: number;
+  included_base_rate: number;
+  models: MarginabilityModelMetric[];
+  by_exchange: Record<string, MarginabilityExchangeEval>;
+  secondary_removed_next?: MarginabilityExchangeEval;
+}
+
+export interface MarginabilityBundle {
+  as_of: string;
+  model_version: string;
+  eval_summary: MarginabilityEvalSummary;
+  scores_top: MarginabilityScoreRow[];
+  data_mode: string;
+}
+
 export interface DashboardBundle {
   meta: BundleMeta;
   market_overview: MarketOverview;
@@ -606,4 +666,5 @@ export interface DashboardBundle {
   briefs: MorningBrief[];
   pipeline: PipelineBundle;
   broker_margin_debt?: BrokerMarginDebtBundle | null;
+  marginability?: MarginabilityBundle | null;
 }

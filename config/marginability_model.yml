@@ -67,9 +67,37 @@ validation:
   min_fold_positives: 3
   # Desk review budget (top-K ranked stocks per exchange per quarter).
   review_budget_top_k: 20
+  # Calibration reliability-bin count on pooled test predictions.
+  calibration_bins: 5
   random_state: 42
 
+baselines:
+  # Baseline (a): current scorecard tier rule -> 1 if risk_tier in this set, else 0.
+  tier_rule_ineligible_tiers:
+    - D
+    - E
+  # Ordinal encoding of risk_tier for ML models.
+  risk_tier_ordinal:
+    A: 0
+    B: 1
+    C: 2
+    D: 3
+    E: 4
+  # Baseline (b): published-rule proxy columns.
+  published_rule:
+    annual_net_income_col: "fin_latest_annual_net_income_bn"
+    audit_event_cols:
+      - "ev_audit_qualified_365d"
+      - "ev_audit_disclaimer_365d"
+      - "ev_audit_adverse_365d"
+    status_cols:
+      - "status_warning"
+      - "status_control"
+      - "status_restriction"
+      - "status_suspension"
+
 models:
+  max_artifact_mb: 5.0
   logistic_regression:
     C: 1.0
     max_iter: 1000
@@ -81,7 +109,30 @@ models:
     min_samples_leaf: 20
     l2_regularization: 1.0
     random_state: 42
+  # Candidate hyper-parameter grid evaluated strictly inside each fold's training window.
+  hist_gradient_boosting_grid:
+    - max_iter: 150
+      max_depth: 3
+      learning_rate: 0.05
+      min_samples_leaf: 20
+      l2_regularization: 1.0
+    - max_iter: 200
+      max_depth: 4
+      learning_rate: 0.05
+      min_samples_leaf: 20
+      l2_regularization: 1.0
+    - max_iter: 200
+      max_depth: 3
+      learning_rate: 0.03
+      min_samples_leaf: 30
+      l2_regularization: 5.0
+    - max_iter: 150
+      max_depth: 4
+      learning_rate: 0.05
+      min_samples_leaf: 40
+      l2_regularization: 5.0
 
 scoring:
   top_n_scores: 50
   top_reasons_count: 5
+  data_mode: "full_market_live"

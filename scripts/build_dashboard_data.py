@@ -30,6 +30,12 @@ from ingestion.broker_margin_debt import load_broker_margin_summary
 from ingestion.update_ohlcv_incremental import is_data_stale, last_completed_session_date
 from risk.config import load_alerts_config, load_risk_config, load_universe_config
 from risk.loan_book import generate_synthetic_loan_book
+from risk.marginability.score import build_marginability_bundle_payload
+from risk.marginability.train import (
+    DEFAULT_EVAL_PATH,
+    DEFAULT_MODEL_PATH,
+    update_validation_report_marginability_section,
+)
 from risk.metrics import (
     INDEX_TICKERS,
     LIVE_EW_CODE,
@@ -722,6 +728,12 @@ def build_live_dashboard_bundle(
         stress_test={"book_summary": loan_book["book_summary"], "scenarios": scenarios},
         survivorship_study=survivorship_study,
     )
+    if DEFAULT_EVAL_PATH.exists():
+        update_validation_report_marginability_section(validation_report_output)
+
+    marginability_payload: Optional[Dict[str, Any]] = None
+    if DEFAULT_MODEL_PATH.exists():
+        marginability_payload = build_marginability_bundle_payload(as_of=as_of_str)
 
     # Step 8: Morning Briefs (latest 5 sessions; all 3 indices + VN100_EW, real volume/52W signals)
     expected_session = last_completed_session_date(universe_cfg=universe_cfg)
@@ -838,6 +850,7 @@ def build_live_dashboard_bundle(
         "briefs": briefs,
         "pipeline": pipeline_payload,
         "broker_margin_debt": load_broker_margin_summary(),
+        "marginability": marginability_payload,
     }
     out_file, n_ticker_files, ticker_bytes = _write_split_bundle(bundle, bundle_output)
 
@@ -1144,6 +1157,7 @@ def build_legacy_dashboard_bundle(
         "briefs": briefs,
         "pipeline": pipeline_payload,
         "broker_margin_debt": load_broker_margin_summary(),
+        "marginability": None,
     }
 
     out_file = Path(bundle_output)
