@@ -37,7 +37,7 @@ from ingestion.full_market import (
     load_universe_history,
 )
 from ingestion.margin_lists.store import DEFAULT_LISTS_PATH, ineligible_at, load_lists
-from risk.config import load_risk_config, load_universe_config
+from risk.config import get_ticker_metadata_map, load_risk_config, load_universe_config
 from risk.desk.contracts import (
     ALLOWED_EXCHANGES,
     PolicyItem,
@@ -56,7 +56,7 @@ from risk.marginability.features import (
 )
 from risk.marginability.labels import DEFAULT_DELISTED_PATH
 from risk.marginability.score import _build_active_common_universe
-from risk.metrics import INDEX_TICKERS, compute_point_in_time_metrics
+from risk.metrics import DEFAULT_EXCHANGE_BENCHMARKS, INDEX_TICKERS, compute_point_in_time_metrics
 from risk.scoring import compute_risk_scores, map_risk_tier
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -249,6 +249,36 @@ def official_ineligibility_details_at(
     return details
 
 
+def _official_list_coverage_at(lists: pd.DataFrame | None, as_of: date) -> set[str]:
+    """Require a cited full-list baseline visible at as_of, not merely isolated deltas."""
+    required = {"announce_date", "exchange", "list_type", "source_url", "ticker"}
+    if lists is None or lists.empty or not required.issubset(lists.columns):
+        return set()
+    dates = pd.to_datetime(lists["announce_date"], errors="coerce").dt.date
+    full = lists.loc[
+        (dates <= as_of)
+        & lists["list_type"].astype(str).str.strip().str.lower().eq("full_list")
+    ].copy()
+    full["exchange"] = full["exchange"].astype(str).str.strip().str.upper()
+    full["_date"] = dates.loc[full.index]
+    covered = set()
+    for exchange, rows in full.groupby("exchange"):
+        latest = rows.loc[rows["_date"] == rows["_date"].max()]
+        cited = latest["source_url"].fillna("").astype(str).str.strip().ne("")
+        named = latest["ticker"].fillna("").astype(str).str.strip().ne("")
+        if (cited & named).all():
+            covered.add(exchange)
+    return covered
+
+
+def _missing_official_list_reason(exchange: str) -> dict[str, Any]:
+    return {
+        "code": "missing_official_list_coverage",
+        "exchange": exchange,
+        "message": "No verified exchange full-list coverage as of policy date; positive allocation blocked.",
+    }
+
+
 def _detect_data_mode(
     ohlcv: pd.DataFrame | None,
     as_of: date,
@@ -316,18 +346,36 @@ def _build_proxy_features(
     if not stock_cols:
         return pd.DataFrame(columns=["as_of", "exchange", "ticker"])
 
-    bench_col = "VNINDEX" if "VNINDEX" in wide.columns else ("HNXINDEX" if "HNXINDEX" in wide.columns else "")
-    use_cols = stock_cols + ([bench_col] if bench_col else [])
-    metrics_df, _ = compute_point_in_time_metrics(
-        wide[use_cols],
-        risk_cfg=risk_cfg,
-        universe_cfg=universe_cfg,
-        benchmark_col=bench_col or "HNXINDEX",
+    ex_map = dict(zip(active_universe["ticker"], active_universe["exchange"]))
+    metadata = get_ticker_metadata_map(universe_cfg)
+    # The final metadata group overrides dashboard membership with the as-of universe.
+    proxy_universe_cfg = dict(universe_cfg)
+    proxy_universe_cfg["hnx30"] = [
+        {**metadata.get(tk, {}), "ticker": tk, "exchange": ex_map[tk]}
+        for tk in stock_cols
+    ]
+    benchmarks = dict(
+        (universe_cfg.get("expanded_universe", {}) or {}).get("exchange_benchmarks") or DEFAULT_EXCHANGE_BENCHMARKS
     )
+    metric_parts = []
+    for tk in stock_cols:
+        bench_col = benchmarks[ex_map[tk]]
+        use_cols = [tk] + ([bench_col] if bench_col in wide.columns else [])
+        # Shared-calendar gaps must not manufacture returns, liquidity, or coverage.
+        observed = wide[use_cols].dropna(subset=[tk])
+        metrics, _ = compute_point_in_time_metrics(
+            observed,
+            risk_cfg=risk_cfg,
+            universe_cfg=proxy_universe_cfg,
+            benchmark_col=bench_col,
+        )
+        if bench_col not in wide.columns:
+            metrics["beta_120d"] = np.nan
+        metric_parts.append(metrics)
+    metrics_df = pd.concat(metric_parts, ignore_index=True)
     if metrics_df.empty:
         return pd.DataFrame(columns=["as_of", "exchange", "ticker"])
 
-    ex_map = dict(zip(active_universe["ticker"], active_universe["exchange"]))
     metrics_df = metrics_df.loc[metrics_df["ticker"].isin(active_tickers)].copy()
     metrics_df["exchange"] = metrics_df["ticker"].map(ex_map)
     metrics_df = metrics_df.sort_values(["ticker", "date"], kind="mergesort")
@@ -550,7 +598,7 @@ def build_initial_policy(
 ) -> list[PolicyItem]:
     """Build Policy v1 items from tier-rule ratios with official exclusions clamped to 0%.
 
-    Missing tier data yields 0% with an explicit ``missing_tier_coverage`` reason.
+    Missing tier data or verified exchange full-list coverage yields 0% with a coverage reason.
     """
     as_of_d = _to_date(as_of)
     r_cfg = dict(risk_cfg) if risk_cfg is not None else load_risk_config()
@@ -560,6 +608,7 @@ def build_initial_policy(
         return []
 
     inelig_map = official_ineligibility_details_at(lists, as_of=as_of_d)
+    covered_exchanges = _official_list_coverage_at(lists, as_of_d)
 
     seen: dict[str, tuple[str, dict[str, Any]]] = {}
     for _, row in tiers.iterrows():
@@ -602,6 +651,10 @@ def build_initial_policy(
                     "suggested_margin_ratio": int(tier_ratio),
                 }
             )
+
+        if reg_info is None and ex.upper() not in covered_exchanges:
+            ratio_pct = Decimal("0")
+            reasons.append(_missing_official_list_reason(ex))
 
         items.append(
             PolicyItem(
@@ -746,7 +799,7 @@ def build_proposals(
       3. Downward cap/cut via ``min(tier_ratio, model_cap)`` (where ``model_cap = cut_cap_ratio_pct``
          when ``p_ineligible_next >= cut_probability``); positive becoming 0% is ``remove``,
          positive-to-lower-positive is ``cut_ratio``, positive-to-higher-positive is ``no_change``.
-      4. Restoration (eligible, ``current == 0%``, non-null ``p < restore_probability_below``,
+      4. Restoration (verified official list coverage, eligible, ``current == 0%``, non-null ``p < restore_probability_below``,
          and positive ``tier_ratio`` available) -> ``tier_ratio``.
       5. No change.
     """
@@ -802,6 +855,7 @@ def build_proposals(
             scores_by_ticker[tk] = entry
 
     inelig_map = official_ineligibility_details_at(lists, as_of=as_of_d)
+    covered_exchanges = _official_list_coverage_at(lists, as_of_d)
     disc_by_ticker = _index_causal_disclosures(
         disclosures,
         as_of=as_of_d,
@@ -894,7 +948,8 @@ def build_proposals(
 
         # Precedence 4: Restoration from 0% (eligible, non-null p < restore_probability_below, positive tier_ratio)
         else:
-            if p_val is not None and p_val < restore_prob_below and tier_ratio is not None and tier_ratio > Decimal("0"):
+            if (ex.upper() in covered_exchanges and p_val is not None and p_val < restore_prob_below
+                    and tier_ratio is not None and tier_ratio > Decimal("0")):
                 model_cap = cut_cap_ratio if p_val >= cut_prob else None
                 proposed_ratio = min(tier_ratio, model_cap) if model_cap is not None else tier_ratio
                 if proposed_ratio > Decimal("0"):
@@ -916,6 +971,8 @@ def build_proposals(
             else:
                 action = ProposalAction.NO_CHANGE
                 proposed_ratio = Decimal("0")
+                if ex.upper() not in covered_exchanges:
+                    reasons.append(_missing_official_list_reason(ex))
                 if p_val is None:
                     reasons.append(
                         {

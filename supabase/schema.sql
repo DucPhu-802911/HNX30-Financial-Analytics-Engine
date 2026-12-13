@@ -634,6 +634,8 @@ declare
   v_request_id          uuid := pg_catalog.gen_random_uuid();
   v_ws                  public.workspaces%rowtype;
   v_run                 public.desk_runs%rowtype;
+  v_payload_hash        text;
+  v_applied_hash        text;
   v_elem                record;
   v_row                 jsonb;
   v_ticker              text;
@@ -694,6 +696,47 @@ begin
   if not found then
     raise exception 'Unknown desk_run % for workspace %', p_run_id, p_workspace_id
       using errcode = '23503';
+  end if;
+
+  -- Completion survives carry-over (which replaces proposals.run_id), terminal
+  -- proposals, policy changes, and empty runs. Check replay before freshness.
+  v_payload_hash := encode(sha256(convert_to(p_rows::text, 'UTF8')), 'hex');
+  select after_state->>'payload_hash'
+  into v_applied_hash
+  from public.audit_log
+  where workspace_id = p_workspace_id
+    and entity_type = 'desk_run' and entity_id = p_run_id
+    and action = 'proposal_refresh_completed';
+
+  if found then
+    if v_applied_hash is distinct from v_payload_hash then
+      raise exception 'Previously applied desk_run % has a different proposal payload', p_run_id
+        using errcode = '22023';
+    end if;
+    return jsonb_build_object(
+      'workspace_id', p_workspace_id::text, 'run_id', p_run_id::text, 'as_of', v_run.as_of::text,
+      'created', 0, 'carried_over', 0, 'superseded', 0,
+      'unchanged', jsonb_array_length(p_rows), 'invalidated_batches', 0, 'audit_events', 0
+    );
+  end if;
+
+  -- Serialized by the workspace lock above. Include proposal history for runs
+  -- applied before completion events were introduced.
+  if exists (
+    select 1
+    from public.audit_log a
+    join public.desk_runs r on r.workspace_id = a.workspace_id and r.id = a.entity_id
+    where a.workspace_id = p_workspace_id
+      and a.entity_type = 'desk_run' and a.action = 'proposal_refresh_completed'
+      and (r.as_of, r.created_at) > (v_run.as_of, v_run.created_at)
+  ) or exists (
+    select 1 from public.proposals p
+    join public.desk_runs r on r.workspace_id = p.workspace_id and r.id = p.run_id
+    where p.workspace_id = p_workspace_id
+      and (r.as_of, r.created_at) > (v_run.as_of, v_run.created_at)
+  ) then
+    raise exception 'Stale desk_run % cannot replace newer proposal evidence', p_run_id
+      using errcode = '55000';
   end if;
 
   for v_elem in
@@ -786,6 +829,10 @@ begin
     for update;
     v_has_active := found;
 
+    select coalesce(max(revision), 0) + 1 into v_new_rev
+    from public.proposals
+    where workspace_id = p_workspace_id and ticker = v_ticker;
+
     if v_has_active then
       v_evidence_same := (
         v_active.base_policy_id = v_base_policy_id
@@ -867,7 +914,7 @@ begin
         v_ticker,
         v_exchange,
         v_as_of,
-        v_active.revision + 1,
+        v_new_rev,
         v_active.id,
         v_base_policy_id,
         p_run_id,
@@ -897,7 +944,7 @@ begin
           'after_state', jsonb_build_object(
             'status', 'superseded',
             'superseded_by', v_new_id::text,
-            'new_revision', v_active.revision + 1,
+            'new_revision', v_new_rev,
             'as_of', v_as_of::text,
             'run_id', p_run_id::text
           ),
@@ -996,14 +1043,15 @@ begin
     end if;
 
     -- No active proposal exists for (workspace_id, ticker).
-    select *
+    select p.*
     into v_latest
-    from public.proposals
-    where workspace_id = p_workspace_id
-      and ticker = v_ticker
-    order by revision desc, created_at desc, id desc
+    from public.proposals p
+    join public.policy_versions pv on pv.workspace_id = p.workspace_id and pv.id = p.base_policy_id
+    where p.workspace_id = p_workspace_id
+      and p.ticker = v_ticker
+    order by pv.version desc, p.as_of desc, p.created_at desc, p.revision desc, p.id desc
     limit 1
-    for update;
+    for update of p;
     v_has_latest := found;
 
     if v_has_latest and v_latest.status in ('approved', 'exported')
@@ -1013,10 +1061,8 @@ begin
     end if;
 
     if v_has_latest and (v_latest.status = 'rejected' or v_latest.base_policy_id = v_base_policy_id) then
-      v_new_rev := v_latest.revision + 1;
       v_supersedes_id := v_latest.id;
     else
-      v_new_rev := 1;
       v_supersedes_id := null;
     end if;
 
@@ -1093,6 +1139,18 @@ begin
     v_created_count := v_created_count + 1;
     v_audit_events := v_audit_events + 1;
   end loop;
+
+  perform public.desk_append_audit(
+    p_workspace_id,
+    jsonb_build_object(
+      'entity_type', 'desk_run', 'entity_id', p_run_id::text,
+      'action', 'proposal_refresh_completed',
+      'actor_id', v_system_actor_id::text, 'actor_role', 'system',
+      'after_state', jsonb_build_object('payload_hash', v_payload_hash, 'row_count', jsonb_array_length(p_rows)),
+      'reason', 'daily proposal refresh completed', 'request_id', v_request_id::text
+    )
+  );
+  v_audit_events := v_audit_events + 1;
 
   return jsonb_build_object(
     'workspace_id', p_workspace_id::text,

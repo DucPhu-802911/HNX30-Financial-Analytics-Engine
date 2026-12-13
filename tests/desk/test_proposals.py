@@ -181,6 +181,7 @@ def test_official_exclusion_survives_missing_model_score() -> None:
     )
     lists = pd.DataFrame(
         [
+            _list_row("2026-12-10", "HOSE", "ZZZ", list_type="full_list", source_url="https://hsx.vn/list"),
             _list_row(
                 "2026-12-11",
                 "HNX",
@@ -293,9 +294,10 @@ def test_config_boundaries_and_missing_scores() -> None:
             # NUL, TCU, TZE intentionally absent from scores!
         ]
     )
-    empty_lists = pd.DataFrame(
-        columns=["announce_date", "effective_date", "exchange", "ticker", "list_type", "reason_code", "reason_text", "source_url", "fetched_at", "parse_method"]
-    )
+    covered_lists = pd.DataFrame([
+        _list_row("2026-12-10", "HOSE", "ZZZ", list_type="full_list", source_url="https://hsx.vn/list"),
+        _list_row("2026-12-10", "HNX", "ZZZ", list_type="full_list"),
+    ])
     empty_disc = pd.DataFrame(columns=["event_date", "ticker", "exchange", "event_type", "detail", "source_url", "fetched_at"])
 
     policy = _make_policy_snapshot(
@@ -316,7 +318,7 @@ def test_config_boundaries_and_missing_scores() -> None:
         ]
     )
 
-    drafts = build_proposals(as_of, tiers, scores, empty_lists, empty_disc, policy, cfg)
+    drafts = build_proposals(as_of, tiers, scores, covered_lists, empty_disc, policy, cfg)
     by_tk = {d.ticker: d for d in drafts}
 
     # p=0.80 removes
@@ -375,7 +377,7 @@ def test_config_boundaries_and_missing_scores() -> None:
     assert by_tk["MRE"].proposed_ratio_pct == Decimal("20")
 
     # Policy v1: missing tier data yields 0% plus coverage reason
-    v1_items = build_initial_policy(as_of, tiers, empty_lists)
+    v1_items = build_initial_policy(as_of, tiers, covered_lists)
     v1_by_tk = {it.ticker: it for it in v1_items}
     assert v1_by_tk["MIS"].ratio_pct == Decimal("0")
     assert any(r.get("code") == "missing_tier_coverage" for r in v1_by_tk["MIS"].reasons)
