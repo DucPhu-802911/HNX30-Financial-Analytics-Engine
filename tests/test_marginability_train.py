@@ -468,4 +468,3 @@ def test_production_eval_and_artifact_invariants_if_present() -> None:
                 assert fold["excluded_from_average"] is True
             else:
                 assert fold["excluded_from_average"] is False
-
