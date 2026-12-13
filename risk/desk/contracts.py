@@ -188,6 +188,22 @@ class LoanBookSourceKind(str, Enum):
     SYNTHETIC = "synthetic"
 
 
+class CallStatus(str, Enum):
+    OK = "OK"
+    MARGIN_CALL = "MARGIN_CALL"
+    FORCE_SELL = "FORCE_SELL"
+    DATA_MISSING = "DATA_MISSING"
+
+
+class CallDataQuality(str, Enum):
+    OK = "OK"
+    DATA_MISSING = "DATA_MISSING"
+
+
+class LtvBasis(str, Enum):
+    APPROVED_COLLATERAL = "approved_collateral"
+
+
 class ExportPackageKind(str, Enum):
     APPROVED_BATCH = "approved_batch"
     CALL_ONLY = "call_only"
@@ -562,18 +578,27 @@ class CallRow(DeskModel):
     ltv_stress: float | None
     market_ltv_now: float | None
     market_ltv_stress: float | None
-    status_now: str
-    status_stress: str
+    status_now: CallStatus
+    status_stress: CallStatus
     shortfall_vnd: int
     newly_crossing: bool
     zero_capacity: bool
-    data_quality: str
+    data_quality: CallDataQuality
     missing_tickers: list[str] = Field(default_factory=list)
 
-    @field_validator("account_id", "status_now", "status_stress", "data_quality")
+    @field_validator("account_id")
     @classmethod
     def _non_empty(cls, v: str, info) -> str:
         return _non_empty_text(v, info.field_name)
+
+    @field_validator("missing_tickers", mode="before")
+    @classmethod
+    def _norm_missing_tickers(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        if not isinstance(v, (list, tuple)):
+            raise ValueError("missing_tickers must be a list of ticker symbols")
+        return sorted({validate_ticker(tk) for tk in v})
 
     @field_validator(
         "loan_vnd",
@@ -591,6 +616,27 @@ class CallRow(DeskModel):
     @classmethod
     def _finite_ltv(cls, v: Any) -> float | None:
         return validate_finite_float_or_none(v)
+
+    @model_validator(mode="after")
+    def _data_quality_and_status_invariants(self) -> CallRow:
+        if self.data_quality == CallDataQuality.DATA_MISSING:
+            if not self.missing_tickers:
+                raise ValueError("DATA_MISSING CallRow must list at least one missing ticker")
+            if self.status_now != CallStatus.DATA_MISSING or self.status_stress != CallStatus.DATA_MISSING:
+                raise ValueError("Unpriced accounts (DATA_MISSING) must carry DATA_MISSING status, never OK/call")
+            if any(
+                m is not None
+                for m in (self.ltv_now, self.ltv_stress, self.market_ltv_now, self.market_ltv_stress)
+            ):
+                raise ValueError("DATA_MISSING CallRow must not fabricate LTV metrics")
+            if self.newly_crossing:
+                raise ValueError("DATA_MISSING CallRow cannot set newly_crossing=True")
+        else:
+            if self.missing_tickers:
+                raise ValueError("OK CallRow must have empty missing_tickers")
+            if self.status_now == CallStatus.DATA_MISSING or self.status_stress == CallStatus.DATA_MISSING:
+                raise ValueError("OK CallRow cannot have DATA_MISSING status")
+        return self
 
 
 class CallSnapshot(DeskModel):
@@ -614,6 +660,32 @@ class CallSnapshot(DeskModel):
     @classmethod
     def _non_empty(cls, v: str, info) -> str:
         return _non_empty_text(v, info.field_name)
+
+    @property
+    def warning_rows(self) -> list[CallRow]:
+        """Return priced accounts breached now or under stress."""
+        return [
+            r
+            for r in self.rows
+            if r.data_quality == CallDataQuality.OK
+            and (r.status_now != CallStatus.OK or r.status_stress != CallStatus.OK)
+        ]
+
+    @property
+    def data_missing_rows(self) -> list[CallRow]:
+        """Return accounts held in the separate DATA_MISSING group."""
+        return [r for r in self.rows if r.data_quality == CallDataQuality.DATA_MISSING]
+
+    @property
+    def ok_rows(self) -> list[CallRow]:
+        """Return priced accounts safe both now and under stress."""
+        return [
+            r
+            for r in self.rows
+            if r.data_quality == CallDataQuality.OK
+            and r.status_now == CallStatus.OK
+            and r.status_stress == CallStatus.OK
+        ]
 
 
 class ExportArtifact(DeskModel):

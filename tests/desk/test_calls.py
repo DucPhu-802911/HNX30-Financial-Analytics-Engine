@@ -1,0 +1,707 @@
+"""Task 3 tests: approved-policy account early-warning calls, stress extraction, and book stability."""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+import json
+import logging
+import math
+from pathlib import Path
+import sys
+from typing import Any
+import uuid
+
+import pandas as pd
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from risk.config import load_risk_config
+from risk.desk.calls import (
+    VND_PER_MILLION,
+    VND_PER_QUOTED_CLOSE,
+    build_call_list,
+    freeze_synthetic_loan_book,
+)
+from risk.desk.contracts import (
+    CallDataQuality,
+    CallRow,
+    CallSnapshot,
+    CallStatus,
+    PolicyItem,
+    PolicySnapshot,
+    PolicySourceKind,
+    PolicyVersion,
+)
+from risk.desk.proposals import load_desk_workflow_config
+from risk.loan_book import generate_synthetic_loan_book
+from risk.stress_test import run_custom_stress_test, stress_account_positions
+
+
+def _make_policy(
+    items: list[tuple[str, str, Decimal]],
+    *,
+    as_of: date = date(2026, 12, 11),
+    version_num: int = 1,
+    source_kind: PolicySourceKind = PolicySourceKind.BOOTSTRAP,
+    ws_id: uuid.UUID | None = None,
+    policy_id: uuid.UUID | None = None,
+) -> PolicySnapshot:
+    ws = ws_id or uuid.uuid4()
+    pol = policy_id or uuid.uuid4()
+    batch_id = uuid.uuid4() if source_kind == PolicySourceKind.APPROVED_BATCH else None
+    approved_by = uuid.uuid4() if source_kind == PolicySourceKind.APPROVED_BATCH else None
+    version = PolicyVersion(
+        workspace_id=ws,
+        id=pol,
+        version=version_num,
+        batch_id=batch_id,
+        as_of=as_of,
+        approved_by=approved_by,
+        approved_at=datetime(2026, 12, 11, 10, 0, 0, tzinfo=timezone.utc),
+        source_kind=source_kind,
+    )
+    policy_items = tuple(
+        PolicyItem(
+            workspace_id=ws,
+            policy_id=pol,
+            exchange=ex,  # type: ignore[arg-type]
+            ticker=tk,
+            ratio_pct=ratio,
+        )
+        for ex, tk, ratio in items
+    )
+    return PolicySnapshot(version=version, items=policy_items)
+
+
+def _prices_df(rows: list[dict[str, Any]]) -> pd.DataFrame:
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# 1. Review Focus #3: Approved policy + exchange band + pending ratio ignored
+# ---------------------------------------------------------------------------
+def test_calls_use_approved_policy_and_exchange_band() -> None:
+    """HNX & HOSE VND 1,000,000,000 collateral, VND 340,000,000 debt, approved 50% vs pending 20%.
+
+    Pinned expected numbers:
+    - HNX (10% band): approved now 500M, stressed 450M, LTV 0.68 -> 0.75555556 (tol 1e-8),
+      status OK -> MARGIN_CALL, shortfall 25,000,000.
+    - HOSE (7% band): approved now 500M, stressed 465M, LTV 0.68 -> 0.73118280 (tol 1e-8),
+      status OK -> MARGIN_CALL, shortfall 14,500,000.
+    - Changing pending/draft ratio leaves all results identical; HNX sorts before HOSE.
+    """
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    assert desk_cfg["calls"]["ltv_basis"] == "approved_collateral"
+    assert desk_cfg["calls"]["stress_sessions"] == 1
+
+    approved_v1 = _make_policy(
+        [
+            ("HNX", "SHS", Decimal("50")),
+            ("HOSE", "HPG", Decimal("50")),
+        ],
+        as_of=as_of,
+        version_num=1,
+    )
+
+    prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0, "volume": 500_000},
+            {"date": "2026-12-11", "ticker": "HPG", "exchange": "HOSE", "close": 25.0, "volume": 1_000_000},
+        ]
+    )
+
+    def _accounts_with_pending_ratio(pending_ratio_pct: int) -> list[dict[str, Any]]:
+        # Deliberately put HOSE account before HNX in input order to prove sorting puts HNX first.
+        # Include stray pending/draft ratio fields to confirm build_call_list strictly ignores them.
+        return [
+            {
+                "account_id": "ACC-HOSE",
+                "loan_vnd": 340_000_000,
+                "cash_vnd": 0,
+                "positions": [
+                    {
+                        "ticker": "HPG",
+                        "exchange": "HOSE",
+                        "quantity": 40_000,  # 40,000 * 25,000 = 1,000,000,000 VND
+                        "pending_ratio_pct": pending_ratio_pct,
+                        "draft_ratio_pct": pending_ratio_pct,
+                    }
+                ],
+            },
+            {
+                "account_id": "ACC-HNX",
+                "loan_vnd": 340_000_000,
+                "cash_vnd": 0,
+                "positions": [
+                    {
+                        "ticker": "SHS",
+                        "exchange": "HNX",
+                        "quantity": 50_000,  # 50,000 * 20,000 = 1,000,000,000 VND
+                        "pending_ratio_pct": pending_ratio_pct,
+                        "draft_ratio_pct": pending_ratio_pct,
+                    }
+                ],
+            },
+        ]
+
+    snap_draft20 = build_call_list(
+        as_of,
+        _accounts_with_pending_ratio(20),
+        prices,
+        approved_v1,
+        risk_cfg,
+        desk_cfg,
+    )
+    snap_draft0 = build_call_list(
+        as_of,
+        _accounts_with_pending_ratio(0),
+        prices,
+        approved_v1,
+        risk_cfg,
+        desk_cfg,
+    )
+
+    assert isinstance(snap_draft20, CallSnapshot)
+    assert snap_draft20.policy_id == approved_v1.version.id
+    assert snap_draft20.workspace_id == approved_v1.version.workspace_id
+    assert snap_draft20.as_of == as_of
+    assert snap_draft20.data_mode == "full_market_live"
+
+    # Pending ratio changes must produce byte-for-byte identical rows and hash.
+    assert snap_draft20.rows == snap_draft0.rows
+    assert snap_draft20.content_hash == snap_draft0.content_hash
+
+    # Rows sort HNX (shortfall 25M) before HOSE (shortfall 14.5M).
+    assert [r.account_id for r in snap_draft20.rows] == ["ACC-HNX", "ACC-HOSE"]
+
+    hnx_row, hose_row = snap_draft20.rows
+
+    # HNX pinned values
+    assert hnx_row.loan_vnd == 340_000_000
+    assert hnx_row.market_collateral_now_vnd == 1_000_000_000
+    assert hnx_row.approved_collateral_now_vnd == 500_000_000
+    assert hnx_row.approved_collateral_stress_vnd == 450_000_000
+    assert hnx_row.ltv_now == pytest.approx(0.68, abs=1e-8)
+    assert hnx_row.ltv_stress == pytest.approx(0.75555556, abs=1e-8)
+    assert hnx_row.market_ltv_now == pytest.approx(0.34, abs=1e-8)
+    assert hnx_row.market_ltv_stress == pytest.approx(0.37777778, abs=1e-8)
+    assert hnx_row.status_now == CallStatus.OK
+    assert hnx_row.status_stress == CallStatus.MARGIN_CALL
+    assert hnx_row.shortfall_vnd == 25_000_000
+    assert hnx_row.newly_crossing is True
+    assert hnx_row.zero_capacity is False
+    assert hnx_row.data_quality == CallDataQuality.OK
+    assert hnx_row.missing_tickers == []
+
+    # HOSE pinned values
+    assert hose_row.loan_vnd == 340_000_000
+    assert hose_row.market_collateral_now_vnd == 1_000_000_000
+    assert hose_row.approved_collateral_now_vnd == 500_000_000
+    assert hose_row.approved_collateral_stress_vnd == 465_000_000
+    assert hose_row.ltv_now == pytest.approx(0.68, abs=1e-8)
+    assert hose_row.ltv_stress == pytest.approx(0.73118280, abs=1e-8)
+    assert hose_row.market_ltv_now == pytest.approx(0.34, abs=1e-8)
+    assert hose_row.market_ltv_stress == pytest.approx(340_000_000 / 930_000_000, abs=1e-8)
+    assert hose_row.status_now == CallStatus.OK
+    assert hose_row.status_stress == CallStatus.MARGIN_CALL
+    assert hose_row.shortfall_vnd == 14_500_000
+    assert hose_row.newly_crossing is True
+    assert hose_row.zero_capacity is False
+    assert hose_row.data_quality == CallDataQuality.OK
+    assert hose_row.missing_tickers == []
+
+
+# ---------------------------------------------------------------------------
+# 2. Exact call/force-sell boundaries, zero capacity, zero debt, VND units
+# ---------------------------------------------------------------------------
+def test_call_boundaries_zero_capacity_and_units() -> None:
+    """Test exact 0.70 / 0.85 boundaries, 0% capacity with positive & zero debt, and VND scaling."""
+    assert VND_PER_MILLION == 1_000_000
+    assert VND_PER_QUOTED_CLOSE == 1_000
+
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+
+    policy = _make_policy(
+        [
+            ("HNX", "SHS", Decimal("50")),
+            ("HNX", "HBS", Decimal("0")),
+        ],
+        as_of=as_of,
+    )
+    prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+            {"date": "2026-12-11", "ticker": "HBS", "exchange": "HNX", "close": 10.0},
+        ]
+    )
+
+    accounts = [
+        # Exact call boundary now: 350M / 500M == 0.70 -> MARGIN_CALL now (and under stress)
+        {
+            "account_id": "ACC-CALL-EXACT",
+            "loan_mn_vnd": 350.0,  # engine million -> 350,000,000 VND
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "market_value_mn_vnd": 1000.0}],
+        },
+        # Exact force-sell boundary now: 425M / 500M == 0.85 -> FORCE_SELL now (and under stress)
+        {
+            "account_id": "ACC-FORCE-EXACT",
+            "loan_vnd": 425_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        # 0% approved ratio with positive debt -> ltv null, zero_capacity=True, FORCE_SELL
+        {
+            "account_id": "ACC-ZERO-CAP-DEBT",
+            "loan_vnd": 200_000_000,
+            "positions": [{"ticker": "HBS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        # 0% approved ratio with zero debt -> status OK, no Infinity/NaN
+        {
+            "account_id": "ACC-ZERO-CAP-NODEBT",
+            "loan_vnd": 0,
+            "positions": [{"ticker": "HBS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        # Cash-only account at exact 0.70 boundary -> unshocked cash stays 0.70, shortfall 0
+        {
+            "account_id": "ACC-CASH-ONLY",
+            "loan_vnd": 350_000_000,
+            "cash_vnd": 500_000_000,
+            "positions": [],
+        },
+    ]
+
+    snap = build_call_list(as_of, accounts, prices, policy, risk_cfg, desk_cfg)
+    assert snap.data_mode == "eod_close_proxy"  # no volume/value_vnd columns in prices
+    by_id = {r.account_id: r for r in snap.rows}
+
+    call_row = by_id["ACC-CALL-EXACT"]
+    assert call_row.loan_vnd == 350_000_000
+    assert call_row.market_collateral_now_vnd == 1_000_000_000
+    assert call_row.approved_collateral_now_vnd == 500_000_000
+    assert call_row.approved_collateral_stress_vnd == 450_000_000
+    assert call_row.ltv_now == pytest.approx(0.70, abs=1e-12)
+    assert call_row.status_now == CallStatus.MARGIN_CALL
+    assert call_row.status_stress == CallStatus.MARGIN_CALL
+    assert call_row.newly_crossing is False  # already breached now
+    assert call_row.shortfall_vnd == 35_000_000
+
+    force_row = by_id["ACC-FORCE-EXACT"]
+    assert force_row.approved_collateral_now_vnd == 500_000_000
+    assert force_row.ltv_now == pytest.approx(0.85, abs=1e-12)
+    assert force_row.status_now == CallStatus.FORCE_SELL
+    assert force_row.status_stress == CallStatus.FORCE_SELL
+    assert force_row.newly_crossing is False
+    assert force_row.shortfall_vnd == 110_000_000
+
+    zc_debt = by_id["ACC-ZERO-CAP-DEBT"]
+    assert zc_debt.market_collateral_now_vnd == 500_000_000
+    assert zc_debt.approved_collateral_now_vnd == 0
+    assert zc_debt.approved_collateral_stress_vnd == 0
+    assert zc_debt.ltv_now is None
+    assert zc_debt.ltv_stress is None
+    assert zc_debt.market_ltv_now == pytest.approx(0.40, abs=1e-8)
+    assert zc_debt.zero_capacity is True
+    assert zc_debt.status_now == CallStatus.FORCE_SELL
+    assert zc_debt.status_stress == CallStatus.FORCE_SELL
+    assert zc_debt.shortfall_vnd == 200_000_000
+
+    zc_nodebt = by_id["ACC-ZERO-CAP-NODEBT"]
+    assert zc_nodebt.loan_vnd == 0
+    assert zc_nodebt.approved_collateral_now_vnd == 0
+    assert zc_nodebt.approved_collateral_stress_vnd == 0
+    assert zc_nodebt.status_now == CallStatus.OK
+    assert zc_nodebt.status_stress == CallStatus.OK
+    assert zc_nodebt.shortfall_vnd == 0
+    for metric in (zc_nodebt.ltv_now, zc_nodebt.ltv_stress, zc_nodebt.market_ltv_now, zc_nodebt.market_ltv_stress):
+        assert metric is None or math.isfinite(metric)
+
+    cash_row = by_id["ACC-CASH-ONLY"]
+    assert cash_row.approved_collateral_now_vnd == 500_000_000
+    assert cash_row.approved_collateral_stress_vnd == 500_000_000  # cash unshocked
+    assert cash_row.status_now == CallStatus.MARGIN_CALL
+    assert cash_row.status_stress == CallStatus.MARGIN_CALL
+    assert cash_row.shortfall_vnd == 0
+
+    # Verify JSON serialization contains zero NaN/Infinity tokens.
+    dumped = json.dumps(snap.model_dump(mode="json"), allow_nan=False)
+    assert "NaN" not in dumped and "Infinity" not in dumped
+
+
+# ---------------------------------------------------------------------------
+# 3. Book stability (5,000 accounts, seed 42) & unpriced holdings flagged
+# ---------------------------------------------------------------------------
+def test_book_is_stable_and_unpriced_holdings_are_flagged() -> None:
+    """Seed 42 generates all 5,000 accounts; approvals never regenerate loans; missing prices -> DATA_MISSING."""
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    base_as_of = date(2026, 12, 10)
+    next_as_of = date(2026, 12, 11)
+
+    scorecard = [
+        {"ticker": "HPG", "sector": "Materials", "exchange": "HOSE", "risk_tier": "A", "adtv_20d_bn_vnd": 400.0, "suggested_margin_ratio": 50, "close": 25.0},
+        {"ticker": "FPT", "sector": "Technology", "exchange": "HOSE", "risk_tier": "A", "adtv_20d_bn_vnd": 350.0, "suggested_margin_ratio": 50, "close": 120.0},
+        {"ticker": "SSI", "sector": "Financials", "exchange": "HOSE", "risk_tier": "B", "adtv_20d_bn_vnd": 300.0, "suggested_margin_ratio": 40, "close": 30.0},
+        {"ticker": "SHS", "sector": "Financials", "exchange": "HNX", "risk_tier": "B", "adtv_20d_bn_vnd": 220.0, "suggested_margin_ratio": 40, "close": 15.0},
+        {"ticker": "PVS", "sector": "Energy", "exchange": "HNX", "risk_tier": "B", "adtv_20d_bn_vnd": 180.0, "suggested_margin_ratio": 40, "close": 40.0},
+        {"ticker": "HBS", "sector": "Financials", "exchange": "HNX", "risk_tier": "C", "adtv_20d_bn_vnd": 40.0, "suggested_margin_ratio": 30, "close": 10.0},
+    ]
+
+    base_prices = _prices_df(
+        [
+            {"date": "2026-12-10", "ticker": r["ticker"], "exchange": r["exchange"], "close": r["close"], "volume": 100_000}
+            for r in scorecard
+        ]
+    )
+
+    ws_id = uuid.uuid4()
+    frozen_book = freeze_synthetic_loan_book(
+        scorecard,
+        base_as_of=base_as_of,
+        base_prices=base_prices,
+        workspace_id=ws_id,
+        risk_cfg=risk_cfg,
+    )
+    assert frozen_book.seed == 42
+    assert len(frozen_book.accounts) == 5_000
+
+    # Verify full 5,000 accounts (NOT 400 sample) match generate_synthetic_loan_book loans exactly.
+    raw_book = generate_synthetic_loan_book(scorecard, risk_cfg=risk_cfg)
+    assert len(raw_book["accounts"]) == 5_000
+    assert frozen_book.accounts[0]["loan_vnd"] == int(round(raw_book["accounts"][0]["loan_mn_vnd"] * 1_000_000))
+    assert frozen_book.accounts[-1]["account_id"] == "ACC-5000"
+
+    # Evaluate frozen book under policy v1, then approve policy v2 cutting HBS 30% -> 0%:
+    # Loans and market collateral must stay IDENTICAL; only approved collateral / warnings change.
+    policy_v1 = _make_policy(
+        [(r["exchange"], r["ticker"], Decimal(str(r["suggested_margin_ratio"]))) for r in scorecard],
+        as_of=base_as_of,
+        version_num=1,
+        ws_id=ws_id,
+    )
+    policy_v2 = _make_policy(
+        [
+            (r["exchange"], r["ticker"], Decimal("0") if r["ticker"] == "HBS" else Decimal(str(r["suggested_margin_ratio"])))
+            for r in scorecard
+        ],
+        as_of=next_as_of,
+        version_num=2,
+        source_kind=PolicySourceKind.APPROVED_BATCH,
+        ws_id=ws_id,
+    )
+
+    # Snapshot accounts before & after calls to confirm immutability (no regeneration).
+    before_json = json.dumps(frozen_book.accounts, sort_keys=True)
+    snap_v1 = build_call_list(base_as_of, frozen_book.accounts, base_prices, policy_v1, risk_cfg, desk_cfg)
+    snap_v2 = build_call_list(base_as_of, frozen_book.accounts, base_prices, policy_v2, risk_cfg, desk_cfg)
+    after_json = json.dumps(frozen_book.accounts, sort_keys=True)
+    assert before_json == after_json
+
+    assert len(snap_v1.rows) == 5_000
+    assert len(snap_v2.rows) == 5_000
+    v1_map = {r.account_id: r for r in snap_v1.rows}
+    v2_map = {r.account_id: r for r in snap_v2.rows}
+    for acc_id in v1_map:
+        assert v1_map[acc_id].loan_vnd == v2_map[acc_id].loan_vnd
+        assert v1_map[acc_id].market_collateral_now_vnd == v2_map[acc_id].market_collateral_now_vnd
+        assert v2_map[acc_id].approved_collateral_now_vnd <= v1_map[acc_id].approved_collateral_now_vnd
+
+    # Missing price test: omit HBS from next_as_of prices (or only give a future date > as_of).
+    # Unpriced accounts MUST go to DATA_MISSING with missing_tickers=["HBS"], never OK!
+    missing_prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": r["ticker"], "exchange": r["exchange"], "close": r["close"], "volume": 100_000}
+            for r in scorecard
+            if r["ticker"] != "HBS"
+        ]
+        + [
+            # Future price AFTER as_of must be ignored (zero look-ahead)
+            {"date": "2026-12-14", "ticker": "HBS", "exchange": "HNX", "close": 10.0, "volume": 100_000},
+        ]
+    )
+    small_accounts = [
+        {
+            "account_id": "ACC-UNPRICED-LOW-DEBT",
+            "loan_vnd": 10_000_000,  # tiny debt — must NOT appear as safe OK!
+            "positions": [{"ticker": "HBS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        {
+            "account_id": "ACC-UNPRICED-ZERO-DEBT",
+            "loan_vnd": 0,
+            "positions": [{"ticker": "HBS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        {
+            "account_id": "ACC-PRICED-SAFE",
+            "loan_vnd": 100_000_000,
+            "positions": [{"ticker": "HPG", "exchange": "HOSE", "quantity": 40_000}],
+        },
+        {
+            "account_id": "ACC-PRICED-CALL",
+            "loan_vnd": 340_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 66_666.666667}],
+        },
+    ]
+    snap_missing = build_call_list(next_as_of, small_accounts, missing_prices, policy_v1, risk_cfg, desk_cfg)
+    # Warnings first, then separate DATA_MISSING group, then OK.
+    ordered_ids = [r.account_id for r in snap_missing.rows]
+    assert ordered_ids == [
+        "ACC-PRICED-CALL",
+        "ACC-UNPRICED-LOW-DEBT",
+        "ACC-UNPRICED-ZERO-DEBT",
+        "ACC-PRICED-SAFE",
+    ]
+    for acc_id in ("ACC-UNPRICED-LOW-DEBT", "ACC-UNPRICED-ZERO-DEBT"):
+        row = next(r for r in snap_missing.rows if r.account_id == acc_id)
+        assert row.data_quality == CallDataQuality.DATA_MISSING
+        assert row.status_now == CallStatus.DATA_MISSING
+        assert row.status_stress == CallStatus.DATA_MISSING
+        assert row.missing_tickers == ["HBS"]
+        assert row.ltv_now is None and row.ltv_stress is None
+        assert row.market_ltv_now is None and row.market_ltv_stress is None
+
+
+# ---------------------------------------------------------------------------
+# 4. Sorting tie-breakers, zero look-ahead prices, and raw close vs adj_close
+# ---------------------------------------------------------------------------
+def test_sorting_tie_breakers_and_zero_lookahead_raw_close() -> None:
+    """Warnings sort by shortfall desc, FORCE_SELL before MARGIN_CALL, account_id asc; raw close only."""
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+
+    policy = _make_policy(
+        [
+            ("HOSE", "HPG", Decimal("50")),
+            ("HNX", "SHS", Decimal("50")),
+            ("HNX", "HBS", Decimal("0")),
+        ],
+        as_of=as_of,
+    )
+    prices = _prices_df(
+        [
+            # Raw close is 20.0; adj_close is 10.0 (must use raw close = 20.0, NOT adj_close).
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0, "adj_close": 10.0},
+            # Future date 2026-12-14 has a crash price 5.0 (must be ignored at as_of=2026-12-11).
+            {"date": "2026-12-14", "ticker": "SHS", "exchange": "HNX", "close": 5.0, "adj_close": 5.0},
+            {"date": "2026-12-11", "ticker": "HBS", "exchange": "HNX", "close": 10.0, "adj_close": 10.0},
+        ]
+    )
+
+    # Craft equal-shortfall tie (25,000,000):
+    # - ACC-CALL-B & ACC-CALL-A: MARGIN_CALL with 25M shortfall
+    # - ACC-FORCE-TIE: 0% ratio HBS with 25M debt -> FORCE_SELL with 25M shortfall (must sort BEFORE CALL!)
+    accounts = [
+        {
+            "account_id": "ACC-CALL-B",
+            "loan_vnd": 340_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        {
+            "account_id": "ACC-CALL-A",
+            "loan_vnd": 340_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        {
+            "account_id": "ACC-FORCE-TIE",
+            "loan_vnd": 25_000_000,
+            "positions": [{"ticker": "HBS", "exchange": "HNX", "quantity": 50_000}],
+        },
+    ]
+
+    snap = build_call_list(as_of, accounts, prices, policy, risk_cfg, desk_cfg)
+    assert [r.account_id for r in snap.rows] == ["ACC-FORCE-TIE", "ACC-CALL-A", "ACC-CALL-B"]
+    assert all(r.shortfall_vnd == 25_000_000 for r in snap.rows)
+    assert snap.rows[0].status_stress == CallStatus.FORCE_SELL
+    assert snap.rows[1].status_stress == CallStatus.MARGIN_CALL
+    assert snap.rows[1].market_collateral_now_vnd == 1_000_000_000  # raw close 20.0, not adj_close 10.0 or future 5.0
+
+
+# ---------------------------------------------------------------------------
+# 5. Extracted stress_account_positions mechanics & BOOK privacy contract
+# ---------------------------------------------------------------------------
+def test_stress_account_positions_matches_custom_stress_and_never_logs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Extracted stress_account_positions preserves exact run_custom_stress_test mechanics and logs no IDs."""
+    risk_cfg = load_risk_config()
+    bands = {k: float(v) for k, v in risk_cfg["price_bands"].items()}
+    account = {
+        "account_id": "SECRET-ACC-9999",
+        "cash_mn_vnd": 100.0,
+        "loan_mn_vnd": 600.0,
+        "collateral_mn_vnd": 1100.0,
+        "positions": [
+            {"ticker": "SHS", "sector": "Financials", "exchange": "HNX", "market_value_mn_vnd": 500.0},
+            {"ticker": "HPG", "sector": "Materials", "exchange": "HOSE", "market_value_mn_vnd": 500.0},
+        ],
+    }
+
+    with caplog.at_level(logging.DEBUG):
+        stressed = stress_account_positions(
+            account,
+            ticker_shocks_pct={"SHS": -10.0, "HPG": -7.0},
+            price_bands=bands,
+            floor_lock_days=1,
+            risk_cfg=risk_cfg,
+        )
+    assert "SECRET-ACC-9999" not in caplog.text
+
+    # HNX -10% -> 450M, HOSE -7% -> 465M, cash unshocked -> 100M, total = 1015M
+    assert stressed["stressed_equity_mn_vnd"] == pytest.approx(915.0, abs=1e-9)
+    assert stressed["cash_mn_vnd"] == pytest.approx(100.0, abs=1e-9)
+    assert stressed["stressed_collateral_mn_vnd"] == pytest.approx(1015.0, abs=1e-9)
+    assert stressed["locked_collateral_mn_vnd"] == pytest.approx(915.0, abs=1e-9)
+    assert stressed["stressed_ltv"] == pytest.approx(600.0 / 1015.0, abs=1e-9)
+
+    agg = run_custom_stress_test(
+        [account],
+        shock_pct=0.0,
+        floor_lock_days=1,
+        ticker_shocks_pct={"SHS": -10.0, "HPG": -7.0},
+        price_bands=bands,
+        risk_cfg=risk_cfg,
+    )
+    assert agg["stressed_avg_ltv_pct"] == pytest.approx(round(600.0 / 1015.0 * 100.0, 2), abs=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# 6. CallRow contract invariants reject unsafe DATA_MISSING rows
+# ---------------------------------------------------------------------------
+def test_call_row_contract_rejects_unpriced_as_ok() -> None:
+    with pytest.raises(ValueError):
+        CallRow(
+            account_id="ACC-BAD",
+            loan_vnd=10_000_000,
+            market_collateral_now_vnd=0,
+            approved_collateral_now_vnd=0,
+            approved_collateral_stress_vnd=0,
+            ltv_now=None,
+            ltv_stress=None,
+            market_ltv_now=None,
+            market_ltv_stress=None,
+            status_now="OK",
+            status_stress="OK",
+            shortfall_vnd=0,
+            newly_crossing=False,
+            zero_capacity=False,
+            data_quality="DATA_MISSING",
+            missing_tickers=["HBS"],
+        )
+
+    with pytest.raises(ValueError):
+        CallRow(
+            account_id="ACC-BAD2",
+            loan_vnd=10_000_000,
+            market_collateral_now_vnd=100_000_000,
+            approved_collateral_now_vnd=50_000_000,
+            approved_collateral_stress_vnd=45_000_000,
+            ltv_now=0.20,
+            ltv_stress=0.22222222,
+            market_ltv_now=0.10,
+            market_ltv_stress=0.11111111,
+            status_now="OK",
+            status_stress="OK",
+            shortfall_vnd=0,
+            newly_crossing=False,
+            zero_capacity=False,
+            data_quality="OK",
+            missing_tickers=["HBS"],
+        )
+
+
+# ---------------------------------------------------------------------------
+# 7. Mixed HOSE+HNX+cash+0% account, unapproved ticker default 0%, config guard
+# ---------------------------------------------------------------------------
+def test_mixed_positions_cash_unshocked_and_config_validation() -> None:
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+
+    # Note: UNLISTED is intentionally absent from policy.items -> must default to 0% approved ratio.
+    policy = _make_policy(
+        [
+            ("HOSE", "HPG", Decimal("50")),
+            ("HNX", "SHS", Decimal("40")),
+        ],
+        as_of=as_of,
+    )
+    prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "HPG", "exchange": "HOSE", "close": 20.0, "volume": 100_000},
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 10.0, "volume": 100_000},
+            {"date": "2026-12-11", "ticker": "UNLISTED", "exchange": "HNX", "close": 10.0, "volume": 50_000},
+        ]
+    )
+
+    accounts = [
+        {
+            "account_id": "ACC-MIXED",
+            "loan_vnd": 350_000_000,
+            "cash_vnd": 50_000_000,
+            "positions": [
+                # HPG HOSE: 20,000 * 20,000 = 400M market, 50% -> 200M now, *0.93 -> 186M stress
+                {"ticker": "HPG", "exchange": "HOSE", "quantity": 20_000},
+                # SHS HNX: 50,000 * 10,000 = 500M market, 40% -> 200M now, *0.90 -> 180M stress
+                {"ticker": "SHS", "exchange": "HNX", "quantity": 50_000},
+                # UNLISTED HNX: 10,000 * 10,000 = 100M market, absent from policy -> 0% now & stress
+                {"ticker": "UNLISTED", "exchange": "HNX", "quantity": 10_000},
+            ],
+        },
+        {
+            "account_id": "ACC-UNAPPROVED-ONLY",
+            "loan_vnd": 50_000_000,
+            "cash_vnd": 0,
+            "positions": [{"ticker": "UNLISTED", "exchange": "HNX", "quantity": 10_000}],
+        },
+    ]
+
+    explicit_book_id = uuid.uuid4()
+    explicit_run_id = uuid.uuid4()
+    snap = build_call_list(
+        as_of,
+        accounts,
+        prices,
+        policy,
+        risk_cfg,
+        desk_cfg,
+        book_id=explicit_book_id,
+        run_id=explicit_run_id,
+    )
+    assert snap.book_id == explicit_book_id
+    assert snap.run_id == explicit_run_id
+    assert len(snap.warning_rows) == 2
+    assert len(snap.data_missing_rows) == 0
+    assert len(snap.ok_rows) == 0
+
+    by_id = {r.account_id: r for r in snap.rows}
+    mixed = by_id["ACC-MIXED"]
+    # Market now = 50M cash + 400M + 500M + 100M = 1,050M
+    assert mixed.market_collateral_now_vnd == 1_050_000_000
+    # Approved now = 50M cash + 200M + 200M + 0 = 450M
+    assert mixed.approved_collateral_now_vnd == 450_000_000
+    # Approved stress = 50M cash (unshocked) + 186M + 180M + 0 = 416M
+    assert mixed.approved_collateral_stress_vnd == 416_000_000
+    # Shortfall = max(0, 350M - 0.70 * 416M) = 350M - 291.2M = 58.8M
+    assert mixed.shortfall_vnd == 58_800_000
+    assert mixed.status_now == CallStatus.MARGIN_CALL
+    assert mixed.status_stress == CallStatus.MARGIN_CALL
+
+    unapp = by_id["ACC-UNAPPROVED-ONLY"]
+    assert unapp.approved_collateral_now_vnd == 0
+    assert unapp.approved_collateral_stress_vnd == 0
+    assert unapp.zero_capacity is True
+    assert unapp.ltv_now is None and unapp.ltv_stress is None
+    assert unapp.status_now == CallStatus.FORCE_SELL
+    assert unapp.status_stress == CallStatus.FORCE_SELL
+    assert unapp.shortfall_vnd == 50_000_000
+
+    # Invalid ltv_basis or stress_sessions must raise ValueError.
+    with pytest.raises(ValueError, match="ltv_basis"):
+        build_call_list(as_of, accounts, prices, policy, risk_cfg, {"calls": {"ltv_basis": "market_gross", "stress_sessions": 1}})
+    with pytest.raises(ValueError, match="stress_sessions"):
+        build_call_list(as_of, accounts, prices, policy, risk_cfg, {"calls": {"ltv_basis": "approved_collateral", "stress_sessions": 0}})

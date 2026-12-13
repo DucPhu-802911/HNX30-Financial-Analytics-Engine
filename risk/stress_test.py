@@ -22,6 +22,135 @@ def _parse_target_sectors(target_sector: str | Sequence[str]) -> Optional[Set[st
     return sectors
 
 
+def _resolve_price_bands(
+    *,
+    price_bands: Optional[Dict[str, float]] = None,
+    hnx_band: Optional[float] = None,
+    risk_cfg: Optional[Dict[str, Any]] = None,
+) -> Dict[str, float]:
+    cfg_bands = (risk_cfg or {}).get("price_bands") or {}
+    bands: Dict[str, float] = {str(k): float(v) for k, v in cfg_bands.items()}
+    if hnx_band is not None:
+        bands["HNX"] = float(hnx_band)
+    else:
+        bands.setdefault("HNX", 0.10)
+    if price_bands:
+        bands.update({str(k): float(v) for k, v in price_bands.items()})
+    return bands
+
+
+def _floor_drop_for_exchange(
+    exchange: str,
+    floor_drop_by_exch: Dict[str, float],
+    default_floor_drop: float,
+) -> float:
+    if exchange in floor_drop_by_exch:
+        return floor_drop_by_exch[exchange]
+    upper = exchange.strip().upper()
+    if upper == "UPCOM" and "UPCoM" in floor_drop_by_exch:
+        return floor_drop_by_exch["UPCoM"]
+    if upper in floor_drop_by_exch:
+        return floor_drop_by_exch[upper]
+    return default_floor_drop
+
+
+def stress_account_positions(
+    account: Dict[str, Any],
+    *,
+    ticker_shocks_pct: Optional[Dict[str, float]] = None,
+    price_bands: Optional[Dict[str, float]] = None,
+    floor_lock_days: int = 0,
+    risk_cfg: Optional[Dict[str, Any]] = None,
+    shock_pct: float = 0.0,
+    target_sector: str | Sequence[str] = "ALL",
+    hnx_band: Optional[float] = None,
+    _target_set: Optional[Set[str]] = None,
+    _floor_drop_by_exch: Optional[Dict[str, float]] = None,
+) -> Dict[str, Any]:
+    """Stress a single account's equity positions using exchange price bands and floor-lock rules.
+
+    Pure in-memory computation: never logs account identifiers or writes to disk (BOOK privacy).
+    Cash (`cash_mn_vnd`) is never shocked. When `ticker_shocks_pct` is supplied, each ticker uses
+    its configured percentage shock (defaulting to `shock_pct` if absent from the map) and is
+    marked floor-locked when `floor_lock_days > 0` and the shock is at least as deep as
+    `floor_lock_days` consecutive exchange floor sessions.
+    """
+    n_lock = max(int(floor_lock_days), 0)
+    if _floor_drop_by_exch is not None:
+        floor_drop_by_exch = _floor_drop_by_exch
+    else:
+        cfg = risk_cfg if risk_cfg is not None else load_risk_config()
+        bands = _resolve_price_bands(price_bands=price_bands, hnx_band=hnx_band, risk_cfg=cfg)
+        floor_drop_by_exch = {
+            ex: (((1.0 - b) ** n_lock - 1.0) * 100.0 if n_lock > 0 else 0.0) for ex, b in bands.items()
+        }
+    default_floor_drop = floor_drop_by_exch.get("HNX", 0.0)
+    target_set = _target_set if _target_set is not None else _parse_target_sectors(target_sector)
+
+    loan_mn = float(account.get("loan_mn_vnd", 0.0) or 0.0)
+    cash_mn = max(0.0, float(account.get("cash_mn_vnd", 0.0) or 0.0))
+
+    orig_equity_mn = 0.0
+    stressed_equity_mn = 0.0
+    locked_coll_mn = 0.0
+    stressed_positions: List[Dict[str, Any]] = []
+
+    for pos in account.get("positions") or ():
+        tk = str(pos["ticker"])
+        sec = str(pos.get("sector", ""))
+        exch = str(pos.get("exchange", "HNX"))
+        mv_mn = float(pos["market_value_mn_vnd"])
+        floor_drop_pct = _floor_drop_for_exchange(exch, floor_drop_by_exch, default_floor_drop)
+
+        if ticker_shocks_pct is not None:
+            eff_shock_pct = float(ticker_shocks_pct.get(tk, shock_pct))
+            is_targeted = eff_shock_pct < 0
+            is_locked = n_lock > 0 and eff_shock_pct <= floor_drop_pct + 1e-9
+        else:
+            is_targeted = target_set is None or sec.lower() in target_set
+            if is_targeted:
+                eff_shock_pct = min(float(shock_pct), floor_drop_pct) if n_lock > 0 else float(shock_pct)
+                is_locked = n_lock > 0
+            else:
+                eff_shock_pct = 0.0
+                is_locked = False
+
+        factor = max(0.0, 1.0 + eff_shock_pct / 100.0)
+        stressed_mv = mv_mn * factor
+        orig_equity_mn += mv_mn
+        stressed_equity_mn += stressed_mv
+        if is_locked:
+            locked_coll_mn += stressed_mv
+        stressed_positions.append(
+            {
+                "ticker": tk,
+                "sector": sec,
+                "exchange": exch,
+                "market_value_mn_vnd": mv_mn,
+                "shock_pct": eff_shock_pct,
+                "factor": factor,
+                "stressed_market_value_mn_vnd": stressed_mv,
+                "is_targeted": is_targeted,
+                "is_locked": is_locked,
+            }
+        )
+
+    stressed_coll_mn = stressed_equity_mn + cash_mn
+    stressed_ltv = (loan_mn / stressed_coll_mn) if stressed_coll_mn > 1e-6 else (9.99 if loan_mn > 0 else 0.0)
+
+    return {
+        "account_id": account.get("account_id"),
+        "positions": stressed_positions,
+        "cash_mn_vnd": cash_mn,
+        "loan_mn_vnd": loan_mn,
+        "orig_equity_mn_vnd": orig_equity_mn,
+        "stressed_equity_mn_vnd": stressed_equity_mn,
+        "locked_collateral_mn_vnd": locked_coll_mn,
+        "stressed_collateral_mn_vnd": stressed_coll_mn,
+        "stressed_ltv": stressed_ltv,
+    }
+
+
 def run_custom_stress_test(
     accounts: List[Dict[str, Any]],
     shock_pct: float = -15.0,
@@ -43,7 +172,7 @@ def run_custom_stress_test(
     """Run a deterministic margin stress test across all accounts in `loan_book`.
 
     Mechanics:
-    - For each position in an account:
+    - For each position in an account (via `stress_account_positions`):
       - If `ticker_shocks_pct` is supplied, uses that ticker's shock (%).
         The position is floor-locked when `floor_lock_days > 0` and the shock is at least as deep as
         `floor_lock_days` consecutive floor sessions on the position's exchange.
@@ -80,7 +209,6 @@ def run_custom_stress_test(
     floor_drop_by_exch: Dict[str, float] = {
         ex: (((1.0 - b) ** n_lock - 1.0) * 100.0 if n_lock > 0 else 0.0) for ex, b in bands.items()
     }
-    default_floor_drop = floor_drop_by_exch["HNX"]
 
     accounts_called = 0
     accounts_force_sell = 0
@@ -94,50 +222,35 @@ def run_custom_stress_test(
     ticker_accounts_hit: Dict[str, int] = {}
 
     for acc in accounts:
-        loan_mn = float(acc["loan_mn_vnd"])
         orig_coll_mn = float(acc["collateral_mn_vnd"])
         cash_mn = max(0.0, float(acc.get("cash_mn_vnd", 0.0) or 0.0))
         if orig_coll_mn <= 0 and cash_mn <= 0:
             continue
 
-        stressed_equity_mn = 0.0
-        locked_coll_mn = 0.0
-        pos_details = []
+        acc_res = stress_account_positions(
+            acc,
+            ticker_shocks_pct=ticker_shocks_pct,
+            price_bands=bands,
+            floor_lock_days=n_lock,
+            risk_cfg=cfg,
+            shock_pct=shock_pct,
+            hnx_band=hnx_band,
+            _target_set=target_set,
+            _floor_drop_by_exch=floor_drop_by_exch,
+        )
+        loan_mn = acc_res["loan_mn_vnd"]
+        stressed_equity_mn = acc_res["stressed_equity_mn_vnd"]
+        locked_coll_mn = acc_res["locked_collateral_mn_vnd"]
+        stressed_coll_mn = acc_res["stressed_collateral_mn_vnd"]
+        stressed_ltv = acc_res["stressed_ltv"]
+        pos_list = acc_res["positions"]
 
-        for pos in acc["positions"]:
-            tk = str(pos["ticker"])
-            sec = str(pos["sector"])
-            mv_mn = float(pos["market_value_mn_vnd"])
-            floor_drop_pct = floor_drop_by_exch.get(str(pos.get("exchange", "HNX")), default_floor_drop)
-
-            if ticker_shocks_pct is not None:
-                eff_shock_pct = float(ticker_shocks_pct.get(tk, shock_pct))
-                is_targeted = eff_shock_pct < 0
-                is_locked = n_lock > 0 and eff_shock_pct <= floor_drop_pct + 1e-9
-            else:
-                is_targeted = target_set is None or sec.lower() in target_set
-                if is_targeted:
-                    eff_shock_pct = min(float(shock_pct), floor_drop_pct) if floor_lock_days > 0 else float(shock_pct)
-                    is_locked = floor_lock_days > 0
-                else:
-                    eff_shock_pct = 0.0
-                    is_locked = False
-
-            factor = max(0.0, 1.0 + eff_shock_pct / 100.0)
-            stressed_mv = mv_mn * factor
-            stressed_equity_mn += stressed_mv
-            if is_locked:
-                locked_coll_mn += stressed_mv
-            pos_details.append((tk, mv_mn, stressed_mv, is_targeted))
-
-        stressed_coll_mn = stressed_equity_mn + cash_mn
-        stressed_ltv = (loan_mn / stressed_coll_mn) if stressed_coll_mn > 1e-6 else (9.99 if loan_mn > 0 else 0.0)
         book_loan_mn += loan_mn
         book_stressed_coll_mn += stressed_coll_mn
         is_called = stressed_ltv >= call_ltv
         is_force_sell = stressed_ltv >= force_sell_ltv
 
-        orig_equity_mn = sum(mv for _tk, mv, _smv, _tgt in pos_details)
+        orig_equity_mn = acc_res["orig_equity_mn_vnd"]
         attrib_denom = orig_equity_mn if orig_equity_mn > 1e-9 else orig_coll_mn
 
         if is_called:
@@ -153,14 +266,16 @@ def run_custom_stress_test(
 
             # Attribute exposure & shortfall across account's equity positions proportionally
             if attrib_denom > 1e-9:
-                for tk, mv_mn, _smv, _tgt in pos_details:
-                    weight = mv_mn / attrib_denom
+                for pos_out in pos_list:
+                    tk = pos_out["ticker"]
+                    weight = pos_out["market_value_mn_vnd"] / attrib_denom
                     ticker_loan_exp[tk] = ticker_loan_exp.get(tk, 0.0) + loan_mn * weight
                     ticker_shortfall[tk] = ticker_shortfall.get(tk, 0.0) + acc_shortfall * weight
                     ticker_accounts_hit[tk] = ticker_accounts_hit.get(tk, 0) + 1
         elif is_called and attrib_denom > 1e-9:
-            for tk, mv_mn, _smv, _tgt in pos_details:
-                weight = mv_mn / attrib_denom
+            for pos_out in pos_list:
+                tk = pos_out["ticker"]
+                weight = pos_out["market_value_mn_vnd"] / attrib_denom
                 ticker_loan_exp[tk] = ticker_loan_exp.get(tk, 0.0) + loan_mn * weight
                 ticker_accounts_hit[tk] = ticker_accounts_hit.get(tk, 0) + 1
 

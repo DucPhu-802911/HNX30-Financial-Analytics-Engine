@@ -19,3 +19,13 @@ proposals:
   exchanges:
     - HOSE
     - HNX
+
+calls:
+  # Pinned desk LTV convention: denominator is approved collateral
+  # (cash + sum(quantity * raw_price_vnd * approved_ratio_pct / 100)).
+  # Documented demo policy assumption (not a statutory maintenance formula);
+  # gross market LTV is reported separately for comparison with BOOK/STRS.
+  ltv_basis: approved_collateral
+  # Number of exchange price-band drop sessions applied in daily early-warning stress
+  # (HOSE 7%, HNX 10%, UPCoM 15% and call/force-sell LTVs come from config/risk_weights.yml).
+  stress_sessions: 1
