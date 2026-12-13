@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-12T23:29:22Z",
+  "generated_at_utc": "2026-12-13T02:13:25Z",
   "labels": {
     "total_rows": 15893,
     "eligible_valid_rows": 13277,
@@ -821,20 +821,20 @@
   },
   "features": {
     "rows_in": 15893,
-    "rows_out": 4458,
-    "dropped_missing_price": 11435,
-    "kept_rate": 0.280501,
+    "rows_out": 13758,
+    "dropped_missing_price": 2135,
+    "kept_rate": 0.865664,
     "eligible_valid_rows_in": 13277,
-    "eligible_valid_rows_kept": 3967,
-    "eligible_newly_added_positives_kept": 86,
+    "eligible_valid_rows_kept": 11510,
+    "eligible_newly_added_positives_kept": 367,
     "ineligible_valid_rows_in": 2403,
-    "ineligible_valid_rows_kept": 445,
-    "ineligible_removed_positives_kept": 78,
-    "tickers_with_price_history_count": 234,
-    "tickers_missing_price_history_count": 476,
+    "ineligible_valid_rows_kept": 2084,
+    "ineligible_removed_positives_kept": 323,
+    "tickers_with_price_history_count": 710,
+    "tickers_missing_price_history_count": 0,
     "dropped_by_exchange": {
-      "HNX": 6964,
-      "HOSE": 4471
+      "HNX": 2134,
+      "HOSE": 1
     },
     "feature_columns_count": 61,
     "feature_columns": [
@@ -979,35 +979,35 @@
         "quarter": "2020Q1",
         "as_of": "2020-01-07",
         "rows_in": 271,
-        "rows_kept": 75,
-        "dropped_missing_price": 196,
-        "newly_added_positives_kept": 0
+        "rows_kept": 268,
+        "dropped_missing_price": 3,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HNX",
         "quarter": "2020Q2",
         "as_of": "2020-04-01",
         "rows_in": 274,
-        "rows_kept": 76,
-        "dropped_missing_price": 198,
-        "newly_added_positives_kept": 2
+        "rows_kept": 270,
+        "dropped_missing_price": 4,
+        "newly_added_positives_kept": 6
       },
       {
         "exchange": "HNX",
         "quarter": "2020Q3",
         "as_of": "2020-07-06",
         "rows_in": 275,
-        "rows_kept": 76,
-        "dropped_missing_price": 199,
-        "newly_added_positives_kept": 8
+        "rows_kept": 271,
+        "dropped_missing_price": 4,
+        "newly_added_positives_kept": 30
       },
       {
         "exchange": "HNX",
         "quarter": "2020Q4",
         "as_of": "2020-10-07",
         "rows_in": 275,
-        "rows_kept": 76,
-        "dropped_missing_price": 199,
+        "rows_kept": 271,
+        "dropped_missing_price": 4,
         "newly_added_positives_kept": 0
       },
       {
@@ -1015,17 +1015,17 @@
         "quarter": "2021Q1",
         "as_of": "2021-01-08",
         "rows_in": 281,
-        "rows_kept": 77,
-        "dropped_missing_price": 204,
-        "newly_added_positives_kept": 0
+        "rows_kept": 277,
+        "dropped_missing_price": 4,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HNX",
         "quarter": "2021Q2",
         "as_of": "2021-04-08",
         "rows_in": 283,
-        "rows_kept": 78,
-        "dropped_missing_price": 205,
+        "rows_kept": 279,
+        "dropped_missing_price": 4,
         "newly_added_positives_kept": 1
       },
       {
@@ -1033,143 +1033,143 @@
         "quarter": "2021Q3",
         "as_of": "2021-07-08",
         "rows_in": 281,
-        "rows_kept": 76,
-        "dropped_missing_price": 205,
-        "newly_added_positives_kept": 4
+        "rows_kept": 277,
+        "dropped_missing_price": 4,
+        "newly_added_positives_kept": 16
       },
       {
         "exchange": "HNX",
         "quarter": "2021Q4",
         "as_of": "2021-10-08",
         "rows_in": 282,
-        "rows_kept": 76,
-        "dropped_missing_price": 206,
-        "newly_added_positives_kept": 0
+        "rows_kept": 278,
+        "dropped_missing_price": 4,
+        "newly_added_positives_kept": 2
       },
       {
         "exchange": "HOSE",
         "quarter": "2022Q1",
         "as_of": "2022-01-05",
         "rows_in": 363,
-        "rows_kept": 142,
-        "dropped_missing_price": 221,
-        "newly_added_positives_kept": 2
+        "rows_kept": 363,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HNX",
         "quarter": "2022Q1",
         "as_of": "2022-01-08",
         "rows_in": 286,
-        "rows_kept": 77,
-        "dropped_missing_price": 209,
-        "newly_added_positives_kept": 0
+        "rows_kept": 286,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HOSE",
         "quarter": "2022Q2",
         "as_of": "2022-04-05",
         "rows_in": 369,
-        "rows_kept": 144,
-        "dropped_missing_price": 225,
-        "newly_added_positives_kept": 2
+        "rows_kept": 369,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 4
       },
       {
         "exchange": "HNX",
         "quarter": "2022Q2",
         "as_of": "2022-04-14",
         "rows_in": 289,
-        "rows_kept": 77,
-        "dropped_missing_price": 212,
-        "newly_added_positives_kept": 0
+        "rows_kept": 289,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HOSE",
         "quarter": "2022Q3",
         "as_of": "2022-07-04",
         "rows_in": 366,
-        "rows_kept": 141,
-        "dropped_missing_price": 225,
-        "newly_added_positives_kept": 4
+        "rows_kept": 366,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 13
       },
       {
         "exchange": "HNX",
         "quarter": "2022Q3",
         "as_of": "2022-07-07",
         "rows_in": 289,
-        "rows_kept": 77,
-        "dropped_missing_price": 212,
-        "newly_added_positives_kept": 7
+        "rows_kept": 289,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 27
       },
       {
         "exchange": "HOSE",
         "quarter": "2022Q4",
         "as_of": "2022-10-04",
         "rows_in": 365,
-        "rows_kept": 140,
-        "dropped_missing_price": 225,
-        "newly_added_positives_kept": 1
+        "rows_kept": 365,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HOSE",
         "quarter": "2023Q1",
         "as_of": "2023-01-03",
         "rows_in": 367,
-        "rows_kept": 141,
-        "dropped_missing_price": 226,
-        "newly_added_positives_kept": 3
+        "rows_kept": 367,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 16
       },
       {
         "exchange": "HOSE",
         "quarter": "2023Q2",
         "as_of": "2023-04-05",
         "rows_in": 368,
-        "rows_kept": 141,
-        "dropped_missing_price": 227,
-        "newly_added_positives_kept": 5
+        "rows_kept": 368,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 10
       },
       {
         "exchange": "HNX",
         "quarter": "2023Q2",
         "as_of": "2023-04-06",
         "rows_in": 292,
-        "rows_kept": 78,
-        "dropped_missing_price": 214,
-        "newly_added_positives_kept": 0
+        "rows_kept": 292,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 4
       },
       {
         "exchange": "HOSE",
         "quarter": "2023Q3",
         "as_of": "2023-07-05",
         "rows_in": 367,
-        "rows_kept": 139,
-        "dropped_missing_price": 228,
-        "newly_added_positives_kept": 6
+        "rows_kept": 366,
+        "dropped_missing_price": 1,
+        "newly_added_positives_kept": 20
       },
       {
         "exchange": "HNX",
         "quarter": "2023Q3",
         "as_of": "2023-07-06",
         "rows_in": 293,
-        "rows_kept": 78,
-        "dropped_missing_price": 215,
-        "newly_added_positives_kept": 4
+        "rows_kept": 293,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 33
       },
       {
         "exchange": "HOSE",
         "quarter": "2023Q4",
         "as_of": "2023-10-04",
         "rows_in": 368,
-        "rows_kept": 140,
-        "dropped_missing_price": 228,
-        "newly_added_positives_kept": 0
+        "rows_kept": 368,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HNX",
         "quarter": "2023Q4",
         "as_of": "2023-10-10",
         "rows_in": 295,
-        "rows_kept": 78,
-        "dropped_missing_price": 217,
+        "rows_kept": 295,
+        "dropped_missing_price": 0,
         "newly_added_positives_kept": 0
       },
       {
@@ -1177,125 +1177,125 @@
         "quarter": "2024Q1",
         "as_of": "2024-01-03",
         "rows_in": 369,
-        "rows_kept": 139,
-        "dropped_missing_price": 230,
-        "newly_added_positives_kept": 3
+        "rows_kept": 369,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 12
       },
       {
         "exchange": "HOSE",
         "quarter": "2024Q2",
         "as_of": "2024-04-03",
         "rows_in": 374,
-        "rows_kept": 139,
-        "dropped_missing_price": 235,
-        "newly_added_positives_kept": 1
+        "rows_kept": 374,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 4
       },
       {
         "exchange": "HOSE",
         "quarter": "2024Q3",
         "as_of": "2024-07-03",
         "rows_in": 376,
-        "rows_kept": 139,
-        "dropped_missing_price": 237,
-        "newly_added_positives_kept": 6
+        "rows_kept": 376,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 20
       },
       {
         "exchange": "HNX",
         "quarter": "2024Q3",
         "as_of": "2024-07-05",
         "rows_in": 294,
-        "rows_kept": 77,
-        "dropped_missing_price": 217,
-        "newly_added_positives_kept": 5
+        "rows_kept": 294,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 23
       },
       {
         "exchange": "HOSE",
         "quarter": "2024Q4",
         "as_of": "2024-10-03",
         "rows_in": 377,
-        "rows_kept": 139,
-        "dropped_missing_price": 238,
-        "newly_added_positives_kept": 0
+        "rows_kept": 377,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 4
       },
       {
         "exchange": "HNX",
         "quarter": "2024Q4",
         "as_of": "2024-10-09",
         "rows_in": 295,
-        "rows_kept": 77,
-        "dropped_missing_price": 218,
-        "newly_added_positives_kept": 0
+        "rows_kept": 294,
+        "dropped_missing_price": 1,
+        "newly_added_positives_kept": 1
       },
       {
         "exchange": "HOSE",
         "quarter": "2025Q1",
         "as_of": "2025-01-03",
         "rows_in": 379,
-        "rows_kept": 139,
-        "dropped_missing_price": 240,
-        "newly_added_positives_kept": 1
+        "rows_kept": 379,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HNX",
         "quarter": "2025Q1",
         "as_of": "2025-01-08",
         "rows_in": 296,
-        "rows_kept": 78,
-        "dropped_missing_price": 218,
-        "newly_added_positives_kept": 2
+        "rows_kept": 295,
+        "dropped_missing_price": 1,
+        "newly_added_positives_kept": 6
       },
       {
         "exchange": "HOSE",
         "quarter": "2025Q2",
         "as_of": "2025-04-03",
         "rows_in": 380,
-        "rows_kept": 140,
-        "dropped_missing_price": 240,
-        "newly_added_positives_kept": 0
+        "rows_kept": 380,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HNX",
         "quarter": "2025Q2",
         "as_of": "2025-04-09",
         "rows_in": 298,
-        "rows_kept": 79,
-        "dropped_missing_price": 219,
-        "newly_added_positives_kept": 0
+        "rows_kept": 298,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 2
       },
       {
         "exchange": "HOSE",
         "quarter": "2025Q3",
         "as_of": "2025-07-03",
         "rows_in": 382,
-        "rows_kept": 141,
-        "dropped_missing_price": 241,
-        "newly_added_positives_kept": 3
+        "rows_kept": 382,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 16
       },
       {
         "exchange": "HNX",
         "quarter": "2025Q3",
         "as_of": "2025-07-09",
         "rows_in": 299,
-        "rows_kept": 79,
-        "dropped_missing_price": 220,
-        "newly_added_positives_kept": 2
+        "rows_kept": 299,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 14
       },
       {
         "exchange": "HOSE",
         "quarter": "2025Q4",
         "as_of": "2025-10-02",
         "rows_in": 384,
-        "rows_kept": 141,
-        "dropped_missing_price": 243,
-        "newly_added_positives_kept": 0
+        "rows_kept": 384,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 3
       },
       {
         "exchange": "HNX",
         "quarter": "2025Q4",
         "as_of": "2025-10-10",
         "rows_in": 299,
-        "rows_kept": 79,
-        "dropped_missing_price": 220,
+        "rows_kept": 299,
+        "dropped_missing_price": 0,
         "newly_added_positives_kept": 1
       },
       {
@@ -1303,82 +1303,56 @@
         "quarter": "2026Q1",
         "as_of": "2026-01-07",
         "rows_in": 394,
-        "rows_kept": 143,
-        "dropped_missing_price": 251,
-        "newly_added_positives_kept": 2
+        "rows_kept": 394,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 8
       },
       {
         "exchange": "HNX",
         "quarter": "2026Q1",
         "as_of": "2026-01-09",
         "rows_in": 299,
-        "rows_kept": 79,
-        "dropped_missing_price": 220,
-        "newly_added_positives_kept": 0
+        "rows_kept": 299,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 2
       },
       {
         "exchange": "HOSE",
         "quarter": "2026Q2",
         "as_of": "2026-04-03",
         "rows_in": 399,
-        "rows_kept": 144,
-        "dropped_missing_price": 255,
-        "newly_added_positives_kept": 1
+        "rows_kept": 399,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 4
       },
       {
         "exchange": "HNX",
         "quarter": "2026Q2",
         "as_of": "2026-04-09",
         "rows_in": 299,
-        "rows_kept": 79,
-        "dropped_missing_price": 220,
-        "newly_added_positives_kept": 3
+        "rows_kept": 299,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 8
       },
       {
         "exchange": "HOSE",
         "quarter": "2026Q3",
         "as_of": "2026-07-03",
         "rows_in": 401,
-        "rows_kept": 145,
-        "dropped_missing_price": 256,
-        "newly_added_positives_kept": 2
+        "rows_kept": 401,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 15
       },
       {
         "exchange": "HNX",
         "quarter": "2026Q3",
         "as_of": "2026-07-09",
         "rows_in": 299,
-        "rows_kept": 79,
-        "dropped_missing_price": 220,
-        "newly_added_positives_kept": 5
+        "rows_kept": 299,
+        "dropped_missing_price": 0,
+        "newly_added_positives_kept": 15
       }
     ],
-    "tickers_missing_price_history_sample": [
-      "DLG",
-      "DMC",
-      "DNC",
-      "DNP",
-      "DPG",
-      "DPR",
-      "DQC",
-      "DRC",
-      "DRH",
-      "DRL",
-      "DS3",
-      "DSC",
-      "DSE",
-      "DSN",
-      "DST",
-      "DTA",
-      "DTG",
-      "DTK",
-      "DTL",
-      "DTT",
-      "DVP",
-      "DXS",
-      "DXV",
-      "EBS",
-      "ECI"
-    ]
+    "tickers_missing_price_history_sample": []
   }
 }
