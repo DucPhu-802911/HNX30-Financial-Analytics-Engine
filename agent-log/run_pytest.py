@@ -1,7 +1,7 @@
-"""Run the full suite with local-env auto-loading disabled and scratch files in agent-log."""
+"""Run pytest without local-env auto-loading, using the system temporary directory."""
 from pathlib import Path
-import os
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -12,8 +12,7 @@ import pytest
 
 # Keep explicit synthetic env-loader tests intact; never load the user's environment file.
 local_env.DEFAULT_ENV_PATH = ROOT / "agent-log" / "absent-local-env"
-# Scratch directories must behave like pytest's usual non-repository temp directory.
-os.environ["GIT_CEILING_DIRECTORIES"] = str(ROOT / "agent-log")
 raise SystemExit(pytest.main([
-    "-q", "-p", "no:cacheprovider", "--basetemp=agent-log/.pytest-full", *sys.argv[1:],
+    "-q", "-p", "no:cacheprovider",
+    f"--basetemp={Path(tempfile.gettempdir()) / 'vn-p2-nested-full'}", *sys.argv[1:],
 ]))

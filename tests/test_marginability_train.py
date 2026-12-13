@@ -343,7 +343,9 @@ def test_walk_forward_chronology_and_review_focus_5_tiny_folds() -> None:
 
     # Macro averages must equal the exact mean over ONLY the 2 included folds
     inc_folds = [f for f in folds if not f["excluded_from_average"]]
-    for model_name in ("tier_rule", "published_rule", "logistic_regression", "hist_gradient_boosting"):
+    for model_name in (
+        "selected_procedure", "tier_rule", "published_rule", "logistic_regression", "hist_gradient_boosting",
+    ):
         expected_pr = float(np.mean([f["models"][model_name]["pr_auc"] for f in inc_folds]))
         assert res["summary"]["models"][model_name]["macro_pr_auc"] == pytest.approx(expected_pr, abs=1e-6)
 
@@ -441,6 +443,52 @@ def test_label_maturity_same_exchange_walk_forward_and_train_final_cutoff(tmp_pa
     )
     assert bundle_cut["trained_on_rows"] == 4 * 25
     assert bundle_cut["trained_max_next_announce_date"] <= "2022-04-05"
+
+
+@pytest.mark.parametrize("explicit_cutoff", [False, True])
+def test_production_selector_receives_only_matured_rows(
+    monkeypatch: pytest.MonkeyPatch, explicit_cutoff: bool,
+) -> None:
+    import risk.marginability.train as train_mod
+
+    cutoff = date(2022, 4, 5)
+
+    class FrozenDate(date):
+        @classmethod
+        def today(cls):
+            return cutoff
+
+    monkeypatch.setattr(train_mod, "date", FrozenDate)
+    schedule = [
+        ("HNX", date(2021, 1, 8), date(2021, 4, 8), 5),
+        ("HNX", date(2021, 4, 8), date(2021, 7, 8), 5),
+        ("HNX", date(2021, 7, 8), date(2021, 10, 8), 5),
+        ("HOSE", date(2021, 10, 5), cutoff, 5),
+        # Earlier decision, but its outcome has not matured at the cutoff.
+        ("HNX", date(2022, 1, 8), date(2022, 4, 14), 5),
+        # Same-day decisions must also be excluded, even with a known label.
+        ("HOSE", cutoff, cutoff, 5),
+    ]
+    feats, lbls = _make_synthetic_panel(schedule, n_per_fold=30, seed=19)
+    selector = train_mod.select_model_in_training_window
+    seen_rows = []
+
+    def guard(train_df, X_train, y_train, cfg):
+        assert (train_df["as_of"] < cutoff).all()
+        assert (train_df["next_list_announce_date"] <= cutoff).all()
+        assert X_train.index.equals(train_df.index)
+        np.testing.assert_array_equal(y_train, train_df["newly_added_next"])
+        seen_rows.append(len(train_df))
+        return selector(train_df, X_train, y_train, cfg)
+
+    monkeypatch.setattr(train_mod, "select_model_in_training_window", guard)
+    bundle = train_final(
+        feats, lbls, output_path=None,
+        max_as_of_cutoff=cutoff if explicit_cutoff else None,
+    )
+    assert seen_rows == [4 * 30]
+    assert bundle["trained_on_rows"] == seen_rows[0]
+    assert bundle["trained_max_next_announce_date"] == cutoff.isoformat()
 
 
 def test_production_eval_and_artifact_invariants_if_present() -> None:
@@ -630,6 +678,158 @@ def test_run_training_pipeline_ships_selected_winner_and_renders_selection_parag
     assert winner in report_text or eval_payload["model_selection"]["selected_display_name"] in report_text
 
 
+def test_nested_selection_never_receives_outer_test_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nested family selection must run inside each outer fold's matured training window and never see outer test rows."""
+    import risk.marginability.train as train_mod
+
+    schedule = [
+        ("HNX", date(2021, 1, 8), date(2021, 4, 8), 4),
+        ("HNX", date(2021, 4, 8), date(2021, 7, 8), 4),
+        ("HNX", date(2021, 7, 8), date(2021, 10, 8), 5),
+        ("HNX", date(2021, 10, 8), date(2022, 1, 8), 4),
+        ("HOSE", date(2022, 1, 5), date(2022, 4, 5), 5),
+        ("HNX", date(2022, 1, 8), date(2022, 4, 14), 5),
+        ("HOSE", date(2022, 4, 5), date(2022, 7, 4), 4),
+        ("HNX", date(2022, 4, 14), date(2022, 7, 7), 4),
+    ]
+    feats, lbls = _make_synthetic_panel(schedule, n_per_fold=30, seed=11)
+    cfg = load_marginability_config()
+    cfg["validation"]["min_train_decision_dates"] = 4
+    cfg["validation"]["review_budget_top_k"] = 5
+
+    orig_selector = train_mod.select_model_in_training_window
+    seen_train_frames: list[pd.DataFrame] = []
+
+    def _spy_selector(
+        train_df: pd.DataFrame,
+        X_train: pd.DataFrame,
+        y_train: np.ndarray,
+        sel_cfg=None,
+    ) -> dict[str, object]:
+        assert X_train.index.equals(train_df.index)
+        np.testing.assert_array_equal(y_train, train_df["newly_added_next"])
+        seen_train_frames.append(train_df[["as_of", "exchange", "ticker", "next_list_announce_date"]].copy())
+        return orig_selector(train_df, X_train, y_train, sel_cfg)
+
+    monkeypatch.setattr(train_mod, "select_model_in_training_window", _spy_selector)
+    res = walk_forward(feats, lbls, cfg)
+
+    folds = res["folds"]
+    assert len(folds) == 3
+    assert len(seen_train_frames) == len(folds)
+
+    preds = res["predictions"]
+    for fold, tr_seen in zip(folds, seen_train_frames):
+        test_as_of = date.fromisoformat(fold["as_of"])
+        seen_as_of = set(tr_seen["as_of"])
+        seen_next = set(tr_seen["next_list_announce_date"])
+        # Outer test fold date must NEVER appear in the data passed to selection
+        assert test_as_of not in seen_as_of
+        assert all(d < test_as_of for d in seen_as_of)
+        assert all(nd <= test_as_of for nd in seen_next)
+
+        fam = fold["selected_family"]
+        assert fam in ("logistic_regression", "hist_gradient_boosting")
+        sub = preds[(preds["as_of"] == test_as_of) & (preds["exchange"] == fold["exchange"])]
+        np.testing.assert_allclose(
+            sub["pred_selected_procedure"].to_numpy(),
+            sub[f"pred_{fam}"].to_numpy(),
+            rtol=0.0,
+            atol=0.0,
+        )
+
+    assert "selected_procedure" in res["summary"]["models"]
+    counts = res["summary"]["selected_family_counts"]
+    assert sum(counts.values()) == res["summary"]["folds_evaluated"]
+    inc_counts = res["summary"]["selected_family_counts_included"]
+    assert sum(inc_counts.values()) == res["summary"]["folds_included"]
+
+    # Non-interference: flipping outer test labels on the last fold must not alter its selected family or predictions
+    lbls_flip = lbls.copy()
+    last_mask = (lbls_flip["exchange"] == "HOSE") & (lbls_flip["as_of"] == date(2022, 4, 5))
+    lbls_flip.loc[last_mask, "newly_added_next"] = (1 - lbls_flip.loc[last_mask, "newly_added_next"]).astype("Int64")
+    monkeypatch.setattr(train_mod, "select_model_in_training_window", orig_selector)
+    res_flip = walk_forward(feats, lbls_flip, cfg)
+    last_orig = [f for f in folds if f["as_of"] == "2022-04-05"][0]
+    last_flip = [f for f in res_flip["folds"] if f["as_of"] == "2022-04-05"][0]
+    assert last_orig["selected_family"] == last_flip["selected_family"]
+    assert last_orig["selected_hgb_params"] == last_flip["selected_hgb_params"]
+    orig_preds = preds.loc[preds["as_of"] == date(2022, 4, 5), "pred_selected_procedure"]
+    flip_preds = res_flip["predictions"].loc[
+        res_flip["predictions"]["as_of"] == date(2022, 4, 5), "pred_selected_procedure"
+    ]
+    np.testing.assert_array_equal(orig_preds.to_numpy(), flip_preds.to_numpy())
+
+
+def test_production_selection_uses_latest_matured_training_window_not_outer_test_metrics(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run_training_pipeline must pick the production artifact family from the latest matured training window, never outer test metrics."""
+    import json
+    import risk.marginability.train as train_mod
+    from risk.marginability.labels import save_labels
+
+    schedule = [
+        ("HNX", date(2021, 1, 8), date(2021, 4, 8), 5),
+        ("HNX", date(2021, 4, 8), date(2021, 7, 8), 5),
+        ("HNX", date(2021, 7, 8), date(2021, 10, 8), 5),
+        ("HNX", date(2021, 10, 8), date(2022, 1, 8), 5),
+        ("HOSE", date(2022, 1, 5), date(2022, 4, 5), 5),
+        ("HNX", date(2022, 1, 8), date(2022, 4, 14), 5),
+    ]
+    feats, lbls = _make_synthetic_panel(schedule, n_per_fold=30, seed=99)
+
+    feats_path = tmp_path / "features.parquet"
+    labels_path = tmp_path / "labels.csv"
+    audit_path = tmp_path / "audit.json"
+    model_path = tmp_path / "marginability.joblib"
+    eval_path = tmp_path / "eval.json"
+    report_path = tmp_path / "validation_report.md"
+
+    feats.to_parquet(feats_path, index=False)
+    save_labels(lbls, labels_path)
+    audit_path.write_text(json.dumps({}), encoding="utf-8")
+    report_path.write_text("# Report\n\n## 6. Known Limitations & Survivorship Disclosure\n\n1. Caveat.\n", encoding="utf-8")
+
+    # Guard: select_winning_model must never be called with outer-test summary (which includes tier_rule/selected_procedure)
+    orig_swm = train_mod.select_winning_model
+
+    def _guard_swm(summary, sel_cfg=None):
+        models_keys = set((summary.get("models") or {}).keys())
+        assert "tier_rule" not in models_keys, "select_winning_model must not be called on outer test-fold summary"
+        assert "selected_procedure" not in models_keys, "select_winning_model must not be called on outer test-fold summary"
+        return orig_swm(summary, sel_cfg)
+
+    monkeypatch.setattr(train_mod, "select_winning_model", _guard_swm)
+
+    eval_payload, bundle = train_mod.run_training_pipeline(
+        features_path=feats_path,
+        labels_path=labels_path,
+        audit_path=audit_path,
+        model_output_path=model_path,
+        eval_output_path=eval_path,
+        report_path=report_path,
+    )
+
+    sel = eval_payload["model_selection"]
+    assert sel["selection_scope"] == "nested_training_window"
+    assert sel["inner_split"]["available"] is True
+    assert sel["inner_split"]["outer_train_as_of_max"] == bundle["trained_as_of_max"]
+    assert sel["inner_split"]["inner_train_max_next_announce_date"] <= sel["inner_split"]["inner_cutoff"]
+    assert bundle["model_type"] == sel["selected_model"]
+    assert eval_payload["model_artifact"]["model_type"] == sel["selected_model"]
+
+    # Section 6 must lead with selected-procedure row and report per-fold picked family
+    report_text = report_path.read_text(encoding="utf-8")
+    table_header = "| Model / Baseline | Macro PR-AUC |"
+    idx_header = report_text.index(table_header)
+    after_header = report_text[idx_header:].splitlines()
+    first_data_row = after_header[2]
+    assert "Selected Procedure" in first_data_row
+    assert "| Picked |" in report_text
+
+
 def test_shipped_model_eval_and_dashboard_agree_on_selection() -> None:
     import json
     from risk.marginability.train import compute_config_hash, select_winning_model
@@ -638,11 +838,22 @@ def test_shipped_model_eval_and_dashboard_agree_on_selection() -> None:
     payload = json.loads((REPO_ROOT / "data/marginability_eval.json").read_text(encoding="utf-8"))
     bundle = joblib.load(REPO_ROOT / "models/marginability.joblib")
     dashboard = json.loads((REPO_ROOT / "web/public/data/dashboard_bundle.json").read_text(encoding="utf-8"))
-    selection = select_winning_model(payload["primary"]["summary"], cfg)
-    assert payload["model_selection"] == selection
-    assert bundle["model_type"] == selection["selected_model"]
+    sel = payload["model_selection"]
+    assert sel["selection_scope"] == "nested_training_window"
+    assert sel["inner_split"]["available"] is True
+    assert sel["inner_split"]["inner_train_max_as_of"] < sel["inner_split"]["inner_cutoff"]
+    assert sel["inner_split"]["inner_train_max_next_announce_date"] <= sel["inner_split"]["inner_cutoff"]
+    assert sel["inner_split"]["outer_train_as_of_max"] == bundle["trained_as_of_max"]
+    recomputed = select_winning_model({"models": sel["candidate_metrics"]}, cfg)
+    assert sel["selected_model"] == recomputed["selected_model"]
+    assert sel["decided_by"] == recomputed["decided_by"]
+    assert bundle["model_type"] == sel["selected_model"]
+    assert "selected_procedure" in payload["primary"]["summary"]["models"]
+    counts = payload["primary"]["summary"]["selected_family_counts"]
+    assert sum(counts.values()) == payload["primary"]["summary"]["folds_evaluated"]
     summary = dashboard["marginability"]["eval_summary"]
     assert summary["selected_model"] == bundle["model_type"]
+    assert summary["models"][0]["model"] == "selected_procedure"
     for key in ("config_hash", "probability_calibrated", "calibration_method", "score_semantics"):
         assert summary[key] == payload["model_artifact"][key] == bundle[key]
     assert bundle["config_hash"] == compute_config_hash(cfg)

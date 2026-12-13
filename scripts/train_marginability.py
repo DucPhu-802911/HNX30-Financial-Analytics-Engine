@@ -64,9 +64,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"R@20={ms['macro_recall_at_k']} | Brier={ms['pooled_brier_score']}"
         )
     sel = eval_payload.get("model_selection") or {}
+    fold_counts = summ.get("selected_family_counts") or {}
     print(
-        f"[OK] Selected model: {bundle.get('model_type')} (decided_by={sel.get('decided_by')}, "
-        f"calibration={bundle.get('calibration_method')}, semantics={bundle.get('score_semantics')})"
+        f"[OK] Selected production model: {bundle.get('model_type')} "
+        f"(scope={sel.get('selection_scope')}, decided_by={sel.get('decided_by')}, "
+        f"fold_picks={fold_counts}, calibration={bundle.get('calibration_method')}, "
+        f"semantics={bundle.get('score_semantics')})"
     )
     print(
         f"[OK] Saved model -> {args.model_out} ({size_kb:.1f} KB) | eval -> {args.eval_out}"

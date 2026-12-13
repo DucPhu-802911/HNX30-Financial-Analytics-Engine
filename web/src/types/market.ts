@@ -621,10 +621,31 @@ export interface MarginabilityExchangeEval {
   test_rows: number;
   test_positives: number;
   base_rate: number;
+  selected_family_counts?: Record<string, number>;
+  selected_family_counts_included?: Record<string, number>;
   models: MarginabilityModelMetric[];
 }
 
+export interface MarginabilityInnerSplitMeta {
+  available: boolean;
+  inner_cutoff?: string;
+  inner_train_rows?: number;
+  inner_train_positives?: number;
+  inner_train_decision_dates?: number;
+  inner_train_max_as_of?: string;
+  inner_train_max_next_announce_date?: string;
+  inner_val_rows?: number;
+  inner_val_positives?: number;
+  inner_val_dates?: string[];
+  outer_train_rows?: number;
+  outer_train_positives?: number;
+  outer_train_decision_dates?: number;
+  outer_train_as_of_min?: string;
+  outer_train_as_of_max?: string;
+}
+
 export interface MarginabilityModelSelection {
+  selection_scope?: string;
   selected_model: string;
   selected_display_name: string;
   decided_by: string;
@@ -633,6 +654,9 @@ export interface MarginabilityModelSelection {
   tie_breaker_metric: string;
   primary_margin: number | null;
   within_tie_band: string[];
+  inner_split?: MarginabilityInnerSplitMeta;
+  walk_forward_fold_counts?: Record<string, number>;
+  walk_forward_included_fold_counts?: Record<string, number>;
 }
 
 export interface MarginabilityEvalSummary {
@@ -644,6 +668,8 @@ export interface MarginabilityEvalSummary {
   calibration_method?: string;
   score_semantics?: 'calibrated_probability' | 'uncalibrated_score' | string;
   model_selection?: MarginabilityModelSelection;
+  selected_family_counts?: Record<string, number>;
+  selected_family_counts_included?: Record<string, number>;
   review_budget_top_k: number;
   folds_evaluated: number;
   folds_included: number;

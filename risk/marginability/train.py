@@ -5,8 +5,11 @@ Strict invariants:
   - Strict label maturity: for fold cutoff `t = as_of`, a training row is usable ONLY if
     `row.as_of < t` AND `row.next_list_announce_date <= t` (checked across all exchanges and
     per exchange; zero future-label leakage).
-  - Hyper-parameter selection for `HistGradientBoostingClassifier` runs strictly inside each fold's
-    matured training window using a nested chronological split.
+  - Model family selection (`logistic_regression` vs `hist_gradient_boosting`) and
+    `HistGradientBoostingClassifier` hyper-parameter selection both run strictly inside each
+    outer fold's matured training window using a nested chronological split; the production
+    artifact family is selected by the same rule on the latest matured training window, never
+    on outer walk-forward test folds.
   - Folds with `< min_fold_positives` (< 3 positives) are flagged and excluded from macro averages
     while remaining visible in per-quarter tables (Review Focus 5).
   - All thresholds, windows, baselines, and hyper-parameters are loaded from `config/marginability_model.yml`.
@@ -51,7 +54,10 @@ DEFAULT_MODEL_PATH = _REPO_ROOT / "models" / "marginability.joblib"
 DEFAULT_EVAL_PATH = _REPO_ROOT / "data" / "marginability_eval.json"
 DEFAULT_VALIDATION_REPORT_PATH = _REPO_ROOT / "docs" / "validation_report.md"
 
+SELECTED_PROCEDURE_MODEL = "selected_procedure"
+
 MODEL_NAMES: tuple[str, ...] = (
+    SELECTED_PROCEDURE_MODEL,
     "tier_rule",
     "published_rule",
     "logistic_regression",
@@ -59,10 +65,11 @@ MODEL_NAMES: tuple[str, ...] = (
 )
 
 MODEL_DISPLAY_NAMES: dict[str, str] = {
+    SELECTED_PROCEDURE_MODEL: "Selected Procedure (Nested LR/HGB)",
     "tier_rule": "Baseline (a): Current Tier Rule (D/E)",
     "published_rule": "Baseline (b): Published-Rule Proxy",
-    "logistic_regression": "Baseline (c): Logistic Regression",
-    "hist_gradient_boosting": "Model: HistGradientBoosting",
+    "logistic_regression": "Baseline (c): Logistic Regression (Fixed)",
+    "hist_gradient_boosting": "Model: HistGradientBoosting (Fixed)",
 }
 
 _NON_FEATURE_COLS: frozenset[str] = frozenset(
@@ -424,7 +431,7 @@ def select_winning_model(
     summary: Mapping[str, Any],
     cfg: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Apply the config-driven model selection rule on walk-forward included-fold test metrics.
+    """Apply the config-driven model selection rule to candidate validation metrics.
 
     Rule (`config/marginability_model.yml` -> `models.selection`):
       1. Compare configured candidate models on `primary_metric` (default `macro_pr_auc`, higher is better).
@@ -521,6 +528,83 @@ def select_winning_model(
     }
 
 
+def _build_nested_chronological_split(
+    train_df: pd.DataFrame,
+    y_train: np.ndarray,
+) -> tuple[pd.Index, pd.Index, date, list[date]] | None:
+    """Build a strictly chronological inner train/val split respecting label maturity.
+
+    Picks the latest inner cutoff date whose validation slice (`as_of >= cutoff`) has
+    `>= 1` positive and `< len(val)` positives while leaving `>= 2` matured inner training
+    decision dates satisfying `row.as_of < cutoff AND row.next_list_announce_date <= cutoff`.
+    """
+    unique_dates = sorted({_to_date(d) for d in train_df["as_of"] if _to_date(d) is not None})
+    if len(unique_dates) < 3:
+        return None
+
+    as_of_series = train_df["as_of"].map(_to_date)
+    for split_pos in range(len(unique_dates) - 1, 1, -1):
+        cutoff = unique_dates[split_pos]
+        val_mask = as_of_series >= cutoff
+        inner_tr = select_matured_training_rows(train_df, cutoff_date=cutoff)
+        if inner_tr.empty or inner_tr["as_of"].map(_to_date).nunique() < 2:
+            continue
+        y_in_tr = y_train[train_df.index.get_indexer(inner_tr.index)]
+        y_in_va = y_train[val_mask.to_numpy()]
+        if len(np.unique(y_in_tr)) < 2 or int(y_in_va.sum()) < 1 or int(y_in_va.sum()) == len(y_in_va):
+            continue
+        inner_tr_max_as_of = max(inner_tr["as_of"].map(_to_date))
+        inner_tr_max_next = max(inner_tr["next_list_announce_date"].map(_to_date))
+        assert inner_tr_max_as_of < cutoff, f"Inner chronology violation: {inner_tr_max_as_of} >= {cutoff}"
+        assert inner_tr_max_next <= cutoff, f"Inner label maturity violation: {inner_tr_max_next} > {cutoff}"
+        inner_val_dates = unique_dates[split_pos:]
+        return inner_tr.index, train_df.index[val_mask], cutoff, inner_val_dates
+
+    return None
+
+
+def _tune_hgb_on_inner_split(
+    X_in_tr: pd.DataFrame,
+    y_in_tr: np.ndarray,
+    X_in_va: pd.DataFrame,
+    y_in_va: np.ndarray,
+    cfg: Mapping[str, Any],
+) -> tuple[dict[str, Any], np.ndarray]:
+    """Evaluate configured HGB hyper-parameter grid on an inner train/val split."""
+    models_cfg = cfg.get("models") or {}
+    val_cfg = cfg.get("validation") or {}
+    seed = int(val_cfg.get("random_state", 42))
+
+    default_params = dict(models_cfg.get("hist_gradient_boosting") or {})
+    default_params.setdefault("random_state", seed)
+
+    grid = list(models_cfg.get("hist_gradient_boosting_grid") or [])
+    candidates_grid = grid if grid else [{}]
+
+    best_params = dict(default_params)
+    best_params["random_state"] = seed
+    best_key: tuple[float, float] = (-1.0, -np.inf)  # maximize PR-AUC, tie-break minimize Brier (-brier)
+    best_p_va: np.ndarray | None = None
+
+    for cand in candidates_grid:
+        params = dict(default_params)
+        params.update(cand)
+        params["random_state"] = seed
+        clf = HistGradientBoostingClassifier(**params)
+        clf.fit(X_in_tr, y_in_tr)
+        p_va = np.clip(clf.predict_proba(X_in_va)[:, 1].astype(float), 0.0, 1.0)
+        ap = float(average_precision_score(y_in_va, p_va))
+        brier = float(brier_score_loss(y_in_va, p_va))
+        key = (ap, -brier)
+        if key > best_key:
+            best_key = key
+            best_params = params
+            best_p_va = p_va
+
+    assert best_p_va is not None
+    return best_params, best_p_va
+
+
 def _select_hgb_params(
     train_df: pd.DataFrame,
     X_train: pd.DataFrame,
@@ -539,57 +623,167 @@ def _select_hgb_params(
     if len(grid) <= 1:
         return default_params
 
-    # Build a strictly chronological inner validation split respecting label maturity!
-    unique_dates = sorted({_to_date(d) for d in train_df["as_of"] if _to_date(d) is not None})
-    if len(unique_dates) < 3:
+    split = _build_nested_chronological_split(train_df, y_train)
+    if split is None:
         return default_params
 
-    # Pick the latest inner date(s) whose validation slice has >= 1 positive and leaves >= 2 matured inner train dates
-    inner_val_dates: list[date] = []
-    inner_train_idx: pd.Index | None = None
-    inner_val_idx: pd.Index | None = None
-
-    for split_pos in range(len(unique_dates) - 1, 1, -1):
-        cutoff = unique_dates[split_pos]
-        val_mask = train_df["as_of"].map(_to_date) >= cutoff
-        inner_tr = select_matured_training_rows(train_df, cutoff_date=cutoff)
-        if inner_tr.empty or inner_tr["as_of"].map(_to_date).nunique() < 2:
-            continue
-        y_in_tr = y_train[train_df.index.get_indexer(inner_tr.index)]
-        y_in_va = y_train[val_mask.to_numpy()]
-        if len(np.unique(y_in_tr)) < 2 or int(y_in_va.sum()) < 1 or int(y_in_va.sum()) == len(y_in_va):
-            continue
-        inner_val_dates = unique_dates[split_pos:]
-        inner_train_idx = inner_tr.index
-        inner_val_idx = train_df.index[val_mask]
-        break
-
-    if inner_train_idx is None or inner_val_idx is None or not inner_val_dates:
-        return default_params
-
+    inner_train_idx, inner_val_idx, _, _ = split
     X_in_tr = X_train.loc[inner_train_idx]
     y_in_tr = y_train[train_df.index.get_indexer(inner_train_idx)]
     X_in_va = X_train.loc[inner_val_idx]
     y_in_va = y_train[train_df.index.get_indexer(inner_val_idx)]
 
-    best_params = default_params
-    best_key: tuple[float, float] = (-1.0, -np.inf)  # maximize PR-AUC, tie-break minimize Brier (-brier)
-
-    for cand in grid:
-        params = dict(default_params)
-        params.update(cand)
-        params["random_state"] = seed
-        clf = HistGradientBoostingClassifier(**params)
-        clf.fit(X_in_tr, y_in_tr)
-        p_va = clf.predict_proba(X_in_va)[:, 1]
-        ap = float(average_precision_score(y_in_va, p_va))
-        brier = float(brier_score_loss(y_in_va, p_va))
-        key = (ap, -brier)
-        if key > best_key:
-            best_key = key
-            best_params = params
-
+    best_params, _ = _tune_hgb_on_inner_split(X_in_tr, y_in_tr, X_in_va, y_in_va, cfg)
     return best_params
+
+
+def select_model_in_training_window(
+    train_df: pd.DataFrame,
+    X_train: pd.DataFrame,
+    y_train: np.ndarray,
+    cfg: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Choose model family and HGB hyper-parameters strictly inside a matured training window.
+
+    Uses the nested chronological split (enforcing `row.as_of < inner_cutoff` AND
+    `row.next_list_announce_date <= inner_cutoff`) and applies the config-driven
+    `models.selection` rule from `config/marginability_model.yml` on the inner
+    validation slice. Never touches outer test-fold rows or metrics.
+    """
+    model_cfg = dict(cfg) if cfg is not None else load_marginability_config()
+    models_cfg = model_cfg.get("models") or {}
+    sel_cfg = models_cfg.get("selection") or {}
+    val_cfg = model_cfg.get("validation") or {}
+    seed = int(val_cfg.get("random_state", 42))
+    top_k = int(val_cfg.get("review_budget_top_k", 20))
+
+    candidates = [
+        str(c).strip()
+        for c in (sel_cfg.get("candidates") or ("logistic_regression", "hist_gradient_boosting"))
+    ]
+    if not candidates:
+        candidates = ["logistic_regression", "hist_gradient_boosting"]
+
+    default_hgb = dict(models_cfg.get("hist_gradient_boosting") or {})
+    default_hgb.setdefault("random_state", seed)
+    clean_default_hgb = {k: v for k, v in default_hgb.items() if k != "random_state"}
+
+    unique_dates = sorted({_to_date(d) for d in train_df["as_of"] if _to_date(d) is not None})
+    split = _build_nested_chronological_split(train_df, y_train)
+
+    if split is None:
+        fallback = candidates[0]
+        return {
+            "selection_scope": "nested_training_window",
+            "selected_model": fallback,
+            "selected_display_name": MODEL_DISPLAY_NAMES.get(fallback, fallback),
+            "decided_by": "fallback_insufficient_inner_split",
+            "primary_metric": str(sel_cfg.get("primary_metric", "macro_pr_auc")),
+            "primary_higher_is_better": bool(sel_cfg.get("primary_higher_is_better", True)),
+            "tie_band": float(sel_cfg.get("tie_band", 0.01)),
+            "tie_breaker_metric": str(sel_cfg.get("tie_breaker_metric", "pooled_brier_score")),
+            "tie_breaker_lower_is_better": bool(sel_cfg.get("tie_breaker_lower_is_better", True)),
+            "candidates": candidates,
+            "within_tie_band": [fallback],
+            "primary_margin": None,
+            "candidate_metrics": {},
+            "selected_hgb_params": clean_default_hgb,
+            "inner_split": {
+                "available": False,
+                "outer_train_rows": int(len(train_df)),
+                "outer_train_positives": int(np.asarray(y_train, dtype=int).sum()),
+                "outer_train_decision_dates": len(unique_dates),
+                "outer_train_as_of_min": unique_dates[0].isoformat() if unique_dates else "",
+                "outer_train_as_of_max": unique_dates[-1].isoformat() if unique_dates else "",
+            },
+        }
+
+    inner_train_idx, inner_val_idx, inner_cutoff, inner_val_dates = split
+    inner_tr_df = train_df.loc[inner_train_idx]
+    inner_val_df = train_df.loc[inner_val_idx]
+    X_in_tr = X_train.loc[inner_train_idx]
+    y_in_tr = y_train[train_df.index.get_indexer(inner_train_idx)]
+    X_in_va = X_train.loc[inner_val_idx]
+    y_in_va = y_train[train_df.index.get_indexer(inner_val_idx)]
+
+    # Tune HGB strictly on the inner chronological split (reused by both HGB and selected procedure)
+    best_hgb_params, p_hgb_va = _tune_hgb_on_inner_split(X_in_tr, y_in_tr, X_in_va, y_in_va, model_cfg)
+    clean_hgb_params = {k: v for k, v in best_hgb_params.items() if k != "random_state"}
+
+    inner_preds: dict[str, np.ndarray] = {}
+    for cand in candidates:
+        if cand == "logistic_regression":
+            lr_est, _, _ = _build_lr_estimator(model_cfg)
+            lr_est.fit(X_in_tr, y_in_tr)
+            inner_preds[cand] = np.clip(lr_est.predict_proba(X_in_va)[:, 1].astype(float), 0.0, 1.0)
+        elif cand == "hist_gradient_boosting":
+            inner_preds[cand] = p_hgb_va
+        else:
+            raise ValueError(f"Unsupported selection candidate {cand!r}")
+
+    def _inner_candidate_metrics(c_name: str, p_vec: np.ndarray) -> dict[str, Any]:
+        slice_prs: list[float] = []
+        slice_rocs: list[float] = []
+        slice_pks: list[float] = []
+        slice_rks: list[float] = []
+        group_cols = ["as_of", "exchange"] if "exchange" in inner_val_df.columns else ["as_of"]
+        for _, grp in inner_val_df.groupby(group_cols, sort=True):
+            pos = inner_val_df.index.get_indexer(grp.index)
+            yg = y_in_va[pos]
+            pg = p_vec[pos]
+            fm = compute_fold_metrics(yg, pg, top_k=top_k)
+            if fm["pr_auc"] is not None:
+                slice_prs.append(float(fm["pr_auc"]))
+            if fm["roc_auc"] is not None:
+                slice_rocs.append(float(fm["roc_auc"]))
+            if fm["precision_at_k"] is not None:
+                slice_pks.append(float(fm["precision_at_k"]))
+            if fm["recall_at_k"] is not None:
+                slice_rks.append(float(fm["recall_at_k"]))
+        pooled_pr = float(average_precision_score(y_in_va, p_vec))
+        pooled_roc = float(roc_auc_score(y_in_va, p_vec))
+        pooled_brier = float(brier_score_loss(y_in_va, p_vec))
+        macro_pr = float(np.mean(slice_prs)) if slice_prs else pooled_pr
+        macro_roc = float(np.mean(slice_rocs)) if slice_rocs else pooled_roc
+        macro_pk = float(np.mean(slice_pks)) if slice_pks else None
+        macro_rk = float(np.mean(slice_rks)) if slice_rks else None
+        return {
+            "display_name": MODEL_DISPLAY_NAMES.get(c_name, c_name),
+            "macro_pr_auc": round(macro_pr, 6),
+            "pooled_pr_auc": round(pooled_pr, 6),
+            "macro_roc_auc": round(macro_roc, 6),
+            "pooled_roc_auc": round(pooled_roc, 6),
+            "macro_precision_at_k": round(macro_pk, 6) if macro_pk is not None else None,
+            "macro_recall_at_k": round(macro_rk, 6) if macro_rk is not None else None,
+            "pooled_brier_score": round(pooled_brier, 6),
+        }
+
+    inner_summary = {
+        "models": {cand: _inner_candidate_metrics(cand, inner_preds[cand]) for cand in candidates}
+    }
+    selection = select_winning_model(inner_summary, model_cfg)
+    selection["selection_scope"] = "nested_training_window"
+    selection["selected_hgb_params"] = clean_hgb_params
+    selection["inner_split"] = {
+        "available": True,
+        "inner_cutoff": inner_cutoff.isoformat(),
+        "inner_train_rows": int(len(inner_train_idx)),
+        "inner_train_positives": int(y_in_tr.sum()),
+        "inner_train_decision_dates": int(inner_tr_df["as_of"].map(_to_date).nunique()),
+        "inner_train_max_as_of": max(inner_tr_df["as_of"].map(_to_date)).isoformat(),
+        "inner_train_max_next_announce_date": max(
+            inner_tr_df["next_list_announce_date"].map(_to_date)
+        ).isoformat(),
+        "inner_val_rows": int(len(inner_val_idx)),
+        "inner_val_positives": int(y_in_va.sum()),
+        "inner_val_dates": [d.isoformat() for d in inner_val_dates],
+        "outer_train_rows": int(len(train_df)),
+        "outer_train_positives": int(np.asarray(y_train, dtype=int).sum()),
+        "outer_train_decision_dates": len(unique_dates),
+        "outer_train_as_of_min": unique_dates[0].isoformat(),
+        "outer_train_as_of_max": unique_dates[-1].isoformat(),
+    }
+    return selection
 
 
 def _merge_features_and_labels(
@@ -647,10 +841,20 @@ def _aggregate_fold_group(
     *,
     top_k: int,
     n_cal_bins: int,
+    candidates: Sequence[str] = ("logistic_regression", "hist_gradient_boosting"),
 ) -> dict[str, Any]:
     """Compute macro averages (over included folds only) and pooled test metrics."""
     inc_folds = [f for f in folds if not f["excluded_from_average"]]
     exc_folds = [f for f in folds if f["excluded_from_average"]]
+
+    selected_family_counts: dict[str, int] = {str(c): 0 for c in candidates}
+    selected_family_counts_included: dict[str, int] = {str(c): 0 for c in candidates}
+    for f in folds:
+        fam = str(f.get("selected_family") or "").strip()
+        if fam:
+            selected_family_counts[fam] = selected_family_counts.get(fam, 0) + 1
+            if not f["excluded_from_average"]:
+                selected_family_counts_included[fam] = selected_family_counts_included.get(fam, 0) + 1
 
     total_rows = int(len(preds_df))
     total_pos = int(preds_df["y_true"].sum()) if total_rows > 0 else 0
@@ -726,6 +930,8 @@ def _aggregate_fold_group(
         "included_test_rows": inc_rows,
         "included_test_positives": inc_pos,
         "included_base_rate": round(inc_base_rate, 6),
+        "selected_family_counts": selected_family_counts,
+        "selected_family_counts_included": selected_family_counts_included,
         "models": models_summary,
     }
 
@@ -763,6 +969,11 @@ def walk_forward(
     """
     model_cfg = dict(cfg) if cfg is not None else load_marginability_config()
     val_cfg = model_cfg.get("validation") or {}
+    sel_cfg = (model_cfg.get("models") or {}).get("selection") or {}
+    sel_candidates = [
+        str(c).strip()
+        for c in (sel_cfg.get("candidates") or ("logistic_regression", "hist_gradient_boosting"))
+    ]
     min_train_dates = int(val_cfg.get("min_train_decision_dates", 4))
     min_fold_pos = int(val_cfg.get("min_fold_positives", 3))
     top_k = int(val_cfg.get("review_budget_top_k", 20))
@@ -778,7 +989,9 @@ def walk_forward(
         )
         return {
             "target": target_col,
-            "summary": _aggregate_fold_group([], empty_preds, top_k=top_k, n_cal_bins=n_cal_bins),
+            "summary": _aggregate_fold_group(
+                [], empty_preds, top_k=top_k, n_cal_bins=n_cal_bins, candidates=sel_candidates
+            ),
             "by_exchange": {},
             "folds": [],
             "skipped_warmup_folds": [],
@@ -842,19 +1055,32 @@ def walk_forward(
         p_tier = score_tier_rule(test_df, model_cfg, invert=invert_baselines)
         p_pub = score_published_rule(test_df, model_cfg, invert=invert_baselines)
 
-        # Baseline (c): LogisticRegression on median-imputed + standardised features (fit strictly on train)
+        # Nested model-family & HGB hyper-parameter selection strictly inside this fold's matured training window
+        fold_selection = select_model_in_training_window(train_df, X_train, y_train, model_cfg)
+        selected_family = str(fold_selection["selected_model"])
+        hgb_params = dict(fold_selection.get("selected_hgb_params") or {})
+        hgb_params["random_state"] = seed
+
+        # Fixed Baseline (c): LogisticRegression on median-imputed + standardised features (fit strictly on train)
         lr_est, _, _ = _build_lr_estimator(model_cfg)
         lr_est.fit(X_train, y_train)
         p_lr = lr_est.predict_proba(X_test)[:, 1]
 
-        # Primary ML Model: HistGradientBoosting with hyper-parameters chosen strictly on training window
-        hgb_params = _select_hgb_params(train_df, X_train, y_train, model_cfg)
-        hgb_params["random_state"] = seed
+        # Fixed ML Model: HistGradientBoosting with hyper-parameters chosen strictly on training window
         hgb_clf = HistGradientBoostingClassifier(**hgb_params)
         hgb_clf.fit(X_train, y_train)
         p_hgb = hgb_clf.predict_proba(X_test)[:, 1]
 
+        # Selected-procedure outer test predictions come strictly from the family chosen on the training window
+        if selected_family == "logistic_regression":
+            p_selected = p_lr
+        elif selected_family == "hist_gradient_boosting":
+            p_selected = p_hgb
+        else:
+            raise ValueError(f"Unsupported selected_family={selected_family!r}")
+
         preds_map = {
+            SELECTED_PROCEDURE_MODEL: p_selected,
             "tier_rule": p_tier,
             "published_rule": p_pub,
             "logistic_regression": p_lr,
@@ -871,6 +1097,7 @@ def walk_forward(
             for m_name, p_vec in preds_map.items()
         }
 
+        inner_meta = fold_selection.get("inner_split") or {}
         folds_out.append(
             {
                 "exchange": str(ex),
@@ -886,6 +1113,9 @@ def walk_forward(
                 "n_test_positives": n_pos,
                 "base_rate": round(n_pos / n_test, 6) if n_test > 0 else 0.0,
                 "excluded_from_average": excluded_flag,
+                "selected_family": selected_family,
+                "selection_decided_by": str(fold_selection.get("decided_by", "")),
+                "selection_inner_cutoff": str(inner_meta.get("inner_cutoff", "")),
                 "selected_hgb_params": {k: v for k, v in hgb_params.items() if k != "random_state"},
                 "models": fold_model_metrics,
             }
@@ -899,6 +1129,7 @@ def walk_forward(
                     "ticker": test_df["ticker"].tolist(),
                     "y_true": y_test,
                     "excluded_from_average": [excluded_flag] * n_test,
+                    "pred_selected_procedure": p_selected,
                     "pred_tier_rule": p_tier,
                     "pred_published_rule": p_pub,
                     "pred_logistic_regression": p_lr,
@@ -916,13 +1147,17 @@ def walk_forward(
         )
     )
 
-    overall_summary = _aggregate_fold_group(folds_out, pooled_preds, top_k=top_k, n_cal_bins=n_cal_bins)
+    overall_summary = _aggregate_fold_group(
+        folds_out, pooled_preds, top_k=top_k, n_cal_bins=n_cal_bins, candidates=sel_candidates
+    )
 
     by_exchange: dict[str, dict[str, Any]] = {}
     for ex_k in sorted({f["exchange"] for f in folds_out}):
         ex_folds = [f for f in folds_out if f["exchange"] == ex_k]
         ex_preds = pooled_preds.loc[pooled_preds["exchange"] == ex_k]
-        by_exchange[ex_k] = _aggregate_fold_group(ex_folds, ex_preds, top_k=top_k, n_cal_bins=n_cal_bins)
+        by_exchange[ex_k] = _aggregate_fold_group(
+            ex_folds, ex_preds, top_k=top_k, n_cal_bins=n_cal_bins, candidates=sel_candidates
+        )
 
     return {
         "target": target_col,
@@ -945,7 +1180,7 @@ def train_final(
     max_as_of_cutoff: date | None = None,
     model_type: str | None = None,
 ) -> dict[str, Any]:
-    """Train the selected production model bundle on all matured historical rows and save to joblib."""
+    """Train on rows matured by the cutoff (today by default) and save to joblib."""
     model_cfg = dict(cfg) if cfg is not None else load_marginability_config()
     val_cfg = model_cfg.get("validation") or {}
     models_cfg = model_cfg.get("models") or {}
@@ -953,8 +1188,8 @@ def train_final(
     max_artifact_mb = float(models_cfg.get("max_artifact_mb", 5.0))
 
     panel = _merge_features_and_labels(features, labels, target_col=target_col)
-    if max_as_of_cutoff is not None:
-        panel = select_matured_training_rows(panel, cutoff_date=max_as_of_cutoff)
+    cutoff = max_as_of_cutoff if max_as_of_cutoff is not None else date.today()
+    panel = select_matured_training_rows(panel, cutoff_date=cutoff)
     if panel.empty:
         raise ValueError(f"No valid training rows available for target={target_col!r}")
 
@@ -963,7 +1198,12 @@ def train_final(
     if len(np.unique(y)) < 2:
         raise ValueError(f"Final training set has single class for target={target_col!r}")
 
-    chosen_type = str(model_type or "hist_gradient_boosting").strip()
+    window_selection: dict[str, Any] | None = None
+    if model_type is None:
+        window_selection = select_model_in_training_window(panel, X, y, model_cfg)
+        chosen_type = str(window_selection["selected_model"]).strip()
+    else:
+        chosen_type = str(model_type).strip()
 
     if chosen_type == "logistic_regression":
         clf, prob_calibrated, cal_method = _build_lr_estimator(model_cfg)
@@ -974,7 +1214,10 @@ def train_final(
         if isinstance(clf, PriorCalibratedClassifier):
             selected_params["prior_rate"] = round(float(clf.prior_rate_), 6)
     elif chosen_type == "hist_gradient_boosting":
-        selected_params = _select_hgb_params(panel, X, y, model_cfg)
+        if window_selection is not None and window_selection.get("selected_hgb_params"):
+            selected_params = dict(window_selection["selected_hgb_params"])
+        else:
+            selected_params = _select_hgb_params(panel, X, y, model_cfg)
         selected_params["random_state"] = seed
         clf = HistGradientBoostingClassifier(**selected_params)
         clf.fit(X, y)
@@ -1011,6 +1254,8 @@ def train_final(
             d for d in panel["next_list_announce_date"] if d is not None
         ).isoformat(),
     }
+    if window_selection is not None:
+        bundle["model_selection"] = window_selection
 
     if output_path is not None:
         target = Path(output_path)
@@ -1097,6 +1342,24 @@ def render_marginability_validation_section(
     )
     top_k = int(summ.get("review_budget_top_k", 20))
 
+    def _fmt_family_counts(counts: Mapping[str, Any] | None) -> str:
+        if not counts:
+            return "n/a"
+        parts = []
+        for fam_key, short_lbl in (
+            ("hist_gradient_boosting", "HGB"),
+            ("logistic_regression", "LR"),
+        ):
+            if fam_key in counts:
+                parts.append(f"{short_lbl}: {int(counts[fam_key])}")
+        for fam_key, val in counts.items():
+            if fam_key not in ("hist_gradient_boosting", "logistic_regression"):
+                parts.append(f"{fam_key}: {int(val)}")
+        return ", ".join(parts) if parts else "n/a"
+
+    fold_counts_all = summ.get("selected_family_counts") or {}
+    fold_counts_inc = summ.get("selected_family_counts_included") or {}
+
     lines: list[str] = [
         "## 6. Marginability vs official lists",
         "",
@@ -1107,17 +1370,22 @@ def render_marginability_validation_section(
         "- **Label & Eligibility**: Eligible common stock at decision announce date `t` (not on official list "
         "`announce_date <= t`, listed `>= 180` days, non-ETF, not delisted before next full list); `y = 1` if "
         "present on the next strictly adjacent quarterly full list.",
-        "- **Strict Walk-Forward & Label Maturity**: Chronological folds by `(as_of, exchange)` with minimum "
-        "`4` matured training decision dates prior to the first test fold. In fold `t`, a training row is usable "
-        "**only if** `row.as_of < t` **and** `row.next_list_announce_date <= t` (preventing both within-exchange "
-        "and cross-exchange future-label leakage). HistGradientBoosting hyper-parameters are selected strictly on "
-        "each fold's matured training window via a nested chronological split.",
+        "- **Strict Walk-Forward, Label Maturity & Nested Selection**: Chronological folds by `(as_of, exchange)` "
+        "with minimum `4` matured training decision dates prior to the first test fold. In fold `t`, a training row "
+        "is usable **only if** `row.as_of < t` **and** `row.next_list_announce_date <= t` (preventing both "
+        "within-exchange and cross-exchange future-label leakage). Both model family (`logistic_regression` vs "
+        "`hist_gradient_boosting`) and HistGradientBoosting hyper-parameters are selected strictly inside each "
+        "fold's matured training window via a nested chronological split obeying the same maturity rule, then scored "
+        "out of sample on fold `t` (reported below as the headline **Selected Procedure** row). The production "
+        "artifact family is selected by the exact same rule on the latest matured training window, never on outer "
+        "test-fold metrics.",
         f"- **Test-Fold Coverage**: **{summ['folds_evaluated']}** test folds evaluated (**{summ['folds_included']}** "
         f"included in macro averages, **{summ['folds_excluded_lt_min_positives']}** flagged & excluded for `< 3` "
         f"positives; **{len(skipped_warm)}** initial warmup folds skipped before 4 matured training dates). "
         f"Pooled test set: **{summ['test_rows']:,}** stock-quarters, **{summ['test_positives']}** newly-added "
         f"positives (base rate **{_fmt_pct(summ['base_rate'])}**; included-fold base rate "
-        f"**{_fmt_pct(summ['included_base_rate'])}**).",
+        f"**{_fmt_pct(summ['included_base_rate'])}**). Per-fold nested family picks: **{_fmt_family_counts(fold_counts_all)}** "
+        f"(included folds: **{_fmt_family_counts(fold_counts_inc)}**).",
         f"- **Desk Review Budget**: Top **{top_k}** ranked stocks per exchange per quarter (`review_budget_top_k={top_k}`).",
     ]
     if model_meta:
@@ -1126,7 +1394,7 @@ def render_marginability_validation_section(
         score_sem = str(model_meta.get("score_semantics", "calibrated_probability"))
         lines.append(
             f"- **Production Artifact**: `models/marginability.joblib` (`model_type={model_meta.get('model_type', selected_model)}`, "
-            f"`calibration={cal_method}`, `score_semantics={score_sem}`, "
+            f"selected on latest matured training window, `calibration={cal_method}`, `score_semantics={score_sem}`, "
             f"`model_version={model_meta.get('model_version', '0.1.0')}`, "
             f"`{size_kb:.1f} KB` <= 5.0 MB limit, trained on **{model_meta.get('trained_on_rows', 0):,}** rows / "
             f"**{model_meta.get('trained_on_positives', 0)}** positives, `config_hash={str(model_meta.get('config_hash', ''))[:12]}`)."
@@ -1135,11 +1403,14 @@ def render_marginability_validation_section(
     lines += ["", "### Overall Walk-Forward Comparison (Test Folds Only)", ""]
     overall_rows = []
     for m_name in MODEL_NAMES:
+        if m_name not in summ["models"]:
+            continue
         ms = summ["models"][m_name]
         lift_s = f"{ms['lift_precision_at_k_vs_base']:.2f}x" if ms.get("lift_precision_at_k_vs_base") is not None else "n/a"
+        label = f"**{ms['display_name']}**" if m_name == SELECTED_PROCEDURE_MODEL else ms["display_name"]
         overall_rows.append(
             [
-                ms["display_name"],
+                label,
                 _fmt_num(ms["macro_pr_auc"]),
                 _fmt_num(ms["pooled_pr_auc"]),
                 _fmt_num(ms["macro_roc_auc"]),
@@ -1171,20 +1442,33 @@ def render_marginability_validation_section(
         tie_band = float(model_sel.get("tie_band", 0.01))
         margin = model_sel.get("primary_margin")
         decided_by = str(model_sel.get("decided_by", "primary_metric"))
-        lr_ms = (summ.get("models") or {}).get("logistic_regression") or {}
-        hgb_ms = (summ.get("models") or {}).get("hist_gradient_boosting") or {}
+        cand_metrics = model_sel.get("candidate_metrics") or {}
+        lr_in = cand_metrics.get("logistic_regression") or {}
+        hgb_in = cand_metrics.get("hist_gradient_boosting") or {}
+        inner_sp = model_sel.get("inner_split") or {}
+        sel_proc_ms = (summ.get("models") or {}).get(SELECTED_PROCEDURE_MODEL) or {}
         cal_method = str(model_meta.get("calibration_method", "prior_odds" if selected_model == "logistic_regression" else "native_log_loss"))
         prob_cal = bool(model_meta.get("probability_calibrated", True))
+        winner_label = (
+            "Logistic Regression"
+            if selected_model == "logistic_regression"
+            else ("HistGradientBoosting" if selected_model == "hist_gradient_boosting" else selected_model)
+        )
         if decided_by == "tie_breaker_calibration":
             decision_clause = (
-                f"Because the Macro PR-AUC gap (**{_fmt_num(margin)}**) lies within the **{tie_band:.4f}** tie band, "
-                f"the tie-breaker selects the better-calibrated model by lowest Pooled Brier score: "
-                f"**{MODEL_DISPLAY_NAMES.get(selected_model, selected_model)}** (`{selected_model}`)."
+                f"Because the inner Macro PR-AUC gap (**{_fmt_num(margin)}**) lies within the **{tie_band:.4f}** tie band, "
+                f"the tie-breaker selects the better-calibrated model by lowest inner Pooled Brier score: "
+                f"**{winner_label}** (`{selected_model}`)."
+            )
+        elif decided_by == "fallback_insufficient_inner_split":
+            decision_clause = (
+                f"Because the training window lacked sufficient matured history for an inner chronological split, "
+                f"selection falls back to configured candidate **{winner_label}** (`{selected_model}`)."
             )
         else:
             decision_clause = (
-                f"Because the Macro PR-AUC advantage (**{_fmt_num(margin)}**) exceeds the **{tie_band:.4f}** tie band, "
-                f"**{MODEL_DISPLAY_NAMES.get(selected_model, selected_model)}** (`{selected_model}`) wins on the primary "
+                f"Because the inner Macro PR-AUC advantage (**{_fmt_num(margin)}**) exceeds the **{tie_band:.4f}** tie band, "
+                f"**{winner_label}** (`{selected_model}`) wins on the primary "
                 f"criterion and is shipped as `models/marginability.joblib`."
             )
         if selected_model == "logistic_regression":
@@ -1200,41 +1484,58 @@ def render_marginability_validation_section(
                 f"It uses native log-loss probabilities (`calibration_method={cal_method}`); "
                 "log-loss training alone does not guarantee empirical calibration."
             )
+        inner_window_clause = ""
+        if inner_sp.get("available"):
+            inner_window_clause = (
+                f"Applying the exact same rule to the latest matured training window "
+                f"(`{inner_sp.get('outer_train_as_of_min')}..{inner_sp.get('outer_train_as_of_max')}`, "
+                f"nested inner cutoff `{inner_sp.get('inner_cutoff')}`, **{inner_sp.get('inner_val_rows', 0):,}** "
+                f"inner validation rows / **{inner_sp.get('inner_val_positives', 0)}** positives), "
+                f"Logistic Regression achieves inner Macro PR-AUC **{_fmt_num(lr_in.get('macro_pr_auc'))}** "
+                f"(inner Pooled Brier **{_fmt_num(lr_in.get('pooled_brier_score'))}**) versus HistGradientBoosting "
+                f"inner Macro PR-AUC **{_fmt_num(hgb_in.get('macro_pr_auc'))}** "
+                f"(inner Pooled Brier **{_fmt_num(hgb_in.get('pooled_brier_score'))}**). "
+            )
         lines += [
             "",
             "### Model Selection",
             "",
             f"Selection is governed by `config/marginability_model.yml` (`models.selection`): candidate ML models "
-            f"(`logistic_regression`, `hist_gradient_boosting`) are ranked on included-fold **Macro PR-AUC** "
-            f"(`primary_metric=macro_pr_auc`), with a **{tie_band:.4f}** tie band broken by lowest **Pooled Brier** "
-            f"across all evaluated folds, including sparse folds (`tie_breaker_metric=pooled_brier_score`). "
-            f"On the {summ['folds_included']} included walk-forward folds, "
-            f"Logistic Regression achieves Macro PR-AUC **{_fmt_num(lr_ms.get('macro_pr_auc'))}** "
-            f"(Macro P@{top_k} **{_fmt_pct(lr_ms.get('macro_precision_at_k'))}**, Pooled Brier "
-            f"**{_fmt_num(lr_ms.get('pooled_brier_score'))}**) versus HistGradientBoosting Macro PR-AUC "
-            f"**{_fmt_num(hgb_ms.get('macro_pr_auc'))}** (Macro P@{top_k} "
-            f"**{_fmt_pct(hgb_ms.get('macro_precision_at_k'))}**, Pooled Brier "
-            f"**{_fmt_num(hgb_ms.get('pooled_brier_score'))}**). {decision_clause} {cal_clause} "
-            "These folds select the model family and are not an independent final holdout; HGB tuning remains inside training windows.",
+            f"(`logistic_regression`, `hist_gradient_boosting`) are ranked strictly inside each fold's matured training "
+            f"window via the nested chronological split on **Macro PR-AUC** (`primary_metric=macro_pr_auc`), with a "
+            f"**{tie_band:.4f}** tie band broken by lowest **Pooled Brier** (`tie_breaker_metric=pooled_brier_score`). "
+            f"Across the **{summ['folds_evaluated']}** evaluated outer walk-forward folds (**{summ['folds_included']}** included), "
+            f"nested training-window selection picked **{_fmt_family_counts(fold_counts_all)}** "
+            f"(included folds: **{_fmt_family_counts(fold_counts_inc)}**), yielding headline **Selected Procedure** "
+            f"outer test metrics of Macro PR-AUC **{_fmt_num(sel_proc_ms.get('macro_pr_auc'))}**, "
+            f"Macro P@{top_k} **{_fmt_pct(sel_proc_ms.get('macro_precision_at_k'))}**, "
+            f"Macro R@{top_k} **{_fmt_pct(sel_proc_ms.get('macro_recall_at_k'))}**, and "
+            f"Pooled Brier **{_fmt_num(sel_proc_ms.get('pooled_brier_score'))}**. "
+            f"{inner_window_clause}{decision_clause} {cal_clause} "
+            "Outer walk-forward test folds are never used to select the production model family or HGB hyper-parameters.",
         ]
 
     # Per-exchange tables
     lines += ["", "### Per-Exchange Walk-Forward Results (HOSE vs HNX)", ""]
     for ex in sorted(by_ex.keys()):
         es = by_ex[ex]
+        ex_picks = _fmt_family_counts(es.get("selected_family_counts"))
         lines += [
             f"#### {ex} — **{es['folds_evaluated']}** test folds (**{es['folds_included']}** included, "
-            f"**{es['folds_excluded_lt_min_positives']}** excluded `< 3` pos) | **{es['test_rows']:,}** rows | "
-            f"**{es['test_positives']}** positives (base rate **{_fmt_pct(es['base_rate'])}**)",
+            f"**{es['folds_excluded_lt_min_positives']}** excluded `< 3` pos; picked: **{ex_picks}**) | "
+            f"**{es['test_rows']:,}** rows | **{es['test_positives']}** positives (base rate **{_fmt_pct(es['base_rate'])}**)",
             "",
         ]
         ex_rows = []
         for m_name in MODEL_NAMES:
+            if m_name not in es["models"]:
+                continue
             ms = es["models"][m_name]
             lift_s = f"{ms['lift_precision_at_k_vs_base']:.2f}x" if ms.get("lift_precision_at_k_vs_base") is not None else "n/a"
+            label = f"**{ms['display_name']}**" if m_name == SELECTED_PROCEDURE_MODEL else ms["display_name"]
             ex_rows.append(
                 [
-                    ms["display_name"],
+                    label,
                     _fmt_num(ms["macro_pr_auc"]),
                     _fmt_num(ms["pooled_pr_auc"]),
                     _fmt_num(ms["macro_roc_auc"]),
@@ -1260,9 +1561,13 @@ def render_marginability_validation_section(
         )
         lines.append("")
 
-    # Calibration table for the selected / shipped model
-    cal_model_key = selected_model if selected_model in (summ.get("models") or {}) else "hist_gradient_boosting"
-    cal_model_label = "Logistic Regression" if cal_model_key == "logistic_regression" else "HistGradientBoosting"
+    # Calibration table for the unbiased selected procedure (pooled outer test predictions)
+    if SELECTED_PROCEDURE_MODEL in (summ.get("models") or {}):
+        cal_model_key = SELECTED_PROCEDURE_MODEL
+        cal_model_label = MODEL_DISPLAY_NAMES[SELECTED_PROCEDURE_MODEL]
+    else:
+        cal_model_key = selected_model if selected_model in (summ.get("models") or {}) else "hist_gradient_boosting"
+        cal_model_label = "Logistic Regression" if cal_model_key == "logistic_regression" else "HistGradientBoosting"
     sel_cal = summ["models"][cal_model_key].get("calibration_bins") or []
     if sel_cal:
         lines += [
@@ -1291,14 +1596,15 @@ def render_marginability_validation_section(
         "### Per-Quarter Walk-Forward Breakdown",
         "",
     ]
-    sel_short = "LR" if cal_model_key == "logistic_regression" else "HGB"
     q_rows = []
     for f in folds:
         m_tier = f["models"]["tier_rule"]
         m_pub = f["models"]["published_rule"]
         m_lr = f["models"]["logistic_regression"]
         m_hgb = f["models"]["hist_gradient_boosting"]
-        m_sel = f["models"][cal_model_key]
+        m_sel = f["models"].get(SELECTED_PROCEDURE_MODEL) or f["models"][cal_model_key]
+        fam = str(f.get("selected_family") or "")
+        picked_short = "LR" if fam == "logistic_regression" else ("HGB" if fam == "hist_gradient_boosting" else (fam or "n/a"))
         status = "EXCL (<3 pos)" if f["excluded_from_average"] else "INC"
         q_rows.append(
             [
@@ -1309,10 +1615,12 @@ def render_marginability_validation_section(
                 f["n_test_positives"],
                 _fmt_pct(f["base_rate"]),
                 status,
+                picked_short,
                 _fmt_num(m_tier["pr_auc"], 3),
                 _fmt_num(m_pub["pr_auc"], 3),
                 _fmt_num(m_lr["pr_auc"], 3),
                 _fmt_num(m_hgb["pr_auc"], 3),
+                _fmt_num(m_sel["pr_auc"], 3),
                 _fmt_pct(m_sel["precision_at_k"], 1),
                 _fmt_pct(m_sel["recall_at_k"], 1),
             ]
@@ -1326,19 +1634,26 @@ def render_marginability_validation_section(
             "Pos",
             "Base Rate",
             "Avg Flag",
+            "Picked",
             "Tier PR",
             "Pub PR",
             "LR PR",
             "HGB PR",
-            f"{sel_short} P@{top_k}",
-            f"{sel_short} R@{top_k}",
+            "Sel PR",
+            f"Sel P@{top_k}",
+            f"Sel R@{top_k}",
         ],
-        ["---", "---", "---", "---:", "---:", "---:", "---", "---:", "---:", "---:", "---:", "---:", "---:"],
+        ["---", "---", "---", "---:", "---:", "---:", "---", "---", "---:", "---:", "---:", "---:", "---:", "---:", "---:"],
         q_rows,
     )
     lines.append("")
 
-    # Explicitly enumerate excluded folds (< 3 positives)
+    # Explicitly enumerate per-fold picked counts and excluded folds (< 3 positives)
+    if fold_counts_all:
+        lines.append(
+            f"- **Per-fold nested family selection counts (all {summ['folds_evaluated']} folds)**: "
+            f"{_fmt_family_counts(fold_counts_all)} (included {summ['folds_included']} folds: {_fmt_family_counts(fold_counts_inc)})."
+        )
     exc_folds = summ.get("excluded_folds") or []
     if exc_folds:
         exc_list = ", ".join(
@@ -1364,22 +1679,27 @@ def render_marginability_validation_section(
     # Secondary task (`removed_next`) when viable
     if secondary and secondary.get("summary", {}).get("folds_evaluated", 0) > 0:
         ss = secondary["summary"]
+        sec_picks = _fmt_family_counts(ss.get("selected_family_counts"))
         lines += [
             "### Secondary Task: Removals from Official Non-Marginable List (`removed_next`)",
             "",
             f"Evaluated on currently-ineligible stocks (`eligible == False`) because kept positives exceed the "
             f"configured `>= 50` viability gate: **{ss['folds_evaluated']}** test folds (**{ss['folds_included']}** "
-            f"included, **{ss['folds_excluded_lt_min_positives']}** excluded `< 3` pos), **{ss['test_rows']:,}** "
-            f"stock-quarters, **{ss['test_positives']}** removals (base rate **{_fmt_pct(ss['base_rate'])}**). "
-            "Rule baselines are inverted (`1 - rule`, predicting recovery for non-distressed stocks).",
+            f"included, **{ss['folds_excluded_lt_min_positives']}** excluded `< 3` pos; nested family picks: "
+            f"**{sec_picks}**), **{ss['test_rows']:,}** stock-quarters, **{ss['test_positives']}** removals "
+            f"(base rate **{_fmt_pct(ss['base_rate'])}**). Rule baselines are inverted (`1 - rule`, predicting "
+            "recovery for non-distressed stocks).",
             "",
         ]
         sec_rows = []
         for m_name in MODEL_NAMES:
+            if m_name not in ss["models"]:
+                continue
             ms = ss["models"][m_name]
+            label = f"**{ms['display_name']}**" if m_name == SELECTED_PROCEDURE_MODEL else ms["display_name"]
             sec_rows.append(
                 [
-                    ms["display_name"],
+                    label,
                     _fmt_num(ms["macro_pr_auc"]),
                     _fmt_num(ms["pooled_pr_auc"]),
                     _fmt_num(ms["macro_roc_auc"]),
@@ -1529,15 +1849,22 @@ def run_training_pipeline(
         else None
     )
 
-    selection = select_winning_model(primary_wf["summary"], cfg)
-
+    # Production artifact family is chosen strictly on the latest matured training window
+    # via the same nested chronological selection rule — never from outer walk-forward test metrics.
     bundle = train_final(
         features,
         labels,
         cfg,
         output_path=model_output_path,
         target_col="newly_added_next",
-        model_type=selection["selected_model"],
+        model_type=None,
+    )
+    selection = dict(bundle.get("model_selection") or {})
+    selection["walk_forward_fold_counts"] = dict(
+        primary_wf["summary"].get("selected_family_counts") or {}
+    )
+    selection["walk_forward_included_fold_counts"] = dict(
+        primary_wf["summary"].get("selected_family_counts_included") or {}
     )
 
     eval_payload: dict[str, Any] = {

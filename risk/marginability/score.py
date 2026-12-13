@@ -335,7 +335,7 @@ def _compact_eval_summary(
 
     by_exchange: dict[str, dict[str, Any]] = {}
     for ex, es in sorted(by_ex_raw.items()):
-        by_exchange[str(ex)] = {
+        ex_entry: dict[str, Any] = {
             "folds_evaluated": es.get("folds_evaluated", 0),
             "folds_included": es.get("folds_included", 0),
             "folds_excluded_lt_min_positives": es.get("folds_excluded_lt_min_positives", 0),
@@ -344,6 +344,11 @@ def _compact_eval_summary(
             "base_rate": es.get("base_rate", 0.0),
             "models": _compact_models(es.get("models") or {}),
         }
+        if es.get("selected_family_counts"):
+            ex_entry["selected_family_counts"] = dict(es["selected_family_counts"])
+        if es.get("selected_family_counts_included"):
+            ex_entry["selected_family_counts_included"] = dict(es["selected_family_counts_included"])
+        by_exchange[str(ex)] = ex_entry
 
     selected_model = (
         (sel.get("selected_model") if isinstance(sel, Mapping) else None)
@@ -385,8 +390,12 @@ def _compact_eval_summary(
         "models": _compact_models(summ.get("models") or {}),
         "by_exchange": by_exchange,
     }
+    if summ.get("selected_family_counts"):
+        out["selected_family_counts"] = dict(summ["selected_family_counts"])
+    if summ.get("selected_family_counts_included"):
+        out["selected_family_counts_included"] = dict(summ["selected_family_counts_included"])
     if isinstance(sel, Mapping):
-        out["model_selection"] = {
+        sel_out: dict[str, Any] = {
             "selected_model": sel.get("selected_model"),
             "selected_display_name": sel.get("selected_display_name"),
             "decided_by": sel.get("decided_by"),
@@ -396,6 +405,15 @@ def _compact_eval_summary(
             "primary_margin": sel.get("primary_margin"),
             "within_tie_band": list(sel.get("within_tie_band") or []),
         }
+        if sel.get("selection_scope"):
+            sel_out["selection_scope"] = sel.get("selection_scope")
+        if isinstance(sel.get("inner_split"), Mapping):
+            sel_out["inner_split"] = dict(sel["inner_split"])
+        if isinstance(sel.get("walk_forward_fold_counts"), Mapping):
+            sel_out["walk_forward_fold_counts"] = dict(sel["walk_forward_fold_counts"])
+        if isinstance(sel.get("walk_forward_included_fold_counts"), Mapping):
+            sel_out["walk_forward_included_fold_counts"] = dict(sel["walk_forward_included_fold_counts"])
+        out["model_selection"] = sel_out
 
     secondary = eval_payload.get("secondary")
     if isinstance(secondary, Mapping) and (secondary.get("summary") or {}).get("folds_evaluated", 0) > 0:

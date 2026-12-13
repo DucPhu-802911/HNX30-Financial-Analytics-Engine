@@ -1,11 +1,11 @@
 {
-  "generated_at_utc": "2026-12-13T04:41:20Z",
+  "generated_at_utc": "2026-12-13T05:24:09Z",
   "model_version": "0.1.0",
   "config_hash": "0df77338da71563baf8f80d09f841445afaf4e7456348a9f9f2da440a31f366a",
   "label_maturity_rule": "row.as_of < fold_as_of AND row.next_list_announce_date <= fold_as_of",
   "model_selection": {
-    "selected_model": "logistic_regression",
-    "selected_display_name": "Baseline (c): Logistic Regression",
+    "selected_model": "hist_gradient_boosting",
+    "selected_display_name": "Model: HistGradientBoosting (Fixed)",
     "decided_by": "primary_metric",
     "primary_metric": "macro_pr_auc",
     "primary_higher_is_better": true,
@@ -17,33 +17,68 @@
       "hist_gradient_boosting"
     ],
     "within_tie_band": [
-      "logistic_regression"
+      "hist_gradient_boosting"
     ],
-    "primary_margin": 0.029562,
+    "primary_margin": 0.047217,
     "candidate_metrics": {
       "logistic_regression": {
-        "display_name": "Baseline (c): Logistic Regression",
-        "macro_pr_auc": 0.313585,
-        "macro_precision_at_k": 0.217742,
-        "pooled_brier_score": 0.029258
+        "display_name": "Baseline (c): Logistic Regression (Fixed)",
+        "macro_pr_auc": 0.513908,
+        "macro_precision_at_k": 0.4,
+        "pooled_brier_score": 0.044606
       },
       "hist_gradient_boosting": {
-        "display_name": "Model: HistGradientBoosting",
-        "macro_pr_auc": 0.284023,
-        "macro_precision_at_k": 0.214516,
-        "pooled_brier_score": 0.027914
+        "display_name": "Model: HistGradientBoosting (Fixed)",
+        "macro_pr_auc": 0.561125,
+        "macro_precision_at_k": 0.4,
+        "pooled_brier_score": 0.046209
       }
+    },
+    "selection_scope": "nested_training_window",
+    "selected_hgb_params": {
+      "max_iter": 200,
+      "max_depth": 3,
+      "learning_rate": 0.03,
+      "min_samples_leaf": 30,
+      "l2_regularization": 5.0
+    },
+    "inner_split": {
+      "available": true,
+      "inner_cutoff": "2026-07-09",
+      "inner_train_rows": 10923,
+      "inner_train_positives": 337,
+      "inner_train_decision_dates": 40,
+      "inner_train_max_as_of": "2026-04-09",
+      "inner_train_max_next_announce_date": "2026-07-09",
+      "inner_val_rows": 241,
+      "inner_val_positives": 15,
+      "inner_val_dates": [
+        "2026-07-09"
+      ],
+      "outer_train_rows": 11510,
+      "outer_train_positives": 367,
+      "outer_train_decision_dates": 42,
+      "outer_train_as_of_min": "2020-01-07",
+      "outer_train_as_of_max": "2026-07-09"
+    },
+    "walk_forward_fold_counts": {
+      "logistic_regression": 15,
+      "hist_gradient_boosting": 23
+    },
+    "walk_forward_included_fold_counts": {
+      "logistic_regression": 11,
+      "hist_gradient_boosting": 20
     }
   },
   "model_artifact": {
     "path": "marginability.joblib",
-    "model_type": "logistic_regression",
+    "model_type": "hist_gradient_boosting",
     "probability_calibrated": true,
-    "calibration_method": "prior_odds",
+    "calibration_method": "native_log_loss",
     "score_semantics": "calibrated_probability",
     "model_version": "0.1.0",
     "config_hash": "0df77338da71563baf8f80d09f841445afaf4e7456348a9f9f2da440a31f366a",
-    "artifact_size_bytes": 4508,
+    "artifact_size_bytes": 86870,
     "trained_on_rows": 11510,
     "trained_on_positives": 367,
     "trained_base_rate": 0.031885,
@@ -51,12 +86,12 @@
     "trained_as_of_max": "2026-07-09",
     "trained_max_next_announce_date": "2026-10-08",
     "selected_params": {
-      "C": 1.0,
-      "max_iter": 1000,
-      "class_weight": "balanced",
-      "random_state": 42,
-      "calibration_method": "prior_odds",
-      "prior_rate": 0.031885
+      "max_iter": 200,
+      "max_depth": 3,
+      "learning_rate": 0.03,
+      "min_samples_leaf": 30,
+      "l2_regularization": 5.0,
+      "random_state": 42
     },
     "feature_count": 62
   },
@@ -124,7 +159,75 @@
       "included_test_rows": 9016,
       "included_test_positives": 319,
       "included_base_rate": 0.035382,
+      "selected_family_counts": {
+        "logistic_regression": 15,
+        "hist_gradient_boosting": 23
+      },
+      "selected_family_counts_included": {
+        "logistic_regression": 11,
+        "hist_gradient_boosting": 20
+      },
       "models": {
+        "selected_procedure": {
+          "display_name": "Selected Procedure (Nested LR/HGB)",
+          "macro_pr_auc": 0.313409,
+          "macro_roc_auc": 0.798054,
+          "macro_precision_at_k": 0.212903,
+          "macro_recall_at_k": 0.431852,
+          "macro_brier_score": 0.033602,
+          "lift_precision_at_k_vs_base": 6.017,
+          "pooled_pr_auc": 0.158788,
+          "pooled_roc_auc": 0.780749,
+          "pooled_brier_score": 0.029058,
+          "mean_pred_prob": 0.027992,
+          "calibration_bins": [
+            {
+              "bin": 1,
+              "p_min": 0.0,
+              "p_max": 0.003841,
+              "count": 2129,
+              "positives": 20,
+              "mean_predicted_prob": 0.001616,
+              "observed_rate": 0.009394
+            },
+            {
+              "bin": 2,
+              "p_min": 0.003843,
+              "p_max": 0.006953,
+              "count": 2129,
+              "positives": 17,
+              "mean_predicted_prob": 0.005412,
+              "observed_rate": 0.007985
+            },
+            {
+              "bin": 3,
+              "p_min": 0.006954,
+              "p_max": 0.011303,
+              "count": 2129,
+              "positives": 29,
+              "mean_predicted_prob": 0.008834,
+              "observed_rate": 0.013621
+            },
+            {
+              "bin": 4,
+              "p_min": 0.011306,
+              "p_max": 0.023231,
+              "count": 2129,
+              "positives": 57,
+              "mean_predicted_prob": 0.015986,
+              "observed_rate": 0.026773
+            },
+            {
+              "bin": 5,
+              "p_min": 0.023237,
+              "p_max": 1.0,
+              "count": 2129,
+              "positives": 205,
+              "mean_predicted_prob": 0.108109,
+              "observed_rate": 0.096289
+            }
+          ]
+        },
         "tier_rule": {
           "display_name": "Baseline (a): Current Tier Rule (D/E)",
           "macro_pr_auc": 0.042782,
@@ -174,7 +277,7 @@
           ]
         },
         "logistic_regression": {
-          "display_name": "Baseline (c): Logistic Regression",
+          "display_name": "Baseline (c): Logistic Regression (Fixed)",
           "macro_pr_auc": 0.313585,
           "macro_roc_auc": 0.807356,
           "macro_precision_at_k": 0.217742,
@@ -234,7 +337,7 @@
           ]
         },
         "hist_gradient_boosting": {
-          "display_name": "Model: HistGradientBoosting",
+          "display_name": "Model: HistGradientBoosting (Fixed)",
           "macro_pr_auc": 0.284023,
           "macro_roc_auc": 0.806174,
           "macro_precision_at_k": 0.214516,
@@ -358,7 +461,75 @@
         "included_test_rows": 2890,
         "included_test_positives": 155,
         "included_base_rate": 0.053633,
+        "selected_family_counts": {
+          "logistic_regression": 7,
+          "hist_gradient_boosting": 12
+        },
+        "selected_family_counts_included": {
+          "logistic_regression": 3,
+          "hist_gradient_boosting": 9
+        },
         "models": {
+          "selected_procedure": {
+            "display_name": "Selected Procedure (Nested LR/HGB)",
+            "macro_pr_auc": 0.331827,
+            "macro_roc_auc": 0.757235,
+            "macro_precision_at_k": 0.2625,
+            "macro_recall_at_k": 0.363054,
+            "macro_brier_score": 0.046983,
+            "lift_precision_at_k_vs_base": 4.894,
+            "pooled_pr_auc": 0.14531,
+            "pooled_roc_auc": 0.754704,
+            "pooled_brier_score": 0.034291,
+            "mean_pred_prob": 0.031474,
+            "calibration_bins": [
+              {
+                "bin": 1,
+                "p_min": 0.0,
+                "p_max": 0.004773,
+                "count": 904,
+                "positives": 10,
+                "mean_predicted_prob": 0.002401,
+                "observed_rate": 0.011062
+              },
+              {
+                "bin": 2,
+                "p_min": 0.004783,
+                "p_max": 0.008294,
+                "count": 904,
+                "positives": 10,
+                "mean_predicted_prob": 0.006612,
+                "observed_rate": 0.011062
+              },
+              {
+                "bin": 3,
+                "p_min": 0.0083,
+                "p_max": 0.014469,
+                "count": 903,
+                "positives": 22,
+                "mean_predicted_prob": 0.011109,
+                "observed_rate": 0.024363
+              },
+              {
+                "bin": 4,
+                "p_min": 0.014474,
+                "p_max": 0.029468,
+                "count": 904,
+                "positives": 26,
+                "mean_predicted_prob": 0.020264,
+                "observed_rate": 0.028761
+              },
+              {
+                "bin": 5,
+                "p_min": 0.02948,
+                "p_max": 0.999995,
+                "count": 904,
+                "positives": 96,
+                "mean_predicted_prob": 0.116962,
+                "observed_rate": 0.106195
+              }
+            ]
+          },
           "tier_rule": {
             "display_name": "Baseline (a): Current Tier Rule (D/E)",
             "macro_pr_auc": 0.054925,
@@ -408,7 +579,7 @@
             ]
           },
           "logistic_regression": {
-            "display_name": "Baseline (c): Logistic Regression",
+            "display_name": "Baseline (c): Logistic Regression (Fixed)",
             "macro_pr_auc": 0.347654,
             "macro_roc_auc": 0.782971,
             "macro_precision_at_k": 0.2875,
@@ -468,7 +639,7 @@
             ]
           },
           "hist_gradient_boosting": {
-            "display_name": "Model: HistGradientBoosting",
+            "display_name": "Model: HistGradientBoosting (Fixed)",
             "macro_pr_auc": 0.315261,
             "macro_roc_auc": 0.779575,
             "macro_precision_at_k": 0.270833,
@@ -541,7 +712,75 @@
         "included_test_rows": 6126,
         "included_test_positives": 164,
         "included_base_rate": 0.026771,
+        "selected_family_counts": {
+          "logistic_regression": 8,
+          "hist_gradient_boosting": 11
+        },
+        "selected_family_counts_included": {
+          "logistic_regression": 8,
+          "hist_gradient_boosting": 11
+        },
         "models": {
+          "selected_procedure": {
+            "display_name": "Selected Procedure (Nested LR/HGB)",
+            "macro_pr_auc": 0.301777,
+            "macro_roc_auc": 0.823835,
+            "macro_precision_at_k": 0.181579,
+            "macro_recall_at_k": 0.475304,
+            "macro_brier_score": 0.025151,
+            "lift_precision_at_k_vs_base": 6.783,
+            "pooled_pr_auc": 0.174846,
+            "pooled_roc_auc": 0.796797,
+            "pooled_brier_score": 0.025199,
+            "mean_pred_prob": 0.025422,
+            "calibration_bins": [
+              {
+                "bin": 1,
+                "p_min": 0.0,
+                "p_max": 0.003332,
+                "count": 1226,
+                "positives": 9,
+                "mean_predicted_prob": 0.001148,
+                "observed_rate": 0.007341
+              },
+              {
+                "bin": 2,
+                "p_min": 0.003336,
+                "p_max": 0.006052,
+                "count": 1225,
+                "positives": 10,
+                "mean_predicted_prob": 0.004766,
+                "observed_rate": 0.008163
+              },
+              {
+                "bin": 3,
+                "p_min": 0.006053,
+                "p_max": 0.009477,
+                "count": 1225,
+                "positives": 14,
+                "mean_predicted_prob": 0.007636,
+                "observed_rate": 0.011429
+              },
+              {
+                "bin": 4,
+                "p_min": 0.009477,
+                "p_max": 0.018503,
+                "count": 1225,
+                "positives": 26,
+                "mean_predicted_prob": 0.013028,
+                "observed_rate": 0.021224
+              },
+              {
+                "bin": 5,
+                "p_min": 0.018516,
+                "p_max": 1.0,
+                "count": 1225,
+                "positives": 105,
+                "mean_predicted_prob": 0.100553,
+                "observed_rate": 0.085714
+              }
+            ]
+          },
           "tier_rule": {
             "display_name": "Baseline (a): Current Tier Rule (D/E)",
             "macro_pr_auc": 0.035112,
@@ -591,7 +830,7 @@
             ]
           },
           "logistic_regression": {
-            "display_name": "Baseline (c): Logistic Regression",
+            "display_name": "Baseline (c): Logistic Regression (Fixed)",
             "macro_pr_auc": 0.292069,
             "macro_roc_auc": 0.822757,
             "macro_precision_at_k": 0.173684,
@@ -651,7 +890,7 @@
             ]
           },
           "hist_gradient_boosting": {
-            "display_name": "Model: HistGradientBoosting",
+            "display_name": "Model: HistGradientBoosting (Fixed)",
             "macro_pr_auc": 0.264294,
             "macro_roc_auc": 0.822974,
             "macro_precision_at_k": 0.178947,
@@ -728,6 +967,9 @@
         "n_test_positives": 3,
         "base_rate": 0.014706,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2020-07-06",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -736,6 +978,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.34781378600823043,
+            "roc_auc": 0.6086235489220564,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.3333333333333333,
+            "brier_score": 0.025732170662207874,
+            "mean_pred_prob": 0.07087062219641438,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.017543859649122806,
             "roc_auc": 0.582089552238806,
@@ -788,6 +1039,9 @@
         "n_test_positives": 1,
         "base_rate": 0.004367,
         "excluded_from_average": true,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2021-01-08",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -796,6 +1050,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.00819672131147541,
+            "roc_auc": 0.4692982456140351,
+            "precision_at_k": 0.0,
+            "recall_at_k": 0.0,
+            "brier_score": 0.026322110272360016,
+            "mean_pred_prob": 0.050285757751029246,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.005319148936170213,
             "roc_auc": 0.5899122807017544,
@@ -848,6 +1111,9 @@
         "n_test_positives": 16,
         "base_rate": 0.06639,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2021-04-08",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -856,6 +1122,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.4263613881156485,
+            "roc_auc": 0.7516666666666667,
+            "precision_at_k": 0.35,
+            "recall_at_k": 0.4375,
+            "brier_score": 0.06361966652192258,
+            "mean_pred_prob": 0.004335802497689753,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.06159751037344398,
             "roc_auc": 0.4572222222222222,
@@ -908,6 +1183,9 @@
         "n_test_positives": 2,
         "base_rate": 0.008621,
         "excluded_from_average": true,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2021-07-08",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -916,6 +1194,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.039797008547008544,
+            "roc_auc": 0.717391304347826,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.5,
+            "brier_score": 0.011636277001652472,
+            "mean_pred_prob": 0.023486937911351476,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.011560693641618497,
             "roc_auc": 0.6282608695652174,
@@ -968,6 +1255,9 @@
         "n_test_positives": 3,
         "base_rate": 0.009554,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2021-07-08",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -976,6 +1266,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.47023809523809523,
+            "roc_auc": 0.9721329046087889,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.6666666666666666,
+            "brier_score": 0.0369611730395761,
+            "mean_pred_prob": 0.06306854608517194,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.009554140127388535,
             "roc_auc": 0.32315112540192925,
@@ -1028,6 +1327,9 @@
         "n_test_positives": 3,
         "base_rate": 0.012766,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2021-10-08",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -1036,6 +1338,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.09137331594958713,
+            "roc_auc": 0.41235632183908044,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.3333333333333333,
+            "brier_score": 0.013534606896606707,
+            "mean_pred_prob": 0.0237736510343648,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.011831076724693745,
             "roc_auc": 0.4583333333333333,
@@ -1088,6 +1399,9 @@
         "n_test_positives": 4,
         "base_rate": 0.012461,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-01-05",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -1096,6 +1410,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.39969512195121953,
+            "roc_auc": 0.9282334384858044,
+            "precision_at_k": 0.15,
+            "recall_at_k": 0.75,
+            "brier_score": 0.009920920860617166,
+            "mean_pred_prob": 0.004096137647172677,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.01187104691777589,
             "roc_auc": 0.4704258675078864,
@@ -1148,6 +1471,9 @@
         "n_test_positives": 3,
         "base_rate": 0.011673,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-01-08",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -1156,6 +1482,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.025299735826051613,
+            "roc_auc": 0.6863517060367454,
+            "precision_at_k": 0.0,
+            "recall_at_k": 0.0,
+            "brier_score": 0.01298556023182301,
+            "mean_pred_prob": 0.01343012493521793,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.01117702508274684,
             "roc_auc": 0.47703412073490814,
@@ -1208,6 +1543,9 @@
         "n_test_positives": 13,
         "base_rate": 0.039634,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-04-05",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -1216,6 +1554,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.2594842301336769,
+            "roc_auc": 0.6190476190476191,
+            "precision_at_k": 0.15,
+            "recall_at_k": 0.23076923076923078,
+            "brier_score": 0.03354017123616396,
+            "mean_pred_prob": 0.010763810624393109,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.04640261714204289,
             "roc_auc": 0.5695970695970697,
@@ -1268,6 +1615,9 @@
         "n_test_positives": 27,
         "base_rate": 0.103846,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-04-14",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -1276,6 +1626,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.34412349624659205,
+            "roc_auc": 0.6847877920839295,
+            "precision_at_k": 0.35,
+            "recall_at_k": 0.25925925925925924,
+            "brier_score": 0.09144137572805619,
+            "mean_pred_prob": 0.025408934443168597,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.10071225071225072,
             "roc_auc": 0.48251470354474646,
@@ -1328,6 +1687,9 @@
         "n_test_positives": 3,
         "base_rate": 0.009202,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-07-04",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -1336,6 +1698,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.4031746031746032,
+            "roc_auc": 0.9442724458204335,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.6666666666666666,
+            "brier_score": 0.008933875663640798,
+            "mean_pred_prob": 0.027216216911077815,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.018404907975460124,
             "roc_auc": 0.7523219814241486,
@@ -1388,6 +1759,9 @@
         "n_test_positives": 16,
         "base_rate": 0.04893,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-10-04",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -1396,6 +1770,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.3584266203476142,
+            "roc_auc": 0.830184887459807,
+            "precision_at_k": 0.45,
+            "recall_at_k": 0.5625,
+            "brier_score": 0.03916090680476358,
+            "mean_pred_prob": 0.02897948929742876,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.058504805591961556,
             "roc_auc": 0.5800844051446945,
@@ -1448,6 +1831,9 @@
         "n_test_positives": 10,
         "base_rate": 0.03125,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-01-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -1456,6 +1842,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.1922489426477621,
+            "roc_auc": 0.8496774193548388,
+            "precision_at_k": 0.25,
+            "recall_at_k": 0.5,
+            "brier_score": 0.032575140465032335,
+            "mean_pred_prob": 0.05119845124048753,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.02778954802259887,
             "roc_auc": 0.42096774193548386,
@@ -1508,6 +1903,9 @@
         "n_test_positives": 4,
         "base_rate": 0.016,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-01-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -1516,6 +1914,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.11444879977218286,
+            "roc_auc": 0.7896341463414633,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.25,
+            "brier_score": 0.02945688935405829,
+            "mean_pred_prob": 0.06823630525428333,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.014044642857142856,
             "roc_auc": 0.4258130081300813,
@@ -1568,6 +1975,9 @@
         "n_test_positives": 20,
         "base_rate": 0.063091,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-04-05",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -1576,6 +1986,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.3698938155364673,
+            "roc_auc": 0.8486531986531987,
+            "precision_at_k": 0.35,
+            "recall_at_k": 0.35,
+            "brier_score": 0.05485003276612915,
+            "mean_pred_prob": 0.020908115761669815,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.07388524170858556,
             "roc_auc": 0.571043771043771,
@@ -1628,6 +2047,9 @@
         "n_test_positives": 33,
         "base_rate": 0.133065,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-04-06",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -1636,6 +2058,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.505052905172606,
+            "roc_auc": 0.891754756871036,
+            "precision_at_k": 0.55,
+            "recall_at_k": 0.3333333333333333,
+            "brier_score": 0.11441157588268684,
+            "mean_pred_prob": 0.02592203663986912,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.1330157606575849,
             "roc_auc": 0.4997885835095138,
@@ -1688,6 +2119,9 @@
         "n_test_positives": 3,
         "base_rate": 0.009804,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-07-05",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -1696,6 +2130,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.09861012116892373,
+            "roc_auc": 0.682068206820682,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.3333333333333333,
+            "brier_score": 0.00950174087911661,
+            "mean_pred_prob": 0.011539304394102523,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.021897810218978103,
             "roc_auc": 0.7788778877887789,
@@ -1748,6 +2191,9 @@
         "n_test_positives": 0,
         "base_rate": 0.0,
         "excluded_from_average": true,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-07-06",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -1756,6 +2202,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": null,
+            "roc_auc": null,
+            "precision_at_k": 0.0,
+            "recall_at_k": null,
+            "brier_score": 0.0017622492974268891,
+            "mean_pred_prob": 0.02365327944200619,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": null,
             "roc_auc": null,
@@ -1808,6 +2263,9 @@
         "n_test_positives": 12,
         "base_rate": 0.039216,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-10-04",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -1816,6 +2274,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.21692683534788798,
+            "roc_auc": 0.764172335600907,
+            "precision_at_k": 0.2,
+            "recall_at_k": 0.3333333333333333,
+            "brier_score": 0.03609666252647613,
+            "mean_pred_prob": 0.02253677624685753,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.04356209150326797,
             "roc_auc": 0.5484693877551021,
@@ -1868,6 +2335,9 @@
         "n_test_positives": 4,
         "base_rate": 0.012658,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-01-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -1876,6 +2346,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.07103224644208252,
+            "roc_auc": 0.7660256410256411,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.25,
+            "brier_score": 0.013807142789417087,
+            "mean_pred_prob": 0.024407394788723603,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.019122003770535953,
             "roc_auc": 0.6538461538461539,
@@ -1928,6 +2407,9 @@
         "n_test_positives": 20,
         "base_rate": 0.062696,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-04-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -1936,6 +2418,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.25873804536971906,
+            "roc_auc": 0.8220735785953177,
+            "precision_at_k": 0.3,
+            "recall_at_k": 0.3,
+            "brier_score": 0.05599430754172669,
+            "mean_pred_prob": 0.02452209604445366,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.07687693105703525,
             "roc_auc": 0.5876254180602007,
@@ -1988,6 +2479,9 @@
         "n_test_positives": 23,
         "base_rate": 0.096234,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-04-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -1996,6 +2490,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.6271161813016518,
+            "roc_auc": 0.9023752012882447,
+            "precision_at_k": 0.7,
+            "recall_at_k": 0.6086956521739131,
+            "brier_score": 0.06607942885682978,
+            "mean_pred_prob": 0.04323662838464865,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.10940149172275787,
             "roc_auc": 0.5662238325281804,
@@ -2048,6 +2551,9 @@
         "n_test_positives": 4,
         "base_rate": 0.012862,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-07-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -2056,6 +2562,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.4428864331387267,
+            "roc_auc": 0.8802931596091206,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.5,
+            "brier_score": 0.010499811883863302,
+            "mean_pred_prob": 0.021987662250681828,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.018521556532580877,
             "roc_auc": 0.6404723127035831,
@@ -2108,6 +2623,9 @@
         "n_test_positives": 1,
         "base_rate": 0.004525,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2024-07-05",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -2116,6 +2634,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.022727272727272728,
+            "roc_auc": 0.8045454545454546,
+            "precision_at_k": 0.0,
+            "recall_at_k": 0.0,
+            "brier_score": 0.010149677934499569,
+            "mean_pred_prob": 0.037307522707013936,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.005208333333333333,
             "roc_auc": 0.5659090909090909,
@@ -2168,6 +2695,9 @@
         "n_test_positives": 3,
         "base_rate": 0.009646,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-10-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -2176,6 +2706,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.44771241830065356,
+            "roc_auc": 0.9826839826839827,
+            "precision_at_k": 0.15,
+            "recall_at_k": 1.0,
+            "brier_score": 0.008351528982819335,
+            "mean_pred_prob": 0.03284152866671041,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.008794934361056002,
             "roc_auc": 0.43939393939393934,
@@ -2228,6 +2767,9 @@
         "n_test_positives": 6,
         "base_rate": 0.027149,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-10-09",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -2236,6 +2778,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.26880929791271346,
+            "roc_auc": 0.8697674418604651,
+            "precision_at_k": 0.15,
+            "recall_at_k": 0.5,
+            "brier_score": 0.02375664696844778,
+            "mean_pred_prob": 0.03734281173991348,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.03208556149732621,
             "roc_auc": 0.5790697674418605,
@@ -2288,6 +2839,9 @@
         "n_test_positives": 3,
         "base_rate": 0.009202,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-01-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -2296,6 +2850,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.0349002849002849,
+            "roc_auc": 0.7007223942208463,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.3333333333333333,
+            "brier_score": 0.010454793607663633,
+            "mean_pred_prob": 0.016418846530247173,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.012076493671585697,
             "roc_auc": 0.6073271413828689,
@@ -2348,6 +2911,9 @@
         "n_test_positives": 2,
         "base_rate": 0.008368,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2025-01-08",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -2356,6 +2922,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.0696078431372549,
+            "roc_auc": 0.8776371308016877,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.5,
+            "brier_score": 0.010912645685525536,
+            "mean_pred_prob": 0.02628643220143492,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.006647154605602159,
             "roc_auc": 0.32383966244725737,
@@ -2408,6 +2983,9 @@
         "n_test_positives": 16,
         "base_rate": 0.047619,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-04-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -2416,6 +2994,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.49436038230485724,
+            "roc_auc": 0.906640625,
+            "precision_at_k": 0.45,
+            "recall_at_k": 0.5625,
+            "brier_score": 0.03510406750755805,
+            "mean_pred_prob": 0.029312744299404232,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.06547619047619047,
             "roc_auc": 0.6312499999999999,
@@ -2468,6 +3055,9 @@
         "n_test_positives": 14,
         "base_rate": 0.057143,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-04-09",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -2476,6 +3066,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.6356845955518309,
+            "roc_auc": 0.9366110080395795,
+            "precision_at_k": 0.45,
+            "recall_at_k": 0.6428571428571429,
+            "brier_score": 0.04579082234735805,
+            "mean_pred_prob": 0.02084058435167457,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.06635071090047394,
             "roc_auc": 0.5735930735930737,
@@ -2528,6 +3127,9 @@
         "n_test_positives": 3,
         "base_rate": 0.009119,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-07-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -2536,6 +3138,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5057471264367817,
+            "roc_auc": 0.8231083844580778,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.6666666666666666,
+            "brier_score": 0.006665627389668522,
+            "mean_pred_prob": 0.021791478072799828,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.020689655172413793,
             "roc_auc": 0.7822085889570553,
@@ -2588,6 +3199,9 @@
         "n_test_positives": 1,
         "base_rate": 0.004167,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-07-09",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -2596,6 +3210,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.008,
+            "roc_auc": 0.4811715481171548,
+            "precision_at_k": 0.0,
+            "recall_at_k": 0.0,
+            "brier_score": 0.007133360675660355,
+            "mean_pred_prob": 0.025427798101269806,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.0049504950495049506,
             "roc_auc": 0.5794979079497908,
@@ -2648,6 +3271,9 @@
         "n_test_positives": 8,
         "base_rate": 0.024242,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-10-02",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -2656,6 +3282,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.11956201388776236,
+            "roc_auc": 0.7426242236024846,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.125,
+            "brier_score": 0.023473994236119126,
+            "mean_pred_prob": 0.01629282255729445,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.04015151515151515,
             "roc_auc": 0.6921583850931677,
@@ -2708,6 +3343,9 @@
         "n_test_positives": 2,
         "base_rate": 0.008299,
         "excluded_from_average": true,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2025-10-10",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -2716,6 +3354,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5140845070422535,
+            "roc_auc": 0.8556485355648535,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.5,
+            "brier_score": 0.006562665430460878,
+            "mean_pred_prob": 0.023872777103882206,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.009478672985781991,
             "roc_auc": 0.5627615062761506,
@@ -2768,6 +3415,9 @@
         "n_test_positives": 4,
         "base_rate": 0.011869,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2026-01-07",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -2776,6 +3426,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.30071008318117265,
+            "roc_auc": 0.7229729729729729,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.5,
+            "brier_score": 0.013585037816183013,
+            "mean_pred_prob": 0.03635252202353938,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.01582450190758796,
             "roc_auc": 0.6167417417417418,
@@ -2828,6 +3487,9 @@
         "n_test_positives": 8,
         "base_rate": 0.032129,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2026-01-09",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -2836,6 +3498,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.0819280851350947,
+            "roc_auc": 0.737551867219917,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.125,
+            "brier_score": 0.03238073567053857,
+            "mean_pred_prob": 0.02914699004874643,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.03669724770642202,
             "roc_auc": 0.5643153526970954,
@@ -2888,6 +3559,9 @@
         "n_test_positives": 15,
         "base_rate": 0.043353,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2026-04-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -2896,6 +3570,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.28941080221173654,
+            "roc_auc": 0.8672708962739174,
+            "precision_at_k": 0.3,
+            "recall_at_k": 0.4,
+            "brier_score": 0.0383934770819274,
+            "mean_pred_prob": 0.019410015409212077,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.07772020725388601,
             "roc_auc": 0.7311178247734139,
@@ -2948,6 +3631,9 @@
         "n_test_positives": 15,
         "base_rate": 0.062241,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2026-04-09",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -2956,6 +3642,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5139083857188977,
+            "roc_auc": 0.8153392330383481,
+            "precision_at_k": 0.4,
+            "recall_at_k": 0.5333333333333333,
+            "brier_score": 0.04460555858014034,
+            "mean_pred_prob": 0.03290454581722814,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.06464320475385482,
             "roc_auc": 0.5197640117994101,
@@ -3176,7 +3871,75 @@
       "included_test_rows": 1409,
       "included_test_positives": 286,
       "included_base_rate": 0.202981,
+      "selected_family_counts": {
+        "logistic_regression": 7,
+        "hist_gradient_boosting": 31
+      },
+      "selected_family_counts_included": {
+        "logistic_regression": 5,
+        "hist_gradient_boosting": 24
+      },
       "models": {
+        "selected_procedure": {
+          "display_name": "Selected Procedure (Nested LR/HGB)",
+          "macro_pr_auc": 0.444645,
+          "macro_roc_auc": 0.728525,
+          "macro_precision_at_k": 0.313793,
+          "macro_recall_at_k": 0.710816,
+          "macro_brier_score": 0.161448,
+          "lift_precision_at_k_vs_base": 1.546,
+          "pooled_pr_auc": 0.257815,
+          "pooled_roc_auc": 0.62422,
+          "pooled_brier_score": 0.138847,
+          "mean_pred_prob": 0.145688,
+          "calibration_bins": [
+            {
+              "bin": 1,
+              "p_min": 0.0,
+              "p_max": 0.029152,
+              "count": 376,
+              "positives": 52,
+              "mean_predicted_prob": 0.015754,
+              "observed_rate": 0.138298
+            },
+            {
+              "bin": 2,
+              "p_min": 0.029256,
+              "p_max": 0.057564,
+              "count": 376,
+              "positives": 37,
+              "mean_predicted_prob": 0.042754,
+              "observed_rate": 0.098404
+            },
+            {
+              "bin": 3,
+              "p_min": 0.057705,
+              "p_max": 0.108099,
+              "count": 375,
+              "positives": 29,
+              "mean_predicted_prob": 0.080003,
+              "observed_rate": 0.077333
+            },
+            {
+              "bin": 4,
+              "p_min": 0.108405,
+              "p_max": 0.23365,
+              "count": 376,
+              "positives": 71,
+              "mean_predicted_prob": 0.160591,
+              "observed_rate": 0.18883
+            },
+            {
+              "bin": 5,
+              "p_min": 0.234181,
+              "p_max": 1.0,
+              "count": 376,
+              "positives": 110,
+              "mean_predicted_prob": 0.429165,
+              "observed_rate": 0.292553
+            }
+          ]
+        },
         "tier_rule": {
           "display_name": "Baseline (a): Current Tier Rule (D/E)",
           "macro_pr_auc": 0.206522,
@@ -3226,7 +3989,7 @@
           ]
         },
         "logistic_regression": {
-          "display_name": "Baseline (c): Logistic Regression",
+          "display_name": "Baseline (c): Logistic Regression (Fixed)",
           "macro_pr_auc": 0.444338,
           "macro_roc_auc": 0.720206,
           "macro_precision_at_k": 0.303448,
@@ -3286,7 +4049,7 @@
           ]
         },
         "hist_gradient_boosting": {
-          "display_name": "Model: HistGradientBoosting",
+          "display_name": "Model: HistGradientBoosting (Fixed)",
           "macro_pr_auc": 0.468968,
           "macro_roc_auc": 0.739295,
           "macro_precision_at_k": 0.32069,
@@ -3410,7 +4173,75 @@
         "included_test_rows": 607,
         "included_test_positives": 139,
         "included_base_rate": 0.228995,
+        "selected_family_counts": {
+          "logistic_regression": 4,
+          "hist_gradient_boosting": 15
+        },
+        "selected_family_counts_included": {
+          "logistic_regression": 2,
+          "hist_gradient_boosting": 10
+        },
         "models": {
+          "selected_procedure": {
+            "display_name": "Selected Procedure (Nested LR/HGB)",
+            "macro_pr_auc": 0.463213,
+            "macro_roc_auc": 0.712746,
+            "macro_precision_at_k": 0.329167,
+            "macro_recall_at_k": 0.675116,
+            "macro_brier_score": 0.178985,
+            "lift_precision_at_k_vs_base": 1.437,
+            "pooled_pr_auc": 0.203519,
+            "pooled_roc_auc": 0.523329,
+            "pooled_brier_score": 0.141609,
+            "mean_pred_prob": 0.123992,
+            "calibration_bins": [
+              {
+                "bin": 1,
+                "p_min": 0.0,
+                "p_max": 0.023602,
+                "count": 193,
+                "positives": 35,
+                "mean_predicted_prob": 0.012391,
+                "observed_rate": 0.181347
+              },
+              {
+                "bin": 2,
+                "p_min": 0.023688,
+                "p_max": 0.047893,
+                "count": 192,
+                "positives": 27,
+                "mean_predicted_prob": 0.034551,
+                "observed_rate": 0.140625
+              },
+              {
+                "bin": 3,
+                "p_min": 0.047981,
+                "p_max": 0.089883,
+                "count": 193,
+                "positives": 20,
+                "mean_predicted_prob": 0.066588,
+                "observed_rate": 0.103627
+              },
+              {
+                "bin": 4,
+                "p_min": 0.09015,
+                "p_max": 0.20336,
+                "count": 192,
+                "positives": 22,
+                "mean_predicted_prob": 0.136946,
+                "observed_rate": 0.114583
+              },
+              {
+                "bin": 5,
+                "p_min": 0.203858,
+                "p_max": 0.808816,
+                "count": 193,
+                "positives": 44,
+                "mean_predicted_prob": 0.369086,
+                "observed_rate": 0.227979
+              }
+            ]
+          },
           "tier_rule": {
             "display_name": "Baseline (a): Current Tier Rule (D/E)",
             "macro_pr_auc": 0.220206,
@@ -3460,7 +4291,7 @@
             ]
           },
           "logistic_regression": {
-            "display_name": "Baseline (c): Logistic Regression",
+            "display_name": "Baseline (c): Logistic Regression (Fixed)",
             "macro_pr_auc": 0.50304,
             "macro_roc_auc": 0.710082,
             "macro_precision_at_k": 0.325,
@@ -3520,7 +4351,7 @@
             ]
           },
           "hist_gradient_boosting": {
-            "display_name": "Model: HistGradientBoosting",
+            "display_name": "Model: HistGradientBoosting (Fixed)",
             "macro_pr_auc": 0.485829,
             "macro_roc_auc": 0.716412,
             "macro_precision_at_k": 0.329167,
@@ -3608,7 +4439,75 @@
         "included_test_rows": 802,
         "included_test_positives": 147,
         "included_base_rate": 0.183292,
+        "selected_family_counts": {
+          "logistic_regression": 3,
+          "hist_gradient_boosting": 16
+        },
+        "selected_family_counts_included": {
+          "logistic_regression": 3,
+          "hist_gradient_boosting": 14
+        },
         "models": {
+          "selected_procedure": {
+            "display_name": "Selected Procedure (Nested LR/HGB)",
+            "macro_pr_auc": 0.431538,
+            "macro_roc_auc": 0.739664,
+            "macro_precision_at_k": 0.302941,
+            "macro_recall_at_k": 0.736015,
+            "macro_brier_score": 0.149069,
+            "lift_precision_at_k_vs_base": 1.653,
+            "pooled_pr_auc": 0.315632,
+            "pooled_roc_auc": 0.726269,
+            "pooled_brier_score": 0.135943,
+            "mean_pred_prob": 0.168498,
+            "calibration_bins": [
+              {
+                "bin": 1,
+                "p_min": 0.0,
+                "p_max": 0.038095,
+                "count": 184,
+                "positives": 11,
+                "mean_predicted_prob": 0.021817,
+                "observed_rate": 0.059783
+              },
+              {
+                "bin": 2,
+                "p_min": 0.03826,
+                "p_max": 0.069818,
+                "count": 183,
+                "positives": 11,
+                "mean_predicted_prob": 0.052271,
+                "observed_rate": 0.060109
+              },
+              {
+                "bin": 3,
+                "p_min": 0.070524,
+                "p_max": 0.127069,
+                "count": 183,
+                "positives": 22,
+                "mean_predicted_prob": 0.095753,
+                "observed_rate": 0.120219
+              },
+              {
+                "bin": 4,
+                "p_min": 0.127617,
+                "p_max": 0.266835,
+                "count": 183,
+                "positives": 45,
+                "mean_predicted_prob": 0.184859,
+                "observed_rate": 0.245902
+              },
+              {
+                "bin": 5,
+                "p_min": 0.267034,
+                "p_max": 1.0,
+                "count": 183,
+                "positives": 62,
+                "mean_predicted_prob": 0.488593,
+                "observed_rate": 0.338798
+              }
+            ]
+          },
           "tier_rule": {
             "display_name": "Baseline (a): Current Tier Rule (D/E)",
             "macro_pr_auc": 0.196862,
@@ -3658,7 +4557,7 @@
             ]
           },
           "logistic_regression": {
-            "display_name": "Baseline (c): Logistic Regression",
+            "display_name": "Baseline (c): Logistic Regression (Fixed)",
             "macro_pr_auc": 0.402902,
             "macro_roc_auc": 0.727353,
             "macro_precision_at_k": 0.288235,
@@ -3718,7 +4617,7 @@
             ]
           },
           "hist_gradient_boosting": {
-            "display_name": "Model: HistGradientBoosting",
+            "display_name": "Model: HistGradientBoosting (Fixed)",
             "macro_pr_auc": 0.457065,
             "macro_roc_auc": 0.755448,
             "macro_precision_at_k": 0.314706,
@@ -3795,6 +4694,9 @@
         "n_test_positives": 30,
         "base_rate": 0.447761,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2020-10-07",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -3803,6 +4705,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.6350554939901403,
+            "roc_auc": 0.7207207207207207,
+            "precision_at_k": 0.6,
+            "recall_at_k": 0.4,
+            "brier_score": 0.39559078457084523,
+            "mean_pred_prob": 0.05094831357209288,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.436318407960199,
             "roc_auc": 0.4689189189189189,
@@ -3855,6 +4766,9 @@
         "n_test_positives": 7,
         "base_rate": 0.175,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2021-01-08",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -3863,6 +4777,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.6408730158730158,
+            "roc_auc": 0.8528138528138528,
+            "precision_at_k": 0.3,
+            "recall_at_k": 0.8571428571428571,
+            "brier_score": 0.10397593668300138,
+            "mean_pred_prob": 0.21355014517561446,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.16785714285714284,
             "roc_auc": 0.4653679653679653,
@@ -3915,6 +4838,9 @@
         "n_test_positives": 5,
         "base_rate": 0.147059,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2021-04-08",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -3923,6 +4849,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.4189247311827956,
+            "roc_auc": 0.7310344827586207,
+            "precision_at_k": 0.2,
+            "recall_at_k": 0.8,
+            "brier_score": 0.11503179761185718,
+            "mean_pred_prob": 0.12260012373870917,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.14705882352941177,
             "roc_auc": 0.41379310344827586,
@@ -3975,6 +4910,9 @@
         "n_test_positives": 1,
         "base_rate": 0.022222,
         "excluded_from_average": true,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2021-07-08",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -3983,6 +4921,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.05263157894736842,
+            "roc_auc": 0.5909090909090908,
+            "precision_at_k": 0.05,
+            "recall_at_k": 1.0,
+            "brier_score": 0.1379499766238248,
+            "mean_pred_prob": 0.29100817538335594,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.022222222222222223,
             "roc_auc": 0.36363636363636365,
@@ -4035,6 +4982,9 @@
         "n_test_positives": 9,
         "base_rate": 0.209302,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2021-07-08",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -4043,6 +4993,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.2882716049382716,
+            "roc_auc": 0.5980392156862745,
+            "precision_at_k": 0.25,
+            "recall_at_k": 0.5555555555555556,
+            "brier_score": 0.39839648788431453,
+            "mean_pred_prob": 0.6201617914884864,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.2297674418604651,
             "roc_auc": 0.553921568627451,
@@ -4095,6 +5054,9 @@
         "n_test_positives": 24,
         "base_rate": 0.521739,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2021-10-08",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -4103,6 +5065,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.7345024540787441,
+            "roc_auc": 0.6174242424242424,
+            "precision_at_k": 0.65,
+            "recall_at_k": 0.5416666666666666,
+            "brier_score": 0.44478858091762147,
+            "mean_pred_prob": 0.05365981178800247,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.5256038647342995,
             "roc_auc": 0.5075757575757576,
@@ -4155,6 +5126,9 @@
         "n_test_positives": 7,
         "base_rate": 0.2,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-01-05",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -4163,6 +5137,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.36645093002235857,
+            "roc_auc": 0.7346938775510204,
+            "precision_at_k": 0.3,
+            "recall_at_k": 0.8571428571428571,
+            "brier_score": 0.15552351823220675,
+            "mean_pred_prob": 0.2550651076510916,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.22721088435374148,
             "roc_auc": 0.5714285714285715,
@@ -4215,6 +5198,9 @@
         "n_test_positives": 2,
         "base_rate": 0.08,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-01-08",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -4223,6 +5209,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5769230769230769,
+            "roc_auc": 0.7608695652173914,
+            "precision_at_k": 0.1,
+            "recall_at_k": 1.0,
+            "brier_score": 0.07306199918246441,
+            "mean_pred_prob": 0.1864133335705133,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.10250000000000001,
             "roc_auc": 0.5978260869565217,
@@ -4275,6 +5270,9 @@
         "n_test_positives": 5,
         "base_rate": 0.16129,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-04-05",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -4283,6 +5281,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.23776889776889776,
+            "roc_auc": 0.5692307692307692,
+            "precision_at_k": 0.15,
+            "recall_at_k": 0.6,
+            "brier_score": 0.14523634625640672,
+            "mean_pred_prob": 0.10377053619439776,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.22815249266862167,
             "roc_auc": 0.6461538461538462,
@@ -4335,6 +5342,9 @@
         "n_test_positives": 3,
         "base_rate": 0.115385,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-04-14",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -4343,6 +5353,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.4,
+            "roc_auc": 0.7826086956521738,
+            "precision_at_k": 0.15,
+            "recall_at_k": 1.0,
+            "brier_score": 0.09174564854172686,
+            "mean_pred_prob": 0.10471718717512554,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.11538461538461539,
             "roc_auc": 0.4782608695652174,
@@ -4395,6 +5414,9 @@
         "n_test_positives": 4,
         "base_rate": 0.102564,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-07-04",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -4403,6 +5425,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.18536340852130326,
+            "roc_auc": 0.5857142857142857,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.5,
+            "brier_score": 0.12595407346375612,
+            "mean_pred_prob": 0.10065996080720803,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.09358974358974359,
             "roc_auc": 0.425,
@@ -4455,6 +5486,9 @@
         "n_test_positives": 9,
         "base_rate": 0.236842,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2022-10-04",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -4463,6 +5497,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.3736143286143286,
+            "roc_auc": 0.6360153256704981,
+            "precision_at_k": 0.3,
+            "recall_at_k": 0.6666666666666666,
+            "brier_score": 0.19097838873565773,
+            "mean_pred_prob": 0.10782974071190969,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.23976608187134502,
             "roc_auc": 0.5076628352490422,
@@ -4515,6 +5558,9 @@
         "n_test_positives": 5,
         "base_rate": 0.113636,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-01-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -4523,6 +5569,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.27269841269841266,
+            "roc_auc": 0.8051282051282052,
+            "precision_at_k": 0.25,
+            "recall_at_k": 1.0,
+            "brier_score": 0.09426219845578504,
+            "mean_pred_prob": 0.13589118768572336,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.11363636363636363,
             "roc_auc": 0.34615384615384615,
@@ -4575,6 +5630,9 @@
         "n_test_positives": 2,
         "base_rate": 0.04878,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-01-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -4583,6 +5641,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.28846153846153844,
+            "roc_auc": 0.6794871794871795,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.5,
+            "brier_score": 0.07969245536469392,
+            "mean_pred_prob": 0.17874644123199204,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.04878048780487805,
             "roc_auc": 0.44871794871794873,
@@ -4635,6 +5702,9 @@
         "n_test_positives": 8,
         "base_rate": 0.166667,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-04-05",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -4643,6 +5713,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.6079695767195767,
+            "roc_auc": 0.85,
+            "precision_at_k": 0.35,
+            "recall_at_k": 0.875,
+            "brier_score": 0.10798253158341027,
+            "mean_pred_prob": 0.14393767580468744,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.17028985507246375,
             "roc_auc": 0.5125000000000001,
@@ -4695,6 +5774,9 @@
         "n_test_positives": 12,
         "base_rate": 0.27907,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-04-06",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -4703,6 +5785,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5921529366895499,
+            "roc_auc": 0.7849462365591398,
+            "precision_at_k": 0.45,
+            "recall_at_k": 0.75,
+            "brier_score": 0.1958711412142216,
+            "mean_pred_prob": 0.11315055121043217,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.26507321274763135,
             "roc_auc": 0.4126344086021505,
@@ -4755,6 +5846,9 @@
         "n_test_positives": 3,
         "base_rate": 0.050847,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-07-05",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -4763,6 +5857,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.425,
+            "roc_auc": 0.8154761904761905,
+            "precision_at_k": 0.15,
+            "recall_at_k": 1.0,
+            "brier_score": 0.054588872672270854,
+            "mean_pred_prob": 0.13346466714829244,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.06456820016142051,
             "roc_auc": 0.6011904761904762,
@@ -4815,6 +5918,9 @@
         "n_test_positives": 2,
         "base_rate": 0.03125,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-07-06",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -4823,6 +5929,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.625,
+            "roc_auc": 0.9516129032258064,
+            "precision_at_k": 0.1,
+            "recall_at_k": 1.0,
+            "brier_score": 0.0403870420516886,
+            "mean_pred_prob": 0.14141010568795948,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.2,
             "roc_auc": 0.935483870967742,
@@ -4875,6 +5990,9 @@
         "n_test_positives": 20,
         "base_rate": 0.338983,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2023-10-04",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -4883,6 +6001,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5874636313558728,
+            "roc_auc": 0.7653846153846153,
+            "precision_at_k": 0.5,
+            "recall_at_k": 0.5,
+            "brier_score": 0.22351820440071923,
+            "mean_pred_prob": 0.17222651338686001,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.3370056497175141,
             "roc_auc": 0.49551282051282053,
@@ -4935,6 +6062,9 @@
         "n_test_positives": 5,
         "base_rate": 0.098039,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-01-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -4943,6 +6073,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.49153439153439155,
+            "roc_auc": 0.7130434782608696,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.4,
+            "brier_score": 0.0815678338406349,
+            "mean_pred_prob": 0.13220353483729091,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.09803921568627451,
             "roc_auc": 0.2717391304347826,
@@ -4995,6 +6134,9 @@
         "n_test_positives": 8,
         "base_rate": 0.16,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-04-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -5003,6 +6145,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5876106532356532,
+            "roc_auc": 0.8422619047619048,
+            "precision_at_k": 0.35,
+            "recall_at_k": 0.875,
+            "brier_score": 0.10467747191039457,
+            "mean_pred_prob": 0.179083989372675,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.29,
             "roc_auc": 0.7321428571428571,
@@ -5055,6 +6206,9 @@
         "n_test_positives": 5,
         "base_rate": 0.090909,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-04-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -5063,6 +6217,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.11814840130629604,
+            "roc_auc": 0.536,
+            "precision_at_k": 0.1,
+            "recall_at_k": 0.4,
+            "brier_score": 0.10839267071883837,
+            "mean_pred_prob": 0.1326101868510349,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.13454545454545455,
             "roc_auc": 0.62,
@@ -5115,6 +6278,9 @@
         "n_test_positives": 2,
         "base_rate": 0.031746,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-07-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -5123,6 +6289,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.03428571428571429,
+            "roc_auc": 0.3278688524590164,
+            "precision_at_k": 0.0,
+            "recall_at_k": 0.0,
+            "brier_score": 0.05322982217386813,
+            "mean_pred_prob": 0.1149858499256532,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.031746031746031744,
             "roc_auc": 0.3770491803278688,
@@ -5175,6 +6350,9 @@
         "n_test_positives": 1,
         "base_rate": 0.013699,
         "excluded_from_average": true,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-07-05",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -5183,6 +6361,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.07142857142857142,
+            "roc_auc": 0.8194444444444444,
+            "precision_at_k": 0.05,
+            "recall_at_k": 1.0,
+            "brier_score": 0.04931351484397212,
+            "mean_pred_prob": 0.15366504623680843,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.0136986301369863,
             "roc_auc": 0.4513888888888889,
@@ -5235,6 +6422,9 @@
         "n_test_positives": 17,
         "base_rate": 0.261538,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2024-10-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 3,
@@ -5243,6 +6433,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5951822673074731,
+            "roc_auc": 0.8075980392156862,
+            "precision_at_k": 0.55,
+            "recall_at_k": 0.6470588235294118,
+            "brier_score": 0.160475613146891,
+            "mean_pred_prob": 0.182407572533946,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.2561085972850679,
             "roc_auc": 0.4840686274509804,
@@ -5295,6 +6494,9 @@
         "n_test_positives": 23,
         "base_rate": 0.315068,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2024-10-09",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -5303,6 +6505,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.40744287243907,
+            "roc_auc": 0.5443478260869565,
+            "precision_at_k": 0.4,
+            "recall_at_k": 0.34782608695652173,
+            "brier_score": 0.282194295899257,
+            "mean_pred_prob": 0.04880819230622809,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.3125159533736067,
             "roc_auc": 0.4934782608695652,
@@ -5355,6 +6566,9 @@
         "n_test_positives": 11,
         "base_rate": 0.215686,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-01-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -5363,6 +6577,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.6571459807877466,
+            "roc_auc": 0.7954545454545454,
+            "precision_at_k": 0.4,
+            "recall_at_k": 0.7272727272727273,
+            "brier_score": 0.1453039973161199,
+            "mean_pred_prob": 0.10172035150916489,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.2342245989304813,
             "roc_auc": 0.5443181818181818,
@@ -5415,6 +6638,9 @@
         "n_test_positives": 7,
         "base_rate": 0.125,
         "excluded_from_average": false,
+        "selected_family": "logistic_regression",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-01-08",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -5423,6 +6649,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.35496917221241614,
+            "roc_auc": 0.6588921282798834,
+            "precision_at_k": 0.2,
+            "recall_at_k": 0.5714285714285714,
+            "brier_score": 0.09918410938274011,
+            "mean_pred_prob": 0.08179930359286144,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.125,
             "roc_auc": 0.5,
@@ -5475,6 +6710,9 @@
         "n_test_positives": 8,
         "base_rate": 0.186047,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-04-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -5483,6 +6721,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.38926820728291317,
+            "roc_auc": 0.7535714285714286,
+            "precision_at_k": 0.35,
+            "recall_at_k": 0.875,
+            "brier_score": 0.13865294445253637,
+            "mean_pred_prob": 0.16607701342044773,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.18498942917547567,
             "roc_auc": 0.49642857142857144,
@@ -5535,6 +6782,9 @@
         "n_test_positives": 7,
         "base_rate": 0.137255,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-04-09",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -5543,6 +6793,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5515262515262515,
+            "roc_auc": 0.922077922077922,
+            "precision_at_k": 0.35,
+            "recall_at_k": 1.0,
+            "brier_score": 0.08536284468658277,
+            "mean_pred_prob": 0.1710695762507931,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.13725490196078433,
             "roc_auc": 0.42045454545454547,
@@ -5595,6 +6854,9 @@
         "n_test_positives": 2,
         "base_rate": 0.039216,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-07-03",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -5603,6 +6865,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5357142857142857,
+            "roc_auc": 0.7346938775510203,
+            "precision_at_k": 0.05,
+            "recall_at_k": 0.5,
+            "brier_score": 0.05910498731939629,
+            "mean_pred_prob": 0.1826975949311482,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.04592363261093911,
             "roc_auc": 0.5663265306122449,
@@ -5655,6 +6926,9 @@
         "n_test_positives": 1,
         "base_rate": 0.017241,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-07-09",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 4,
@@ -5663,6 +6937,15 @@
           "l2_regularization": 1.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5,
+            "roc_auc": 0.9824561403508771,
+            "precision_at_k": 0.05,
+            "recall_at_k": 1.0,
+            "brier_score": 0.040827217072215656,
+            "mean_pred_prob": 0.1421684393268742,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.16666666666666666,
             "roc_auc": 0.956140350877193,
@@ -5715,6 +6998,9 @@
         "n_test_positives": 13,
         "base_rate": 0.25,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-10-02",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -5723,6 +7009,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5444486872776346,
+            "roc_auc": 0.7238658777120315,
+            "precision_at_k": 0.4,
+            "recall_at_k": 0.6153846153846154,
+            "brier_score": 0.168455871642749,
+            "mean_pred_prob": 0.15662852642533828,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.24572649572649574,
             "roc_auc": 0.4871794871794871,
@@ -5775,6 +7070,9 @@
         "n_test_positives": 10,
         "base_rate": 0.172414,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2025-10-10",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -5783,6 +7081,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.4370454545454545,
+            "roc_auc": 0.6520833333333333,
+            "precision_at_k": 0.3,
+            "recall_at_k": 0.6,
+            "brier_score": 0.13601965803397634,
+            "mean_pred_prob": 0.09381288830496869,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.1724137931034483,
             "roc_auc": 0.46875,
@@ -5835,6 +7142,9 @@
         "n_test_positives": 4,
         "base_rate": 0.085106,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "tie_breaker_calibration",
+        "selection_inner_cutoff": "2026-01-07",
         "selected_hgb_params": {
           "max_iter": 200,
           "max_depth": 3,
@@ -5843,6 +7153,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.19315476190476188,
+            "roc_auc": 0.7732558139534884,
+            "precision_at_k": 0.2,
+            "recall_at_k": 1.0,
+            "brier_score": 0.08178628781793405,
+            "mean_pred_prob": 0.10792726935566713,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.09954407294832826,
             "roc_auc": 0.5552325581395349,
@@ -5895,6 +7214,9 @@
         "n_test_positives": 0,
         "base_rate": 0.0,
         "excluded_from_average": true,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2026-01-09",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -5903,6 +7225,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": null,
+            "roc_auc": null,
+            "precision_at_k": 0.0,
+            "recall_at_k": null,
+            "brier_score": 0.022268625016939967,
+            "mean_pred_prob": 0.10488518962391988,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": null,
             "roc_auc": null,
@@ -5955,6 +7286,9 @@
         "n_test_positives": 11,
         "base_rate": 0.234043,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2026-04-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -5963,6 +7297,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.5332004067646942,
+            "roc_auc": 0.8055555555555556,
+            "precision_at_k": 0.45,
+            "recall_at_k": 0.8181818181818182,
+            "brier_score": 0.1568121602856405,
+            "mean_pred_prob": 0.14733918042670674,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.23404255319148937,
             "roc_auc": 0.4305555555555556,
@@ -6015,6 +7358,9 @@
         "n_test_positives": 6,
         "base_rate": 0.103448,
         "excluded_from_average": false,
+        "selected_family": "hist_gradient_boosting",
+        "selection_decided_by": "primary_metric",
+        "selection_inner_cutoff": "2026-04-03",
         "selected_hgb_params": {
           "max_iter": 150,
           "max_depth": 4,
@@ -6023,6 +7369,15 @@
           "l2_regularization": 5.0
         },
         "models": {
+          "selected_procedure": {
+            "pr_auc": 0.2679152512068657,
+            "roc_auc": 0.75,
+            "precision_at_k": 0.25,
+            "recall_at_k": 0.8333333333333334,
+            "brier_score": 0.08966297414017413,
+            "mean_pred_prob": 0.08238433258568083,
+            "k_used": 20
+          },
           "tier_rule": {
             "pr_auc": 0.10344827586206896,
             "roc_auc": 0.46153846153846156,

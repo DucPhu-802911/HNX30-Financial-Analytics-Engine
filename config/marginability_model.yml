@@ -98,12 +98,13 @@ baselines:
 
 models:
   max_artifact_mb: 5.0
-  # Explicit, config-driven model selection rule applied to walk-forward test folds:
-  # 1. Primary criterion: highest macro_pr_auc on included folds (>= min_fold_positives).
+  # Explicit, config-driven model selection rule applied strictly inside each outer fold's
+  # matured training window (via the nested chronological split) and to the latest matured
+  # training window for the production artifact — never on outer walk-forward test folds:
+  # 1. Primary criterion: highest macro_pr_auc on the inner validation slice.
   # 2. Tie band: candidates within tie_band of the top macro_pr_auc are treated as tied on ranking.
-  # 3. Calibration tie-breaker: lowest pooled_brier_score across all evaluated folds,
-  #    including sparse folds. Exact ties use primary rank, then candidate order.
-  # These folds select the model family; they are not an independent final holdout.
+  # 3. Calibration tie-breaker: lowest pooled_brier_score on the inner validation slice.
+  #    Exact ties use primary rank, then candidate order.
   selection:
     candidates:
       - logistic_regression
