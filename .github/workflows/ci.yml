@@ -63,6 +63,46 @@ jobs:
           python brief/build_brief.py --dry-run
           python databricks/sync_to_supabase.py --dry-run
 
+  test-desk-postgres:
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: desk_ci_pg_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12 (matches Render PYTHON_VERSION)
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run PostgreSQL-backed desk persistence tests
+        env:
+          PGPASSWORD: desk_ci_pg_password
+        run: |
+          # Exercise libpq query-level dbname replacement in the disposable DB fixtures.
+          export DESK_TEST_DATABASE_URL="postgresql://postgres:${PGPASSWORD}@127.0.0.1:5432/postgres?dbname=postgres"
+          pytest tests/desk -v
+
   build-web:
     needs: secret-scan
     runs-on: ubuntu-latest
