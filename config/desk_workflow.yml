@@ -1,0 +1,21 @@
+# Phase 3 Risk Desk Workflow Configuration
+# Demo design thresholds only (not model calibration claims or regulatory requirements).
+# Risk factor weights and margin tier rules remain in config/risk_weights.yml.
+
+proposals:
+  # Model probability threshold for automatic removal proposal (p >= 0.80 -> 0%).
+  remove_probability: 0.80
+  # Model probability threshold for ratio cap proposal (p >= 0.60 -> cap at cut_cap_ratio_pct).
+  cut_probability: 0.60
+  # Maximum margin ratio (%) when model probability meets or exceeds cut_probability.
+  cut_cap_ratio_pct: 20
+  # Strict upper bound on model probability to allow restoring a 0% eligible ticker (p < 0.20).
+  restore_probability_below: 0.20
+  # Causal disclosure lookback window (calendar days, strictly event_date <= as_of).
+  disclosure_lookback_days: 90
+  # Maximum disclosure citations attached per ticker proposal.
+  max_disclosures_per_ticker: 5
+  # Full-market exchanges included in daily desk proposals.
+  exchanges:
+    - HOSE
+    - HNX

@@ -617,6 +617,498 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- 3b. Transactional proposal refresh, carry-over, and batch invalidation (Task 2)
+-- -----------------------------------------------------------------------------
+create or replace function public.desk_refresh_proposals(
+  p_workspace_id uuid,
+  p_run_id uuid,
+  p_rows jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_system_actor_id     constant uuid := '00000000-0000-0000-0000-000000000001'::uuid;
+  v_request_id          uuid := pg_catalog.gen_random_uuid();
+  v_ws                  public.workspaces%rowtype;
+  v_run                 public.desk_runs%rowtype;
+  v_elem                record;
+  v_row                 jsonb;
+  v_ticker              text;
+  v_exchange            text;
+  v_as_of               date;
+  v_base_policy_id      uuid;
+  v_action              text;
+  v_current_ratio       numeric(5, 2);
+  v_proposed_ratio      numeric(5, 2);
+  v_p_ineligible        numeric(10, 8);
+  v_reasons             jsonb;
+  v_expected_ratio      numeric(5, 2);
+  v_active              public.proposals%rowtype;
+  v_latest              public.proposals%rowtype;
+  v_has_active          boolean;
+  v_has_latest          boolean;
+  v_evidence_same       boolean;
+  v_new_id              uuid;
+  v_new_rev             integer;
+  v_supersedes_id       uuid;
+  v_batch               record;
+  v_sibling             record;
+  v_created_count       integer := 0;
+  v_carried_over_count  integer := 0;
+  v_superseded_count    integer := 0;
+  v_unchanged_count     integer := 0;
+  v_invalidated_batches integer := 0;
+  v_audit_events        integer := 0;
+  v_seen_tickers        text[] := array[]::text[];
+begin
+  if p_workspace_id is null or p_run_id is null or p_rows is null or jsonb_typeof(p_rows) <> 'array' then
+    raise exception 'desk_refresh_proposals requires workspace_id, run_id, and a JSON array of rows'
+      using errcode = '22023';
+  end if;
+
+  select *
+  into v_ws
+  from public.workspaces
+  where id = p_workspace_id
+  for update;
+
+  if not found then
+    raise exception 'Unknown workspace_id: %', p_workspace_id
+      using errcode = '23503';
+  end if;
+
+  if v_ws.retired_at is not null then
+    raise exception 'Cannot refresh proposals in retired workspace %', p_workspace_id
+      using errcode = '55000';
+  end if;
+
+  select *
+  into v_run
+  from public.desk_runs
+  where workspace_id = p_workspace_id
+    and id = p_run_id;
+
+  if not found then
+    raise exception 'Unknown desk_run % for workspace %', p_run_id, p_workspace_id
+      using errcode = '23503';
+  end if;
+
+  for v_elem in
+    select elem
+    from jsonb_array_elements(p_rows) as t(elem)
+    order by upper(btrim(coalesce(elem->>'ticker', '')))
+  loop
+    v_row := v_elem.elem;
+    if jsonb_typeof(v_row) <> 'object' then
+      raise exception 'Each proposal row must be a JSON object'
+        using errcode = '22023';
+    end if;
+
+    v_ticker := upper(btrim(coalesce(v_row->>'ticker', '')));
+    v_exchange := btrim(coalesce(v_row->>'exchange', ''));
+    v_as_of := coalesce((v_row->>'as_of')::date, v_run.as_of);
+    v_base_policy_id := coalesce((v_row->>'base_policy_id')::uuid, v_ws.current_policy_id);
+    v_action := btrim(coalesce(v_row->>'action', ''));
+    v_current_ratio := (v_row->>'current_ratio_pct')::numeric(5, 2);
+    v_proposed_ratio := (v_row->>'proposed_ratio_pct')::numeric(5, 2);
+    v_p_ineligible := case
+      when v_row ? 'p_ineligible_next' and v_row->'p_ineligible_next' <> 'null'::jsonb
+        then nullif(btrim(v_row->>'p_ineligible_next'), '')::numeric(10, 8)
+      else null
+    end;
+    v_reasons := coalesce(v_row->'reasons', '[]'::jsonb);
+
+    if v_ticker = '' or v_exchange = '' or v_base_policy_id is null or v_action = ''
+       or v_current_ratio is null or v_proposed_ratio is null then
+      raise exception 'Proposal row missing required fields for ticker %', coalesce(v_ticker, '<empty>')
+        using errcode = '22023';
+    end if;
+
+    if jsonb_typeof(v_reasons) <> 'array' then
+      raise exception 'Proposal reasons must be a JSON array for ticker %', v_ticker
+        using errcode = '22023';
+    end if;
+
+    if v_as_of <> v_run.as_of then
+      raise exception 'Proposal as_of % does not match desk_run as_of % for ticker %',
+        v_as_of, v_run.as_of, v_ticker
+        using errcode = '22023';
+    end if;
+
+    if v_ticker = any(v_seen_tickers) then
+      raise exception 'Duplicate ticker % in desk_refresh_proposals payload', v_ticker
+        using errcode = '22023';
+    end if;
+    v_seen_tickers := array_append(v_seen_tickers, v_ticker);
+
+    if v_ws.current_policy_id is not null and v_base_policy_id <> v_ws.current_policy_id then
+      raise exception 'Proposal base_policy_id % does not match workspace current_policy_id %',
+        v_base_policy_id, v_ws.current_policy_id
+        using errcode = '55000';
+    end if;
+
+    if not exists (
+      select 1
+      from public.policy_versions
+      where workspace_id = p_workspace_id
+        and id = v_base_policy_id
+    ) then
+      raise exception 'Unknown base_policy_id % in workspace %', v_base_policy_id, p_workspace_id
+        using errcode = '23503';
+    end if;
+
+    select pi.ratio_pct
+    into v_expected_ratio
+    from public.policy_items pi
+    where pi.workspace_id = p_workspace_id
+      and pi.policy_id = v_base_policy_id
+      and pi.ticker = v_ticker;
+
+    if not found then
+      v_expected_ratio := 0.00;
+    end if;
+
+    if v_current_ratio <> v_expected_ratio then
+      raise exception 'Proposal current_ratio_pct % for % does not match policy_items ratio %',
+        v_current_ratio, v_ticker, v_expected_ratio
+        using errcode = '22023';
+    end if;
+
+    select *
+    into v_active
+    from public.proposals
+    where workspace_id = p_workspace_id
+      and ticker = v_ticker
+      and status in ('proposed', 'decided', 'submitted')
+    for update;
+    v_has_active := found;
+
+    if v_has_active then
+      v_evidence_same := (
+        v_active.base_policy_id = v_base_policy_id
+        and v_active.exchange = v_exchange
+        and v_active.action = v_action
+        and v_active.current_ratio_pct = v_current_ratio
+        and v_active.proposed_ratio_pct = v_proposed_ratio
+        and v_active.p_ineligible_next is not distinct from v_p_ineligible
+        and v_active.reasons = v_reasons
+      );
+
+      if v_evidence_same and v_active.run_id = p_run_id and v_active.as_of = v_as_of then
+        v_unchanged_count := v_unchanged_count + 1;
+        continue;
+      end if;
+
+      if v_evidence_same then
+        update public.proposals
+        set as_of = v_as_of,
+            run_id = p_run_id,
+            updated_at = now()
+        where workspace_id = p_workspace_id
+          and id = v_active.id;
+
+        perform public.desk_append_audit(
+          p_workspace_id,
+          jsonb_build_object(
+            'entity_type', 'proposal',
+            'entity_id', v_active.id::text,
+            'action', 'proposal_carried_over',
+            'actor_id', v_system_actor_id::text,
+            'actor_role', 'system',
+            'before_state', jsonb_build_object(
+              'as_of', v_active.as_of::text,
+              'run_id', v_active.run_id::text,
+              'revision', v_active.revision,
+              'status', v_active.status
+            ),
+            'after_state', jsonb_build_object(
+              'as_of', v_as_of::text,
+              'run_id', p_run_id::text,
+              'revision', v_active.revision,
+              'status', v_active.status
+            ),
+            'reason', 'unchanged evidence carried over',
+            'request_id', v_request_id::text
+          )
+        );
+        v_carried_over_count := v_carried_over_count + 1;
+        v_audit_events := v_audit_events + 1;
+        continue;
+      end if;
+
+      -- Evidence changed: supersede existing active row, insert linked revision, invalidate affected batches.
+      update public.proposals
+      set status = 'superseded',
+          superseded_at = now(),
+          updated_at = now()
+      where workspace_id = p_workspace_id
+        and id = v_active.id;
+
+      insert into public.proposals (
+        workspace_id,
+        ticker,
+        exchange,
+        as_of,
+        revision,
+        supersedes_id,
+        base_policy_id,
+        run_id,
+        action,
+        current_ratio_pct,
+        proposed_ratio_pct,
+        p_ineligible_next,
+        reasons,
+        status
+      ) values (
+        p_workspace_id,
+        v_ticker,
+        v_exchange,
+        v_as_of,
+        v_active.revision + 1,
+        v_active.id,
+        v_base_policy_id,
+        p_run_id,
+        v_action,
+        v_current_ratio,
+        v_proposed_ratio,
+        v_p_ineligible,
+        v_reasons,
+        'proposed'
+      )
+      returning id into v_new_id;
+
+      perform public.desk_append_audit(
+        p_workspace_id,
+        jsonb_build_object(
+          'entity_type', 'proposal',
+          'entity_id', v_active.id::text,
+          'action', 'proposal_superseded',
+          'actor_id', v_system_actor_id::text,
+          'actor_role', 'system',
+          'before_state', jsonb_build_object(
+            'status', v_active.status,
+            'revision', v_active.revision,
+            'as_of', v_active.as_of::text,
+            'run_id', v_active.run_id::text
+          ),
+          'after_state', jsonb_build_object(
+            'status', 'superseded',
+            'superseded_by', v_new_id::text,
+            'new_revision', v_active.revision + 1,
+            'as_of', v_as_of::text,
+            'run_id', p_run_id::text
+          ),
+          'reason', 'evidence changed on refresh',
+          'request_id', v_request_id::text
+        )
+      );
+      v_audit_events := v_audit_events + 1;
+
+      for v_batch in
+        select b.id, b.status, b.revision
+        from public.batches b
+        join public.batch_items bi
+          on bi.workspace_id = b.workspace_id
+         and bi.batch_id = b.id
+        where b.workspace_id = p_workspace_id
+          and bi.proposal_id = v_active.id
+          and b.status in ('draft', 'submitted')
+        order by b.id
+        for update of b
+      loop
+        update public.batches
+        set status = 'invalidated',
+            revision = v_batch.revision + 1,
+            updated_at = now()
+        where workspace_id = p_workspace_id
+          and id = v_batch.id;
+
+        perform public.desk_append_audit(
+          p_workspace_id,
+          jsonb_build_object(
+            'entity_type', 'batch',
+            'entity_id', v_batch.id::text,
+            'action', 'batch_invalidated',
+            'actor_id', v_system_actor_id::text,
+            'actor_role', 'system',
+            'before_state', jsonb_build_object(
+              'status', v_batch.status,
+              'revision', v_batch.revision
+            ),
+            'after_state', jsonb_build_object(
+              'status', 'invalidated',
+              'revision', v_batch.revision + 1,
+              'superseded_proposal_id', v_active.id::text
+            ),
+            'reason', 'proposal evidence changed during refresh',
+            'request_id', v_request_id::text
+          )
+        );
+        v_invalidated_batches := v_invalidated_batches + 1;
+        v_audit_events := v_audit_events + 1;
+
+        for v_sibling in
+          select p.id, p.revision
+          from public.batch_items bi
+          join public.proposals p
+            on p.workspace_id = bi.workspace_id
+           and p.id = bi.proposal_id
+          where bi.workspace_id = p_workspace_id
+            and bi.batch_id = v_batch.id
+            and p.id <> v_active.id
+            and p.status = 'submitted'
+          order by p.id
+          for update of p
+        loop
+          update public.proposals
+          set status = 'decided',
+              updated_at = now()
+          where workspace_id = p_workspace_id
+            and id = v_sibling.id;
+
+          perform public.desk_append_audit(
+            p_workspace_id,
+            jsonb_build_object(
+              'entity_type', 'proposal',
+              'entity_id', v_sibling.id::text,
+              'action', 'proposal_returned_to_decided',
+              'actor_id', v_system_actor_id::text,
+              'actor_role', 'system',
+              'before_state', jsonb_build_object('status', 'submitted', 'revision', v_sibling.revision),
+              'after_state', jsonb_build_object(
+                'status', 'decided',
+                'revision', v_sibling.revision,
+                'invalidated_batch_id', v_batch.id::text
+              ),
+              'reason', 'containing batch invalidated by sibling evidence change',
+              'request_id', v_request_id::text
+            )
+          );
+          v_audit_events := v_audit_events + 1;
+        end loop;
+      end loop;
+
+      v_superseded_count := v_superseded_count + 1;
+      continue;
+    end if;
+
+    -- No active proposal exists for (workspace_id, ticker).
+    select *
+    into v_latest
+    from public.proposals
+    where workspace_id = p_workspace_id
+      and ticker = v_ticker
+    order by revision desc, created_at desc, id desc
+    limit 1
+    for update;
+    v_has_latest := found;
+
+    if v_has_latest and v_latest.status in ('approved', 'exported')
+       and v_latest.run_id = p_run_id and v_latest.base_policy_id = v_base_policy_id then
+      v_unchanged_count := v_unchanged_count + 1;
+      continue;
+    end if;
+
+    if v_has_latest and (v_latest.status = 'rejected' or v_latest.base_policy_id = v_base_policy_id) then
+      v_new_rev := v_latest.revision + 1;
+      v_supersedes_id := v_latest.id;
+    else
+      v_new_rev := 1;
+      v_supersedes_id := null;
+    end if;
+
+    insert into public.proposals (
+      workspace_id,
+      ticker,
+      exchange,
+      as_of,
+      revision,
+      supersedes_id,
+      base_policy_id,
+      run_id,
+      action,
+      current_ratio_pct,
+      proposed_ratio_pct,
+      p_ineligible_next,
+      reasons,
+      status
+    ) values (
+      p_workspace_id,
+      v_ticker,
+      v_exchange,
+      v_as_of,
+      v_new_rev,
+      v_supersedes_id,
+      v_base_policy_id,
+      p_run_id,
+      v_action,
+      v_current_ratio,
+      v_proposed_ratio,
+      v_p_ineligible,
+      v_reasons,
+      'proposed'
+    )
+    returning id into v_new_id;
+
+    perform public.desk_append_audit(
+      p_workspace_id,
+      jsonb_build_object(
+        'entity_type', 'proposal',
+        'entity_id', v_new_id::text,
+        'action', 'proposal_created',
+        'actor_id', v_system_actor_id::text,
+        'actor_role', 'system',
+        'before_state', case
+          when v_supersedes_id is not null then jsonb_build_object(
+            'previous_proposal_id', v_supersedes_id::text,
+            'previous_status', v_latest.status,
+            'previous_revision', v_latest.revision
+          )
+          else null
+        end,
+        'after_state', jsonb_build_object(
+          'ticker', v_ticker,
+          'exchange', v_exchange,
+          'as_of', v_as_of::text,
+          'revision', v_new_rev,
+          'supersedes_id', case when v_supersedes_id is not null then v_supersedes_id::text else null end,
+          'base_policy_id', v_base_policy_id::text,
+          'run_id', p_run_id::text,
+          'action', v_action,
+          'current_ratio_pct', v_current_ratio,
+          'proposed_ratio_pct', v_proposed_ratio,
+          'status', 'proposed'
+        ),
+        'reason', case
+          when v_has_latest and v_latest.status = 'rejected' then 'returned after batch rejection'
+          else 'daily proposal refresh'
+        end,
+        'request_id', v_request_id::text
+      )
+    );
+
+    v_created_count := v_created_count + 1;
+    v_audit_events := v_audit_events + 1;
+  end loop;
+
+  return jsonb_build_object(
+    'workspace_id', p_workspace_id::text,
+    'run_id', p_run_id::text,
+    'as_of', v_run.as_of::text,
+    'created', v_created_count,
+    'carried_over', v_carried_over_count,
+    'superseded', v_superseded_count,
+    'unchanged', v_unchanged_count,
+    'invalidated_batches', v_invalidated_batches,
+    'audit_events', v_audit_events
+  );
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- 4. Triggers (idempotent attachment; never drops immutability triggers)
 -- -----------------------------------------------------------------------------
 do $$
@@ -692,11 +1184,14 @@ alter function public.desk_reject_mutation() owner to desk_owner;
 alter function public.desk_ensure_audit_partition(uuid) owner to desk_owner;
 alter function public.desk_create_workspace_audit_partition() owner to desk_owner;
 alter function public.desk_append_audit(uuid, jsonb) owner to desk_owner;
+alter function public.desk_refresh_proposals(uuid, uuid, jsonb) owner to desk_owner;
 
 revoke all on function public.desk_reject_mutation() from public, anon, authenticated, service_role;
 revoke all on function public.desk_ensure_audit_partition(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.desk_create_workspace_audit_partition() from public, anon, authenticated, service_role;
 revoke all on function public.desk_append_audit(uuid, jsonb) from public, anon, authenticated, service_role;
+revoke all on function public.desk_refresh_proposals(uuid, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.desk_refresh_proposals(uuid, uuid, jsonb) to service_role;
 
 alter table public.workspaces        owner to desk_owner;
 alter table public.workspace_members owner to desk_owner;

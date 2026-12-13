@@ -338,11 +338,12 @@ class PolicyVersion(DeskModel):
 
 
 class PolicyItem(DeskModel):
-    workspace_id: UUID
-    policy_id: UUID
+    workspace_id: UUID | None = None
+    policy_id: UUID | None = None
     exchange: ExchangeCode
     ticker: str
     ratio_pct: Decimal
+    reasons: list[dict[str, Any]] = Field(default_factory=list)
 
     @field_validator("ticker")
     @classmethod
@@ -371,6 +372,53 @@ class PolicySnapshot(DeskModel):
                 raise ValueError(f"Duplicate ticker in PolicySnapshot: {item.ticker}")
             seen.add(item.ticker)
         return self
+
+
+class ProposalDraft(DeskModel):
+    ticker: str
+    exchange: ExchangeCode
+    as_of: date
+    base_policy_id: UUID
+    action: ProposalAction
+    current_ratio_pct: Decimal
+    proposed_ratio_pct: Decimal
+    p_ineligible_next: Decimal | None = None
+    reasons: list[dict[str, Any]] = Field(default_factory=list)
+    evidence_hash: str
+
+    @field_validator("ticker")
+    @classmethod
+    def _norm_ticker(cls, v: str) -> str:
+        return validate_ticker(v)
+
+    @field_validator("current_ratio_pct", "proposed_ratio_pct", mode="before")
+    @classmethod
+    def _valid_ratio(cls, v: Any) -> Decimal:
+        return validate_ratio_pct(v)
+
+    @field_validator("p_ineligible_next", mode="before")
+    @classmethod
+    def _valid_prob(cls, v: Any) -> Decimal | None:
+        return validate_probability(v)
+
+    @field_validator("evidence_hash")
+    @classmethod
+    def _non_empty_hash(cls, v: str) -> str:
+        return _non_empty_text(v, "evidence_hash")
+
+    def to_rpc_row(self) -> dict[str, Any]:
+        """Serialize into a canonical JSON-compatible payload for ``desk_refresh_proposals``."""
+        return {
+            "ticker": self.ticker,
+            "exchange": self.exchange,
+            "as_of": self.as_of.isoformat(),
+            "base_policy_id": str(self.base_policy_id),
+            "action": self.action.value,
+            "current_ratio_pct": f"{self.current_ratio_pct:.2f}",
+            "proposed_ratio_pct": f"{self.proposed_ratio_pct:.2f}",
+            "p_ineligible_next": None if self.p_ineligible_next is None else f"{self.p_ineligible_next:.8f}",
+            "reasons": self.reasons,
+        }
 
 
 class Proposal(DeskModel):
