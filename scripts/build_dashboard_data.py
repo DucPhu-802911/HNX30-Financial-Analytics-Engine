@@ -1178,8 +1178,21 @@ def build_legacy_dashboard_bundle(
     return bundle
 
 
+def refresh_marginability_bundle(bundle_output: Path | str = DEFAULT_BUNDLE_PATH) -> Dict[str, Any]:
+    """Rebuild marginability at the existing dashboard date without rewriting unrelated artifacts."""
+    path = Path(bundle_output)
+    bundle = json.loads(path.read_text(encoding="utf-8"))
+    bundle["marginability"] = build_marginability_bundle_payload(as_of=bundle["meta"]["as_of_date"])
+    _write_bundle(bundle, path)
+    return bundle
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build dashboard bundle, validation report and morning brief.")
+    parser.add_argument(
+        "--marginability-only", action="store_true",
+        help="Refresh marginability at the existing bundle as_of_date using local data and the trained model.",
+    )
     parser.add_argument(
         "--use-llm",
         action="store_true",
@@ -1205,6 +1218,12 @@ if __name__ == "__main__":
         help="With --merge-live: splice tickers whose overlap ratio is a constant corporate-action factor.",
     )
     cli_args = parser.parse_args()
+    if cli_args.marginability_only:
+        if cli_args.merge_live or cli_args.use_llm:
+            parser.error("--marginability-only cannot be combined with --merge-live or --use-llm")
+        refreshed = refresh_marginability_bundle()
+        print(f"[OK] Refreshed marginability -> {DEFAULT_BUNDLE_PATH} | as_of={refreshed['meta']['as_of_date']}")
+        raise SystemExit(0)
     if cli_args.merge_live:
         maybe_merge_live(
             PROJECT_ROOT / "hnx30_daily_prices.csv",

@@ -468,3 +468,184 @@ def test_production_eval_and_artifact_invariants_if_present() -> None:
                 assert fold["excluded_from_average"] is True
             else:
                 assert fold["excluded_from_average"] is False
+
+
+def test_select_winning_model_config_driven_rule_and_tie_band() -> None:
+    """Config-driven model selection picks highest macro PR-AUC outside tie_band and lower Brier inside tie_band."""
+    from risk.marginability.train import select_winning_model
+
+    cfg = load_marginability_config()
+    sel_cfg = cfg["models"]["selection"]
+    assert sel_cfg["primary_metric"] == "macro_pr_auc"
+    assert sel_cfg["tie_breaker_metric"] == "pooled_brier_score"
+    assert float(sel_cfg["tie_band"]) > 0.0
+
+    def _summary(lr_pr: float, lr_brier: float, hgb_pr: float, hgb_brier: float) -> dict[str, object]:
+        return {
+            "models": {
+                "logistic_regression": {
+                    "display_name": "Baseline (c): Logistic Regression",
+                    "macro_pr_auc": lr_pr,
+                    "macro_precision_at_k": 0.2177,
+                    "pooled_brier_score": lr_brier,
+                },
+                "hist_gradient_boosting": {
+                    "display_name": "Model: HistGradientBoosting",
+                    "macro_pr_auc": hgb_pr,
+                    "macro_precision_at_k": 0.2145,
+                    "pooled_brier_score": hgb_brier,
+                },
+            }
+        }
+
+    # Case 1: LR beats HGB outside tie_band (0.3136 vs 0.2840, margin 0.0296 > 0.01) -> LR wins
+    res1 = select_winning_model(_summary(0.3136, 0.0293, 0.2840, 0.0279), cfg)
+    assert res1["selected_model"] == "logistic_regression"
+    assert res1["decided_by"] == "primary_metric"
+    assert res1["primary_margin"] == pytest.approx(0.0296, abs=1e-6)
+
+    # Case 2: HGB beats LR outside tie_band -> HGB wins
+    res2 = select_winning_model(_summary(0.2800, 0.0250, 0.3200, 0.0290), cfg)
+    assert res2["selected_model"] == "hist_gradient_boosting"
+    assert res2["decided_by"] == "primary_metric"
+
+    # Case 3: Within tie_band (0.2900 vs 0.2840, margin 0.0060 <= 0.01) -> lower pooled Brier wins (HGB)
+    res3 = select_winning_model(_summary(0.2900, 0.0310, 0.2840, 0.0279), cfg)
+    assert res3["selected_model"] == "hist_gradient_boosting"
+    assert res3["decided_by"] == "tie_breaker_calibration"
+    assert set(res3["within_tie_band"]) == {"logistic_regression", "hist_gradient_boosting"}
+
+    # Case 4: Within tie_band, LR better calibrated -> LR wins
+    res4 = select_winning_model(_summary(0.2860, 0.0250, 0.2900, 0.0290), cfg)
+    assert res4["selected_model"] == "logistic_regression"
+    assert res4["decided_by"] == "tie_breaker_calibration"
+
+
+def test_logistic_regression_prior_odds_calibration_and_uncalibrated_flag(tmp_path: Path) -> None:
+    """Calibrated class-balanced LR fixes Brier while preserving macro PR-AUC; uncalibrated mode labels scores honestly."""
+    schedule = [
+        ("HNX", date(2021, 1, 8), date(2021, 4, 8), 3),
+        ("HNX", date(2021, 4, 8), date(2021, 7, 8), 3),
+        ("HNX", date(2021, 7, 8), date(2021, 10, 8), 3),
+        ("HNX", date(2021, 10, 8), date(2022, 1, 8), 3),
+        ("HOSE", date(2022, 1, 5), date(2022, 4, 5), 3),
+        ("HNX", date(2022, 1, 8), date(2022, 4, 14), 3),
+        ("HOSE", date(2022, 4, 5), date(2022, 7, 4), 3),
+    ]
+    feats, lbls = _make_synthetic_panel(schedule, n_per_fold=60, seed=55)
+    # Add overlapping noise across numeric features so classes are realistically non-separable (raw balanced LR has high Brier)
+    rng = np.random.default_rng(101)
+    y_vec = lbls["newly_added_next"].to_numpy(dtype=float)
+    for col in feats.columns:
+        if col in ("as_of", "exchange", "ticker", "risk_tier"):
+            continue
+        feats[col] = rng.normal(0.0, 1.0, size=len(feats)) + (0.6 * y_vec if col == "vol_20d" else 0.0)
+    feats["risk_tier"] = np.where(feats["vol_20d"] > 0.5, "D", "B")
+
+    cfg_cal = load_marginability_config()
+    cfg_cal["validation"]["min_train_decision_dates"] = 4
+    cfg_cal["validation"]["review_budget_top_k"] = 5
+    cfg_cal["models"]["logistic_regression_calibration"] = {"enabled": True, "method": "prior_odds"}
+
+    cfg_uncal = load_marginability_config()
+    cfg_uncal["validation"]["min_train_decision_dates"] = 4
+    cfg_uncal["validation"]["review_budget_top_k"] = 5
+    cfg_uncal["models"]["logistic_regression_calibration"] = {"enabled": False, "method": "none"}
+
+    wf_cal = walk_forward(feats, lbls, cfg_cal)
+    wf_uncal = walk_forward(feats, lbls, cfg_uncal)
+
+    lr_cal = wf_cal["summary"]["models"]["logistic_regression"]
+    lr_uncal = wf_uncal["summary"]["models"]["logistic_regression"]
+
+    # Strictly monotone per-fold calibration preserves macro PR-AUC exactly while sharply improving Brier
+    assert lr_cal["macro_pr_auc"] == pytest.approx(lr_uncal["macro_pr_auc"], abs=1e-6)
+    assert lr_cal["pooled_brier_score"] < lr_uncal["pooled_brier_score"]
+    assert abs(lr_cal["mean_pred_prob"] - wf_cal["summary"]["base_rate"]) < abs(
+        lr_uncal["mean_pred_prob"] - wf_uncal["summary"]["base_rate"]
+    )
+
+    # Final calibrated LR bundle round-trips via joblib and carries explicit calibration metadata
+    b_cal = train_final(feats, lbls, cfg_cal, output_path=tmp_path / "lr_cal.joblib", model_type="logistic_regression")
+    loaded_cal = joblib.load(tmp_path / "lr_cal.joblib")
+    assert loaded_cal["model_type"] == "logistic_regression"
+    assert loaded_cal["probability_calibrated"] is True
+    assert loaded_cal["calibration_method"] == "prior_odds"
+    assert loaded_cal["score_semantics"] == "calibrated_probability"
+    assert b_cal["model_type"] == "logistic_regression"
+
+    # Uncalibrated LR explicitly labels its outputs as uncalibrated scores
+    b_uncal = train_final(feats, lbls, cfg_uncal, output_path=tmp_path / "lr_uncal.joblib", model_type="logistic_regression")
+    assert b_uncal["model_type"] == "logistic_regression"
+    assert b_uncal["probability_calibrated"] is False
+    assert b_uncal["score_semantics"] == "uncalibrated_score"
+
+
+def test_run_training_pipeline_ships_selected_winner_and_renders_selection_paragraph(tmp_path: Path) -> None:
+    """run_training_pipeline applies the config selection rule, ships the winner, and documents it in Section 6."""
+    import json
+    from risk.marginability.labels import save_labels
+    from risk.marginability.train import run_training_pipeline
+
+    schedule = [
+        ("HNX", date(2021, 1, 8), date(2021, 4, 8), 5),
+        ("HNX", date(2021, 4, 8), date(2021, 7, 8), 5),
+        ("HNX", date(2021, 7, 8), date(2021, 10, 8), 5),
+        ("HNX", date(2021, 10, 8), date(2022, 1, 8), 5),
+        ("HOSE", date(2022, 1, 5), date(2022, 4, 5), 5),
+        ("HNX", date(2022, 1, 8), date(2022, 4, 14), 5),
+    ]
+    feats, lbls = _make_synthetic_panel(schedule, n_per_fold=30, seed=99)
+
+    feats_path = tmp_path / "features.parquet"
+    labels_path = tmp_path / "labels.csv"
+    audit_path = tmp_path / "audit.json"
+    model_path = tmp_path / "marginability.joblib"
+    eval_path = tmp_path / "eval.json"
+    report_path = tmp_path / "validation_report.md"
+
+    feats.to_parquet(feats_path, index=False)
+    save_labels(lbls, labels_path)
+    audit_path.write_text(json.dumps({}), encoding="utf-8")
+    report_path.write_text("# Report\n\n## 6. Known Limitations & Survivorship Disclosure\n\n1. Caveat.\n", encoding="utf-8")
+
+    eval_payload, bundle = run_training_pipeline(
+        features_path=feats_path,
+        labels_path=labels_path,
+        audit_path=audit_path,
+        model_output_path=model_path,
+        eval_output_path=eval_path,
+        report_path=report_path,
+    )
+
+    assert "model_selection" in eval_payload
+    winner = eval_payload["model_selection"]["selected_model"]
+    assert winner in ("logistic_regression", "hist_gradient_boosting")
+    assert bundle["model_type"] == winner
+    assert eval_payload["model_artifact"]["model_type"] == winner
+
+    report_text = report_path.read_text(encoding="utf-8")
+    assert "### Model Selection" in report_text
+    assert "macro_pr_auc" in report_text or "Macro PR-AUC" in report_text
+    assert winner in report_text or eval_payload["model_selection"]["selected_display_name"] in report_text
+
+
+def test_shipped_model_eval_and_dashboard_agree_on_selection() -> None:
+    import json
+    from risk.marginability.train import compute_config_hash, select_winning_model
+
+    cfg = load_marginability_config()
+    payload = json.loads((REPO_ROOT / "data/marginability_eval.json").read_text(encoding="utf-8"))
+    bundle = joblib.load(REPO_ROOT / "models/marginability.joblib")
+    dashboard = json.loads((REPO_ROOT / "web/public/data/dashboard_bundle.json").read_text(encoding="utf-8"))
+    selection = select_winning_model(payload["primary"]["summary"], cfg)
+    assert payload["model_selection"] == selection
+    assert bundle["model_type"] == selection["selected_model"]
+    summary = dashboard["marginability"]["eval_summary"]
+    assert summary["selected_model"] == bundle["model_type"]
+    for key in ("config_hash", "probability_calibrated", "calibration_method", "score_semantics"):
+        assert summary[key] == payload["model_artifact"][key] == bundle[key]
+    assert bundle["config_hash"] == compute_config_hash(cfg)
+    assert bundle["trained_max_next_announce_date"] <= dashboard["marginability"]["as_of"]
+    if bundle["model_type"] == "logistic_regression":
+        assert bundle["probability_calibrated"] or bundle["score_semantics"] == "uncalibrated_score"

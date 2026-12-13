@@ -624,10 +624,26 @@ export interface MarginabilityExchangeEval {
   models: MarginabilityModelMetric[];
 }
 
+export interface MarginabilityModelSelection {
+  selected_model: string;
+  selected_display_name: string;
+  decided_by: string;
+  primary_metric: string;
+  tie_band: number;
+  tie_breaker_metric: string;
+  primary_margin: number | null;
+  within_tie_band: string[];
+}
+
 export interface MarginabilityEvalSummary {
   target: string;
   config_hash: string;
   label_maturity_rule: string;
+  selected_model?: string;
+  probability_calibrated?: boolean;
+  calibration_method?: string;
+  score_semantics?: 'calibrated_probability' | 'uncalibrated_score' | string;
+  model_selection?: MarginabilityModelSelection;
   review_budget_top_k: number;
   folds_evaluated: number;
   folds_included: number;

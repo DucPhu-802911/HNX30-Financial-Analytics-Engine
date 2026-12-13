@@ -98,10 +98,32 @@ baselines:
 
 models:
   max_artifact_mb: 5.0
+  # Explicit, config-driven model selection rule applied to walk-forward test folds:
+  # 1. Primary criterion: highest macro_pr_auc on included folds (>= min_fold_positives).
+  # 2. Tie band: candidates within tie_band of the top macro_pr_auc are treated as tied on ranking.
+  # 3. Calibration tie-breaker: lowest pooled_brier_score across all evaluated folds,
+  #    including sparse folds. Exact ties use primary rank, then candidate order.
+  # These folds select the model family; they are not an independent final holdout.
+  selection:
+    candidates:
+      - logistic_regression
+      - hist_gradient_boosting
+    primary_metric: "macro_pr_auc"
+    primary_higher_is_better: true
+    tie_band: 0.01
+    tie_breaker_metric: "pooled_brier_score"
+    tie_breaker_lower_is_better: true
   logistic_regression:
     C: 1.0
     max_iter: 1000
     class_weight: "balanced"
+  # Post-hoc prior-odds calibration for class_weight="balanced" Logistic Regression.
+  # Uses strictly the training fold positive base rate pi: logit_cal = logit_bal - log((1 - pi) / pi).
+  # Preserves within-fold ranking. This prior-shift correction assumes class weighting
+  # changes only prior odds; it does not guarantee empirical calibration out of sample.
+  logistic_regression_calibration:
+    enabled: true
+    method: "prior_odds"
   hist_gradient_boosting:
     max_iter: 200
     max_depth: 4

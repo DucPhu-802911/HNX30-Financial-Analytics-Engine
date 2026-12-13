@@ -343,6 +343,44 @@ def compute_calibration_bins(
     return bins_out
 
 
+class PriorCalibratedClassifier:
+    """Strictly causal Bayes prior-odds calibrator for class-balanced binary classifiers.
+
+    Subtracts `log((1 - pi) / pi)` using only the training prevalence `pi`.
+    This assumes weighting changes only prior odds; regularization and model
+    misspecification can leave residual calibration error on unseen data.
+    """
+
+    def __init__(self, estimator: Any, *, method: str = "prior_odds") -> None:
+        self.estimator = estimator
+        self.method = str(method).strip().lower()
+        self.prior_rate_: float = 0.5
+        self.logit_offset_: float = 0.0
+        self.classes_: np.ndarray = np.array([0, 1], dtype=int)
+
+    def fit(self, X: pd.DataFrame | np.ndarray, y: np.ndarray | Sequence[int]) -> "PriorCalibratedClassifier":
+        y_arr = np.asarray(y, dtype=int)
+        self.estimator.fit(X, y_arr)
+        pi = float(np.clip(np.mean(y_arr), 1e-6, 1.0 - 1e-6)) if len(y_arr) > 0 else 0.5
+        self.prior_rate_ = pi
+        if self.method == "prior_odds":
+            self.logit_offset_ = float(np.log((1.0 - pi) / pi))
+        else:
+            self.logit_offset_ = 0.0
+        self.classes_ = np.array([0, 1], dtype=int)
+        return self
+
+    def predict_proba(self, X: pd.DataFrame | np.ndarray) -> np.ndarray:
+        if hasattr(self.estimator, "decision_function"):
+            z = np.asarray(self.estimator.decision_function(X), dtype=float)
+        else:
+            p_raw = np.clip(self.estimator.predict_proba(X)[:, 1].astype(float), 1e-12, 1.0 - 1e-12)
+            z = np.log(p_raw / (1.0 - p_raw))
+        z_cal = np.clip(z - self.logit_offset_, -500.0, 500.0)
+        p1 = 1.0 / (1.0 + np.exp(-z_cal))
+        return np.column_stack([1.0 - p1, p1])
+
+
 def _build_lr_pipeline(cfg: Mapping[str, Any]) -> Pipeline:
     models_cfg = cfg.get("models") or {}
     lr_cfg = dict(models_cfg.get("logistic_regression") or {})
@@ -360,6 +398,127 @@ def _build_lr_pipeline(cfg: Mapping[str, Any]) -> Pipeline:
             ("clf", LogisticRegression(**lr_cfg)),
         ]
     )
+
+
+def _build_lr_estimator(cfg: Mapping[str, Any]) -> tuple[Any, bool, str]:
+    """Build Logistic Regression estimator plus `(probability_calibrated, calibration_method)` flags."""
+    models_cfg = cfg.get("models") or {}
+    lr_cfg = models_cfg.get("logistic_regression") or {}
+    cal_cfg = models_cfg.get("logistic_regression_calibration") or {}
+    cal_enabled = bool(cal_cfg.get("enabled", False))
+    cal_method = str(cal_cfg.get("method", "none")).strip().lower()
+    class_weight = lr_cfg.get("class_weight")
+
+    pipe = _build_lr_pipeline(cfg)
+    if cal_enabled and cal_method == "prior_odds":
+        if str(class_weight).strip().lower() == "balanced":
+            return PriorCalibratedClassifier(pipe, method="prior_odds"), True, "prior_odds"
+        # Unweighted LR already models empirical log-odds natively
+        return pipe, True, "native_log_loss"
+    if str(class_weight).strip().lower() != "balanced":
+        return pipe, True, "native_log_loss"
+    return pipe, False, "none"
+
+
+def select_winning_model(
+    summary: Mapping[str, Any],
+    cfg: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Apply the config-driven model selection rule on walk-forward included-fold test metrics.
+
+    Rule (`config/marginability_model.yml` -> `models.selection`):
+      1. Compare configured candidate models on `primary_metric` (default `macro_pr_auc`, higher is better).
+      2. Candidates within `tie_band` of the best `primary_metric` are treated as tied on ranking.
+      3. Among tied candidates, pick the best-calibrated model by `tie_breaker_metric`
+         (default `pooled_brier_score`, lower is better).
+    """
+    model_cfg = dict(cfg) if cfg is not None else load_marginability_config()
+    sel_cfg = (model_cfg.get("models") or {}).get("selection") or {}
+
+    candidates = [
+        str(c).strip()
+        for c in (sel_cfg.get("candidates") or ("logistic_regression", "hist_gradient_boosting"))
+    ]
+    primary_metric = str(sel_cfg.get("primary_metric", "macro_pr_auc"))
+    primary_higher = bool(sel_cfg.get("primary_higher_is_better", True))
+    tie_band = float(sel_cfg.get("tie_band", 0.01))
+    tie_metric = str(sel_cfg.get("tie_breaker_metric", "pooled_brier_score"))
+    tie_lower = bool(sel_cfg.get("tie_breaker_lower_is_better", True))
+
+    models_map = summary.get("models") or {}
+    valid: list[tuple[str, float, float | None]] = []
+    for c in candidates:
+        ms = models_map.get(c)
+        if not isinstance(ms, Mapping):
+            continue
+        p_val = ms.get(primary_metric)
+        if p_val is None or not np.isfinite(float(p_val)):
+            continue
+        t_val_raw = ms.get(tie_metric)
+        t_val = float(t_val_raw) if (t_val_raw is not None and np.isfinite(float(t_val_raw))) else None
+        valid.append((c, float(p_val), t_val))
+
+    if not valid:
+        raise ValueError(f"No valid candidate models with finite {primary_metric!r} in evaluation summary")
+
+    ordered_primary = sorted(
+        valid,
+        key=lambda item: (-item[1] if primary_higher else item[1], candidates.index(item[0])),
+    )
+    best_primary = ordered_primary[0][1]
+    within_tie = [
+        item
+        for item in ordered_primary
+        if ((best_primary - item[1]) if primary_higher else (item[1] - best_primary)) <= tie_band + 1e-12
+    ]
+
+    if len(within_tie) == 1:
+        winner = within_tie[0][0]
+        decided_by = "primary_metric"
+    else:
+        def _tie_key(item: tuple[str, float, float | None]) -> tuple[float, float, int]:
+            c_name, p_val, t_val = item
+            if t_val is None:
+                t_score = float("inf")
+            else:
+                t_score = t_val if tie_lower else -t_val
+            p_score = -p_val if primary_higher else p_val
+            return (t_score, p_score, candidates.index(c_name))
+
+        winner = min(within_tie, key=_tie_key)[0]
+        decided_by = "tie_breaker_calibration"
+
+    primary_margin = (
+        round(abs(ordered_primary[0][1] - ordered_primary[1][1]), 6)
+        if len(ordered_primary) >= 2
+        else None
+    )
+
+    candidate_metrics: dict[str, dict[str, Any]] = {}
+    for c in candidates:
+        ms = models_map.get(c)
+        if isinstance(ms, Mapping):
+            candidate_metrics[c] = {
+                "display_name": ms.get("display_name", MODEL_DISPLAY_NAMES.get(c, c)),
+                "macro_pr_auc": ms.get("macro_pr_auc"),
+                "macro_precision_at_k": ms.get("macro_precision_at_k"),
+                "pooled_brier_score": ms.get("pooled_brier_score"),
+            }
+
+    return {
+        "selected_model": winner,
+        "selected_display_name": MODEL_DISPLAY_NAMES.get(winner, winner),
+        "decided_by": decided_by,
+        "primary_metric": primary_metric,
+        "primary_higher_is_better": primary_higher,
+        "tie_band": tie_band,
+        "tie_breaker_metric": tie_metric,
+        "tie_breaker_lower_is_better": tie_lower,
+        "candidates": candidates,
+        "within_tie_band": [item[0] for item in within_tie],
+        "primary_margin": primary_margin,
+        "candidate_metrics": candidate_metrics,
+    }
 
 
 def _select_hgb_params(
@@ -684,9 +843,9 @@ def walk_forward(
         p_pub = score_published_rule(test_df, model_cfg, invert=invert_baselines)
 
         # Baseline (c): LogisticRegression on median-imputed + standardised features (fit strictly on train)
-        lr_pipe = _build_lr_pipeline(model_cfg)
-        lr_pipe.fit(X_train, y_train)
-        p_lr = lr_pipe.predict_proba(X_test)[:, 1]
+        lr_est, _, _ = _build_lr_estimator(model_cfg)
+        lr_est.fit(X_train, y_train)
+        p_lr = lr_est.predict_proba(X_test)[:, 1]
 
         # Primary ML Model: HistGradientBoosting with hyper-parameters chosen strictly on training window
         hgb_params = _select_hgb_params(train_df, X_train, y_train, model_cfg)
@@ -784,8 +943,9 @@ def train_final(
     output_path: Path | str | None = DEFAULT_MODEL_PATH,
     target_col: str = "newly_added_next",
     max_as_of_cutoff: date | None = None,
+    model_type: str | None = None,
 ) -> dict[str, Any]:
-    """Train the final HistGradientBoosting model bundle on all matured historical rows and save to joblib."""
+    """Train the selected production model bundle on all matured historical rows and save to joblib."""
     model_cfg = dict(cfg) if cfg is not None else load_marginability_config()
     val_cfg = model_cfg.get("validation") or {}
     models_cfg = model_cfg.get("models") or {}
@@ -803,18 +963,37 @@ def train_final(
     if len(np.unique(y)) < 2:
         raise ValueError(f"Final training set has single class for target={target_col!r}")
 
-    selected_params = _select_hgb_params(panel, X, y, model_cfg)
-    selected_params["random_state"] = seed
+    chosen_type = str(model_type or "hist_gradient_boosting").strip()
 
-    clf = HistGradientBoostingClassifier(**selected_params)
-    clf.fit(X, y)
+    if chosen_type == "logistic_regression":
+        clf, prob_calibrated, cal_method = _build_lr_estimator(model_cfg)
+        clf.fit(X, y)
+        selected_params: dict[str, Any] = dict(models_cfg.get("logistic_regression") or {})
+        selected_params["random_state"] = seed
+        selected_params["calibration_method"] = cal_method
+        if isinstance(clf, PriorCalibratedClassifier):
+            selected_params["prior_rate"] = round(float(clf.prior_rate_), 6)
+    elif chosen_type == "hist_gradient_boosting":
+        selected_params = _select_hgb_params(panel, X, y, model_cfg)
+        selected_params["random_state"] = seed
+        clf = HistGradientBoostingClassifier(**selected_params)
+        clf.fit(X, y)
+        prob_calibrated = True
+        cal_method = "native_log_loss"
+    else:
+        raise ValueError(f"Unsupported model_type={chosen_type!r}; expected 'logistic_regression' or 'hist_gradient_boosting'")
+
+    score_semantics = "calibrated_probability" if prob_calibrated else "uncalibrated_score"
 
     medians = {col: (float(X[col].median()) if X[col].notna().any() else 0.0) for col in feature_names}
     stds = {col: (float(X[col].std(ddof=0)) if X[col].notna().any() else 0.0) for col in feature_names}
 
     bundle: dict[str, Any] = {
         "model": clf,
-        "model_type": "hist_gradient_boosting",
+        "model_type": chosen_type,
+        "probability_calibrated": bool(prob_calibrated),
+        "calibration_method": cal_method,
+        "score_semantics": score_semantics,
         "model_version": str(model_cfg.get("model_version", "0.1.0")),
         "target": target_col,
         "feature_names": feature_names,
@@ -912,6 +1091,10 @@ def render_marginability_validation_section(
     skipped_warm = primary.get("skipped_warmup_folds") or []
     secondary = eval_payload.get("secondary")
     model_meta = eval_payload.get("model_artifact") or {}
+    model_sel = eval_payload.get("model_selection") or {}
+    selected_model = str(
+        model_sel.get("selected_model") or model_meta.get("model_type") or "hist_gradient_boosting"
+    )
     top_k = int(summ.get("review_budget_top_k", 20))
 
     lines: list[str] = [
@@ -939,8 +1122,12 @@ def render_marginability_validation_section(
     ]
     if model_meta:
         size_kb = float(model_meta.get("artifact_size_bytes", 0)) / 1024.0
+        cal_method = str(model_meta.get("calibration_method", "native_log_loss"))
+        score_sem = str(model_meta.get("score_semantics", "calibrated_probability"))
         lines.append(
-            f"- **Production Artifact**: `models/marginability.joblib` (`model_version={model_meta.get('model_version', '0.1.0')}`, "
+            f"- **Production Artifact**: `models/marginability.joblib` (`model_type={model_meta.get('model_type', selected_model)}`, "
+            f"`calibration={cal_method}`, `score_semantics={score_sem}`, "
+            f"`model_version={model_meta.get('model_version', '0.1.0')}`, "
             f"`{size_kb:.1f} KB` <= 5.0 MB limit, trained on **{model_meta.get('trained_on_rows', 0):,}** rows / "
             f"**{model_meta.get('trained_on_positives', 0)}** positives, `config_hash={str(model_meta.get('config_hash', ''))[:12]}`)."
         )
@@ -978,6 +1165,58 @@ def render_marginability_validation_section(
         ["---", "---:", "---:", "---:", "---:", "---:", "---:", "---:", "---:"],
         overall_rows,
     )
+
+    # Model selection rule & outcome paragraph (strictly from config + data/marginability_eval.json)
+    if model_sel:
+        tie_band = float(model_sel.get("tie_band", 0.01))
+        margin = model_sel.get("primary_margin")
+        decided_by = str(model_sel.get("decided_by", "primary_metric"))
+        lr_ms = (summ.get("models") or {}).get("logistic_regression") or {}
+        hgb_ms = (summ.get("models") or {}).get("hist_gradient_boosting") or {}
+        cal_method = str(model_meta.get("calibration_method", "prior_odds" if selected_model == "logistic_regression" else "native_log_loss"))
+        prob_cal = bool(model_meta.get("probability_calibrated", True))
+        if decided_by == "tie_breaker_calibration":
+            decision_clause = (
+                f"Because the Macro PR-AUC gap (**{_fmt_num(margin)}**) lies within the **{tie_band:.4f}** tie band, "
+                f"the tie-breaker selects the better-calibrated model by lowest Pooled Brier score: "
+                f"**{MODEL_DISPLAY_NAMES.get(selected_model, selected_model)}** (`{selected_model}`)."
+            )
+        else:
+            decision_clause = (
+                f"Because the Macro PR-AUC advantage (**{_fmt_num(margin)}**) exceeds the **{tie_band:.4f}** tie band, "
+                f"**{MODEL_DISPLAY_NAMES.get(selected_model, selected_model)}** (`{selected_model}`) wins on the primary "
+                f"criterion and is shipped as `models/marginability.joblib`."
+            )
+        if selected_model == "logistic_regression":
+            cal_clause = (
+                "Prior-odds calibration subtracts `log((1 - pi) / pi)` using only each training fold's prevalence "
+                f"(`calibration_method={cal_method}`); the final fit uses its matured training rows. "
+                "This preserves within-fold ranking but assumes a prior shift and does not guarantee empirical calibration."
+                if prob_cal
+                else "Calibration is disabled in config, so its bundle outputs are explicitly labelled `uncalibrated_score`."
+            )
+        else:
+            cal_clause = (
+                f"It uses native log-loss probabilities (`calibration_method={cal_method}`); "
+                "log-loss training alone does not guarantee empirical calibration."
+            )
+        lines += [
+            "",
+            "### Model Selection",
+            "",
+            f"Selection is governed by `config/marginability_model.yml` (`models.selection`): candidate ML models "
+            f"(`logistic_regression`, `hist_gradient_boosting`) are ranked on included-fold **Macro PR-AUC** "
+            f"(`primary_metric=macro_pr_auc`), with a **{tie_band:.4f}** tie band broken by lowest **Pooled Brier** "
+            f"across all evaluated folds, including sparse folds (`tie_breaker_metric=pooled_brier_score`). "
+            f"On the {summ['folds_included']} included walk-forward folds, "
+            f"Logistic Regression achieves Macro PR-AUC **{_fmt_num(lr_ms.get('macro_pr_auc'))}** "
+            f"(Macro P@{top_k} **{_fmt_pct(lr_ms.get('macro_precision_at_k'))}**, Pooled Brier "
+            f"**{_fmt_num(lr_ms.get('pooled_brier_score'))}**) versus HistGradientBoosting Macro PR-AUC "
+            f"**{_fmt_num(hgb_ms.get('macro_pr_auc'))}** (Macro P@{top_k} "
+            f"**{_fmt_pct(hgb_ms.get('macro_precision_at_k'))}**, Pooled Brier "
+            f"**{_fmt_num(hgb_ms.get('pooled_brier_score'))}**). {decision_clause} {cal_clause} "
+            "These folds select the model family and are not an independent final holdout; HGB tuning remains inside training windows.",
+        ]
 
     # Per-exchange tables
     lines += ["", "### Per-Exchange Walk-Forward Results (HOSE vs HNX)", ""]
@@ -1021,11 +1260,13 @@ def render_marginability_validation_section(
         )
         lines.append("")
 
-    # Calibration table for HistGradientBoosting
-    hgb_cal = summ["models"]["hist_gradient_boosting"].get("calibration_bins") or []
-    if hgb_cal:
+    # Calibration table for the selected / shipped model
+    cal_model_key = selected_model if selected_model in (summ.get("models") or {}) else "hist_gradient_boosting"
+    cal_model_label = "Logistic Regression" if cal_model_key == "logistic_regression" else "HistGradientBoosting"
+    sel_cal = summ["models"][cal_model_key].get("calibration_bins") or []
+    if sel_cal:
         lines += [
-            "### Calibration Reliability (Pooled Test Predictions — HistGradientBoosting)",
+            f"### Calibration Reliability (Pooled Test Predictions: {cal_model_label})",
             "",
         ]
         lines += _fmt_md_table(
@@ -1040,7 +1281,7 @@ def render_marginability_validation_section(
                     _fmt_pct(b["mean_predicted_prob"]),
                     _fmt_pct(b["observed_rate"]),
                 ]
-                for b in hgb_cal
+                for b in sel_cal
             ],
         )
         lines.append("")
@@ -1050,12 +1291,14 @@ def render_marginability_validation_section(
         "### Per-Quarter Walk-Forward Breakdown",
         "",
     ]
+    sel_short = "LR" if cal_model_key == "logistic_regression" else "HGB"
     q_rows = []
     for f in folds:
         m_tier = f["models"]["tier_rule"]
         m_pub = f["models"]["published_rule"]
         m_lr = f["models"]["logistic_regression"]
         m_hgb = f["models"]["hist_gradient_boosting"]
+        m_sel = f["models"][cal_model_key]
         status = "EXCL (<3 pos)" if f["excluded_from_average"] else "INC"
         q_rows.append(
             [
@@ -1070,8 +1313,8 @@ def render_marginability_validation_section(
                 _fmt_num(m_pub["pr_auc"], 3),
                 _fmt_num(m_lr["pr_auc"], 3),
                 _fmt_num(m_hgb["pr_auc"], 3),
-                _fmt_pct(m_hgb["precision_at_k"], 1),
-                _fmt_pct(m_hgb["recall_at_k"], 1),
+                _fmt_pct(m_sel["precision_at_k"], 1),
+                _fmt_pct(m_sel["recall_at_k"], 1),
             ]
         )
     lines += _fmt_md_table(
@@ -1087,8 +1330,8 @@ def render_marginability_validation_section(
             "Pub PR",
             "LR PR",
             "HGB PR",
-            f"HGB P@{top_k}",
-            f"HGB R@{top_k}",
+            f"{sel_short} P@{top_k}",
+            f"{sel_short} R@{top_k}",
         ],
         ["---", "---", "---", "---:", "---:", "---:", "---", "---:", "---:", "---:", "---:", "---:", "---:"],
         q_rows,
@@ -1286,16 +1529,29 @@ def run_training_pipeline(
         else None
     )
 
-    bundle = train_final(features, labels, cfg, output_path=model_output_path, target_col="newly_added_next")
+    selection = select_winning_model(primary_wf["summary"], cfg)
+
+    bundle = train_final(
+        features,
+        labels,
+        cfg,
+        output_path=model_output_path,
+        target_col="newly_added_next",
+        model_type=selection["selected_model"],
+    )
 
     eval_payload: dict[str, Any] = {
         "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "model_version": bundle["model_version"],
         "config_hash": bundle["config_hash"],
         "label_maturity_rule": "row.as_of < fold_as_of AND row.next_list_announce_date <= fold_as_of",
+        "model_selection": selection,
         "model_artifact": {
             "path": str(Path(model_output_path).name),
             "model_type": bundle["model_type"],
+            "probability_calibrated": bundle["probability_calibrated"],
+            "calibration_method": bundle["calibration_method"],
+            "score_semantics": bundle["score_semantics"],
             "model_version": bundle["model_version"],
             "config_hash": bundle["config_hash"],
             "artifact_size_bytes": bundle.get("artifact_size_bytes", 0),

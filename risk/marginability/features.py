@@ -57,6 +57,7 @@ from risk.marginability.labels import (  # noqa: E402
     DEFAULT_AUDIT_PATH,
     DEFAULT_DELISTED_PATH,
     DEFAULT_LABELS_PATH,
+    _is_common_stock,
     _quarter_label,
     load_labels,
     write_audit_section,
@@ -563,10 +564,23 @@ def build_features(
         snap["days_since_last_trade"] = [(as_of_d - d).days for d in last_trade_dates]
         snap["pct_nonzero_vol_20d"] = snap["ticker"].map(lambda tk: float(pct_nz_map.get(tk, np.nan)))
 
-        # Compute cross-sectional risk_score and risk_tier at as_of via risk/scoring.py (reused, no copy)
+        # Compute cross-sectional risk_score and risk_tier per exchange on active common stocks at as_of
+        # via risk/scoring.py (reused, no copy). Per-exchange ranking matches training decision dates
+        # (where each exchange has its own announce date) and prevents cross-exchange / non-common skew.
         snap_for_score = snap.copy()
         snap_for_score["date"] = as_of_ts
-        scored = compute_risk_scores(snap_for_score, risk_cfg=r_cfg)
+        scored_parts: list[pd.DataFrame] = []
+        for _, ex_snap in snap_for_score.groupby("exchange", sort=True):
+            common_mask = ex_snap["ticker"].map(lambda tk: _is_common_stock(str(tk), label_cfg))
+            if common_mask.any():
+                scored_parts.append(compute_risk_scores(ex_snap.loc[common_mask].copy(), risk_cfg=r_cfg))
+            if (~common_mask).any():
+                scored_parts.append(compute_risk_scores(ex_snap.loc[~common_mask].copy(), risk_cfg=r_cfg))
+        scored = (
+            pd.concat(scored_parts, ignore_index=True)
+            if scored_parts
+            else compute_risk_scores(snap_for_score, risk_cfg=r_cfg)
+        )
 
         market_cols = [
             "ticker",

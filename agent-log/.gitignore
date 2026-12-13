@@ -1,0 +1,3 @@
+# Pytest fixture outputs are scratch data, not reviewable source artifacts.
+/.pytest-*/
+/pytest-*/

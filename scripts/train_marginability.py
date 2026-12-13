@@ -63,6 +63,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"macro_ROC={ms['macro_roc_auc']} | P@20={ms['macro_precision_at_k']} | "
             f"R@20={ms['macro_recall_at_k']} | Brier={ms['pooled_brier_score']}"
         )
+    sel = eval_payload.get("model_selection") or {}
+    print(
+        f"[OK] Selected model: {bundle.get('model_type')} (decided_by={sel.get('decided_by')}, "
+        f"calibration={bundle.get('calibration_method')}, semantics={bundle.get('score_semantics')})"
+    )
     print(
         f"[OK] Saved model -> {args.model_out} ({size_kb:.1f} KB) | eval -> {args.eval_out}"
         + ("" if args.no_report else f" | report -> {args.report}")

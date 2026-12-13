@@ -40,7 +40,9 @@ from ingestion.margin_lists.store import (  # noqa: E402
 from risk.marginability import load_marginability_config  # noqa: E402
 from risk.marginability.features import build_features  # noqa: E402
 from risk.marginability.labels import (  # noqa: E402
+    DEFAULT_DELISTED_PATH,
     _is_common_stock,
+    _prepare_delisted_map,
     _prepare_universe_records,
 )
 from risk.marginability.train import (  # noqa: E402
@@ -71,19 +73,28 @@ def load_model_bundle(model_path: Path | str = DEFAULT_MODEL_PATH) -> dict[str, 
     return loaded
 
 
-def _build_eligible_candidates(
+def _build_active_common_universe(
     as_of: date,
     lists: pd.DataFrame,
     universe_history: pd.DataFrame,
+    delisted: pd.DataFrame | None,
     cfg: Mapping[str, Any],
-) -> pd.DataFrame:
-    """Return currently-eligible HOSE/HNX common stocks at `as_of` (excluding official non-marginable list)."""
+) -> tuple[pd.DataFrame, set[tuple[str, str]]]:
+    """Return all active HOSE/HNX common stocks at `as_of` plus the subset eligible to be scored.
+
+    Builds the same active common-stock universe per exchange as `build_labels` (including
+    currently-ineligible and `< min_listing_days` stocks) so cross-sectional percentile features
+    (`risk_score`, `risk_tier_ord`) computed in `build_features` match training identically.
+    Ineligible and too-recently-listed tickers are filtered out after feature construction.
+    """
     label_cfg = cfg.get("labels") or {}
     exchanges = [str(e).strip().upper() for e in (label_cfg.get("exchanges") or ("HOSE", "HNX"))]
     min_listing_days = int(label_cfg.get("min_listing_days", 180))
 
     uni_records = _prepare_universe_records(universe_history)
+    delisted_map = _prepare_delisted_map(delisted)
     rows: list[dict[str, Any]] = []
+    eligible_keys: set[tuple[str, str]] = set()
 
     for ex in exchanges:
         # Strict point-in-time official ineligible set (announce_date <= as_of)
@@ -101,19 +112,32 @@ def _build_eligible_candidates(
             if tk not in active or (vf is not None and (prev_vf is None or vf > prev_vf)):
                 active[tk] = vf
 
-        for tk in sorted(active):
-            if tk in on_list:
+        for (dl_ex, tk), info in delisted_map.items():
+            if dl_ex and dl_ex != ex:
                 continue
+            dl_date = info["delisting_date"]
+            dl_vf = info["valid_from"]
+            if dl_vf is not None and dl_vf > as_of:
+                continue
+            if dl_date is not None and dl_date < as_of:
+                continue
+            if tk not in active:
+                active[tk] = dl_vf
+
+        for tk in sorted(active):
             if not _is_common_stock(tk, label_cfg):
                 continue
+            rows.append({"as_of": as_of, "exchange": ex, "ticker": tk})
             vf = active[tk]
+            if tk in on_list:
+                continue
             if vf is not None and (as_of - vf).days < min_listing_days:
                 continue
-            rows.append({"as_of": as_of, "exchange": ex, "ticker": tk})
+            eligible_keys.add((ex, tk))
 
     if not rows:
-        return pd.DataFrame(columns=["as_of", "exchange", "ticker"])
-    return pd.DataFrame(rows, columns=["as_of", "exchange", "ticker"])
+        return pd.DataFrame(columns=["as_of", "exchange", "ticker"]), eligible_keys
+    return pd.DataFrame(rows, columns=["as_of", "exchange", "ticker"]), eligible_keys
 
 
 def _compute_occlusion_reasons(
@@ -213,12 +237,19 @@ def score_today(
         else load_universe_history(DEFAULT_UNIVERSE_HISTORY_PATH)
     )
 
-    candidates = _build_eligible_candidates(as_of_d, lists_df, uni_df, model_cfg)
-    if candidates.empty:
+    delisted_for_uni = (
+        delisted_ohlcv
+        if delisted_ohlcv is not None
+        else (pd.read_csv(DEFAULT_DELISTED_PATH) if DEFAULT_DELISTED_PATH.exists() else pd.DataFrame())
+    )
+    active_universe, eligible_keys = _build_active_common_universe(
+        as_of_d, lists_df, uni_df, delisted_for_uni, model_cfg
+    )
+    if active_universe.empty or not eligible_keys:
         return pd.DataFrame(columns=SCORE_COLUMNS)
 
-    feats = build_features(
-        candidates,
+    feats_all = build_features(
+        active_universe,
         ohlcv=ohlcv,
         delisted_ohlcv=delisted_ohlcv,
         benchmark_ohlcv=benchmark_ohlcv,
@@ -228,6 +259,14 @@ def score_today(
         universe_history=uni_df,
         cfg=model_cfg,
     )
+    if feats_all.empty:
+        return pd.DataFrame(columns=SCORE_COLUMNS)
+
+    elig_mask = [
+        (str(ex), str(tk)) in eligible_keys
+        for ex, tk in zip(feats_all["exchange"], feats_all["ticker"])
+    ]
+    feats = feats_all.loc[elig_mask].reset_index(drop=True)
     if feats.empty:
         return pd.DataFrame(columns=SCORE_COLUMNS)
 
@@ -258,13 +297,19 @@ def score_today(
     return out
 
 
-def _compact_eval_summary(eval_payload: Mapping[str, Any] | None) -> dict[str, Any]:
+def _compact_eval_summary(
+    eval_payload: Mapping[str, Any] | None,
+    model_bundle: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build compact, honest `eval_summary` dict for `dashboard_bundle.json`."""
     if not eval_payload or "primary" not in eval_payload:
         return {}
     primary = eval_payload["primary"]
     summ = primary.get("summary") or {}
     by_ex_raw = primary.get("by_exchange") or {}
+    art = eval_payload.get("model_artifact") or {}
+    sel = eval_payload.get("model_selection")
+    bnd = model_bundle or {}
 
     def _compact_models(models_map: Mapping[str, Any]) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
@@ -300,6 +345,24 @@ def _compact_eval_summary(eval_payload: Mapping[str, Any] | None) -> dict[str, A
             "models": _compact_models(es.get("models") or {}),
         }
 
+    selected_model = (
+        (sel.get("selected_model") if isinstance(sel, Mapping) else None)
+        or art.get("model_type")
+        or bnd.get("model_type")
+        or "hist_gradient_boosting"
+    )
+    prob_cal = (
+        art["probability_calibrated"]
+        if "probability_calibrated" in art
+        else bnd.get("probability_calibrated", True)
+    )
+    cal_method = art.get("calibration_method") or bnd.get("calibration_method") or "native_log_loss"
+    score_sem = (
+        art.get("score_semantics")
+        or bnd.get("score_semantics")
+        or ("calibrated_probability" if prob_cal else "uncalibrated_score")
+    )
+
     out: dict[str, Any] = {
         "target": primary.get("target", "newly_added_next"),
         "config_hash": eval_payload.get("config_hash", ""),
@@ -307,6 +370,10 @@ def _compact_eval_summary(eval_payload: Mapping[str, Any] | None) -> dict[str, A
             "label_maturity_rule",
             "row.as_of < fold_as_of AND row.next_list_announce_date <= fold_as_of",
         ),
+        "selected_model": str(selected_model),
+        "probability_calibrated": bool(prob_cal),
+        "calibration_method": str(cal_method),
+        "score_semantics": str(score_sem),
         "review_budget_top_k": summ.get("review_budget_top_k", 20),
         "folds_evaluated": summ.get("folds_evaluated", 0),
         "folds_included": summ.get("folds_included", 0),
@@ -318,6 +385,17 @@ def _compact_eval_summary(eval_payload: Mapping[str, Any] | None) -> dict[str, A
         "models": _compact_models(summ.get("models") or {}),
         "by_exchange": by_exchange,
     }
+    if isinstance(sel, Mapping):
+        out["model_selection"] = {
+            "selected_model": sel.get("selected_model"),
+            "selected_display_name": sel.get("selected_display_name"),
+            "decided_by": sel.get("decided_by"),
+            "primary_metric": sel.get("primary_metric"),
+            "tie_band": sel.get("tie_band"),
+            "tie_breaker_metric": sel.get("tie_breaker_metric"),
+            "primary_margin": sel.get("primary_margin"),
+            "within_tie_band": list(sel.get("within_tie_band") or []),
+        }
 
     secondary = eval_payload.get("secondary")
     if isinstance(secondary, Mapping) and (secondary.get("summary") or {}).get("folds_evaluated", 0) > 0:
@@ -393,7 +471,7 @@ def build_marginability_bundle_payload(
     return {
         "as_of": as_of_d.isoformat(),
         "model_version": str(bundle.get("model_version", model_cfg.get("model_version", "0.1.0"))),
-        "eval_summary": _compact_eval_summary(eval_payload),
+        "eval_summary": _compact_eval_summary(eval_payload, model_bundle=bundle),
         "scores_top": scores_top,
         "data_mode": data_mode,
     }
