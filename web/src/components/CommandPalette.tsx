@@ -35,6 +35,9 @@ const FUNCTIONS: { code: FunctionCode; title: string; desc: string }[] = [
   { code: 'ALRT', title: 'Risk Alerts Center', desc: 'Tier downgrades, floor streaks, score spikes' },
   { code: 'STRS', title: 'Margin Stress Test', desc: 'Interactive 5,000-account margin shock simulator (HOSE ±7% / HNX ±10% bands)' },
   { code: 'BOOK', title: 'Loan Book Upload', desc: 'In-memory CSV margin book analyzer, LTV, concentration & 3-scenario stress test' },
+  { code: 'DESK', title: 'Risk Desk Proposals', desc: 'Full-market ticker proposals, maker/checker decisions & batch approvals' },
+  { code: 'CALL', title: 'Account Call List', desc: 'Approved-policy early-warning margin call & force-sell accounts' },
+  { code: 'AUDIT', title: 'Desk Audit & History', desc: 'Immutable audit trail, versioned policy diffs & SHA-256 exports' },
   { code: 'BRF', title: 'Morning Market Brief', desc: '7:30 AM daily brief archive & HTML email preview' },
   { code: 'VAL', title: 'Walk-Forward Validation', desc: 'Out-of-sample Precision@K, Lift & baseline comparison' },
   { code: 'PIPE', title: 'Pipeline Health & DQ', desc: 'Medallion runs & data quality quarantine log' },
@@ -128,7 +131,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               value={search}
               onValueChange={setSearch}
               className="cmdk-input"
-              placeholder="Function code (RISK, SCR, ALRT, STRS…), ticker (SHS), or sector"
+              placeholder="Function code (RISK, DESK, CALL, AUDIT, SCR, STRS…), ticker (SHS), or sector"
             />
             <span className="kbd-cap">ESC</span>
           </div>

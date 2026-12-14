@@ -20,6 +20,7 @@ import { ValidationView } from './views/ValidationView';
 import { PipelineView } from './views/PipelineView';
 import { SecurityView } from './views/SecurityView';
 import { AiAnalystView } from './views/AiAnalystView';
+import { DeskWorkspaceView } from './views/DeskWorkspaceView';
 
 const THEME_STORAGE_KEY = 'vn_risk_theme_v1';
 
@@ -256,6 +257,15 @@ export const App: React.FC = () => {
 
           {activeFn === 'BOOK' && (
             <BookUploadView bundle={bundle} onSelectTicker={handleSelectTicker} />
+          )}
+
+          {(activeFn === 'DESK' || activeFn === 'CALL' || activeFn === 'AUDIT') && (
+            <DeskWorkspaceView
+              activePanel={activeFn}
+              gridLocked={gridLocked}
+              resetSignal={resetSignal}
+              onSelectTicker={handleSelectTicker}
+            />
           )}
 
           {activeFn === 'BRF' && (
