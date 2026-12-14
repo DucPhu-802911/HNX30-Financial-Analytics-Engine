@@ -74,6 +74,51 @@ export function rehydrateCurrentDecisions(
   return next;
 }
 
+/**
+ * Hydrate missing current decisions for all loaded non-proposed/non-superseded proposals
+ * using bounded concurrent chunks with continuation until every loaded proposal is checked.
+ */
+export async function hydrateMissingDecisions(args: {
+  proposals: ProposalRow[];
+  initialHydrated: Record<string, DecisionRow>;
+  chunkSize?: number;
+  fetchByProposalId: (proposalId: string) => Promise<DecisionRow[]>;
+  isCancelled?: () => boolean;
+  onChunkHydrated?: (hydrated: Record<string, DecisionRow>) => void;
+}): Promise<Record<string, DecisionRow>> {
+  const {
+    proposals,
+    initialHydrated,
+    chunkSize = 20,
+    fetchByProposalId,
+    isCancelled,
+    onChunkHydrated,
+  } = args;
+  const boundedChunkSize = Math.max(1, Math.floor(chunkSize));
+  let hydrated = initialHydrated;
+  const missingProps = proposals.filter(
+    (p) =>
+      p.status !== 'proposed' &&
+      p.status !== 'superseded' &&
+      !hydrated[p.id]
+  );
+
+  for (let offset = 0; offset < missingProps.length; offset += boundedChunkSize) {
+    if (isCancelled?.()) return hydrated;
+    const chunk = missingProps.slice(offset, offset + boundedChunkSize);
+    const chunkResults = await Promise.all(
+      chunk.map((p) => fetchByProposalId(p.id).catch(() => []))
+    );
+    if (isCancelled?.()) return hydrated;
+    const extraDecisions = chunkResults.flat();
+    if (extraDecisions.length > 0) {
+      hydrated = rehydrateCurrentDecisions(proposals, extraDecisions, hydrated);
+      onChunkHydrated?.(hydrated);
+    }
+  }
+  return hydrated;
+}
+
 export function mergeCallRows(
   previous: CallPageResponse | null,
   rows: CallRow[],

@@ -59,6 +59,12 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   const onPoliciesLoadedRef = useRef(onPoliciesLoaded);
   onPoliciesLoadedRef.current = onPoliciesLoaded;
   const prevWorkspaceRef = useRef<string>(workspaceId);
+  const workspaceGenRef = useRef<string>(workspaceId);
+  workspaceGenRef.current = workspaceId;
+  const isMountedRef = useRef<boolean>(true);
+  const loadGenRef = useRef<number>(0);
+  const diffGenRef = useRef<number>(0);
+  const downloadGenRef = useRef<number>(0);
   const [subTab, setSubTab] = useState<AuditSubTab>('audit');
   const [events, setEvents] = useState<AuditEventRow[]>([]);
   const [nextAuditCursor, setNextAuditCursor] = useState<string | null>(null);
@@ -70,27 +76,49 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   const [diffRows, setDiffRows] = useState<PolicyDiffRow[]>([]);
   const [snapshotCache, setSnapshotCache] = useState<Record<string, PolicySnapshotResponse>>({});
 
+  const policiesRef = useRef<PolicyVersionRow[]>(policies);
+  policiesRef.current = policies;
+  const snapshotCacheRef = useRef<Record<string, PolicySnapshotResponse>>(snapshotCache);
+  snapshotCacheRef.current = snapshotCache;
+
   const [loading, setLoading] = useState<boolean>(true);
   const [isStaleOffline, setIsStaleOffline] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const isCurrentLoad = (reqWorkspaceId: string, reqGen: number): boolean =>
+    isMountedRef.current &&
+    reqWorkspaceId === workspaceGenRef.current &&
+    reqGen === loadGenRef.current;
+
   const loadAuditAndPolicies = useCallback(async () => {
     if (!workspaceId) return;
+    const reqWorkspaceId = workspaceId;
+    const reqGen = ++loadGenRef.current;
     setLoading(true);
     try {
       const [auditPage, polPage] = await Promise.all([
-        fetchAuditEvents(workspaceId, { limit: 100 }, session?.accessToken),
-        fetchPolicies(workspaceId, { limit: 100 }, session?.accessToken),
+        fetchAuditEvents(reqWorkspaceId, { limit: 100 }, session?.accessToken),
+        fetchPolicies(reqWorkspaceId, { limit: 100 }, session?.accessToken),
       ]);
+      if (!isCurrentLoad(reqWorkspaceId, reqGen)) return;
       setEvents(auditPage.items);
       setNextAuditCursor(auditPage.next_cursor);
+      policiesRef.current = polPage.items;
       setPolicies(polPage.items);
       setNextPolicyCursor(polPage.next_cursor);
       onPoliciesLoadedRef.current?.(polPage.items);
       setIsStaleOffline(false);
       setErrorBanner(null);
     } catch (err) {
+      if (!isCurrentLoad(reqWorkspaceId, reqGen)) return;
       const msg =
         err instanceof DeskApiError
           ? `Unable to load audit/policies (${err.status}): ${err.message}`
@@ -98,13 +126,21 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       setErrorBanner(msg);
       setIsStaleOffline(true);
     } finally {
-      setLoading(false);
+      if (isCurrentLoad(reqWorkspaceId, reqGen)) {
+        setLoading(false);
+      }
     }
   }, [workspaceId, session?.accessToken]);
 
   useEffect(() => {
+    workspaceGenRef.current = workspaceId;
     if (prevWorkspaceRef.current !== workspaceId) {
       prevWorkspaceRef.current = workspaceId;
+      loadGenRef.current += 1;
+      diffGenRef.current += 1;
+      downloadGenRef.current += 1;
+      policiesRef.current = [];
+      snapshotCacheRef.current = {};
       setEvents([]);
       setNextAuditCursor(null);
       setPolicies([]);
@@ -112,6 +148,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       setDiffTitle(null);
       setDiffRows([]);
       setSnapshotCache({});
+      setDiffLoading(false);
+      setDownloadingKey(null);
       setErrorBanner(null);
       setIsStaleOffline(false);
     }
@@ -122,65 +160,96 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   }, [loadAuditAndPolicies, refreshToken]);
 
   const handleLoadMoreAudit = async () => {
-    if (!nextAuditCursor) return;
+    if (!workspaceId || !nextAuditCursor) return;
+    const reqWorkspaceId = workspaceId;
+    const reqGen = ++loadGenRef.current;
+    const cursor = nextAuditCursor;
     setLoading(true);
     try {
       const page = await fetchAuditEvents(
-        workspaceId,
-        { cursor: nextAuditCursor, limit: 100 },
+        reqWorkspaceId,
+        { cursor, limit: 100 },
         session?.accessToken
       );
+      if (!isCurrentLoad(reqWorkspaceId, reqGen)) return;
       setEvents((prev) =>
         Array.from(new Map([...prev, ...page.items].map((ev) => [ev.event_id, ev])).values())
       );
       setNextAuditCursor(page.next_cursor);
       setIsStaleOffline(false);
     } catch (err) {
+      if (!isCurrentLoad(reqWorkspaceId, reqGen)) return;
       setErrorBanner(err instanceof DeskApiError ? err.message : 'Failed to load next audit page.');
       setIsStaleOffline(true);
     } finally {
-      setLoading(false);
+      if (isCurrentLoad(reqWorkspaceId, reqGen)) {
+        setLoading(false);
+      }
     }
   };
 
   const handleLoadMorePolicies = async () => {
-    if (!nextPolicyCursor) return;
+    if (!workspaceId || !nextPolicyCursor) return;
+    const reqWorkspaceId = workspaceId;
+    const reqGen = ++loadGenRef.current;
+    const cursor = nextPolicyCursor;
     setLoading(true);
     try {
       const page = await fetchPolicies(
-        workspaceId,
-        { cursor: nextPolicyCursor, limit: 100 },
+        reqWorkspaceId,
+        { cursor, limit: 100 },
         session?.accessToken
       );
-      setPolicies((prev) => {
-        const merged = Array.from(
-          new Map([...prev, ...page.items].map((p) => [p.id, p])).values()
-        );
-        onPoliciesLoadedRef.current?.(merged);
-        return merged;
-      });
+      if (!isCurrentLoad(reqWorkspaceId, reqGen)) return;
+      const merged = Array.from(
+        new Map([...policiesRef.current, ...page.items].map((p) => [p.id, p])).values()
+      );
+      policiesRef.current = merged;
+      setPolicies(merged);
+      onPoliciesLoadedRef.current?.(merged);
       setNextPolicyCursor(page.next_cursor);
       setIsStaleOffline(false);
     } catch (err) {
+      if (!isCurrentLoad(reqWorkspaceId, reqGen)) return;
       setErrorBanner(err instanceof DeskApiError ? err.message : 'Failed to load policy history.');
       setIsStaleOffline(true);
     } finally {
-      setLoading(false);
+      if (isCurrentLoad(reqWorkspaceId, reqGen)) {
+        setLoading(false);
+      }
     }
   };
 
-  const ensurePolicySnapshot = async (policyId: string): Promise<PolicySnapshotResponse> => {
-    if (snapshotCache[policyId]) return snapshotCache[policyId];
-    const snap = await fetchPolicySnapshot(workspaceId, policyId, session?.accessToken);
-    setSnapshotCache((prev) => ({ ...prev, [policyId]: snap }));
+  const ensurePolicySnapshot = async (
+    reqWorkspaceId: string,
+    policyId: string,
+    reqDiffGen: number
+  ): Promise<PolicySnapshotResponse> => {
+    const cached = snapshotCacheRef.current[policyId];
+    if (cached && cached.version.workspace_id === reqWorkspaceId) return cached;
+    const snap = await fetchPolicySnapshot(reqWorkspaceId, policyId, session?.accessToken);
+    if (isMountedRef.current && reqWorkspaceId === workspaceGenRef.current &&
+        reqDiffGen === diffGenRef.current) {
+      snapshotCacheRef.current = { ...snapshotCacheRef.current, [policyId]: snap };
+      setSnapshotCache((prev) => ({ ...prev, [policyId]: snap }));
+    }
     return snap;
   };
 
   const handleDiffPolicy = async (policy: PolicyVersionRow) => {
+    if (!workspaceId) return;
+    const reqWorkspaceId = workspaceId;
+    const reqDiffGen = ++diffGenRef.current;
+    const isCurrentDiff = () =>
+      isMountedRef.current &&
+      reqWorkspaceId === workspaceGenRef.current &&
+      reqDiffGen === diffGenRef.current;
+
     setDiffLoading(true);
     setErrorBanner(null);
     try {
-      const currentSnap = await ensurePolicySnapshot(policy.id);
+      const currentSnap = await ensurePolicySnapshot(reqWorkspaceId, policy.id, reqDiffGen);
+      if (!isCurrentDiff()) return;
       if (!policy.parent_id) {
         setDiffTitle(`Policy v${policy.version} (${policy.source_kind}) — ${currentSnap.items.length} tickers`);
         setDiffRows(
@@ -194,7 +263,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         return;
       }
 
-      const parentSnap = await ensurePolicySnapshot(policy.parent_id);
+      const parentSnap = await ensurePolicySnapshot(reqWorkspaceId, policy.parent_id, reqDiffGen);
+      if (!isCurrentDiff()) return;
       const oldMap = new Map(
         parentSnap.items.map((it) => [it.ticker, { exchange: it.exchange, ratio: parseDecimalRatio(it.ratio_pct) }])
       );
@@ -220,26 +290,40 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       setDiffTitle(`Diff: Policy v${policy.version} vs v${parentSnap.version.version} (${changes.length} changes)`);
       setDiffRows(changes);
     } catch (err) {
+      if (!isCurrentDiff()) return;
       setErrorBanner(
         err instanceof DeskApiError ? err.message : 'Unable to load policy snapshot diff.'
       );
     } finally {
-      setDiffLoading(false);
+      if (isCurrentDiff()) {
+        setDiffLoading(false);
+      }
     }
   };
 
   const handleDownload = async (exportId: string, filename: string) => {
+    if (!workspaceId) return;
+    const reqWorkspaceId = workspaceId;
+    const reqDownloadGen = ++downloadGenRef.current;
+    const isCurrentDownload = () =>
+      isMountedRef.current &&
+      reqWorkspaceId === workspaceGenRef.current &&
+      reqDownloadGen === downloadGenRef.current;
+
     const key = `${exportId}:${filename}`;
     setDownloadingKey(key);
     setErrorBanner(null);
     try {
-      await downloadExportFile(workspaceId, exportId, filename, session?.accessToken);
+      await downloadExportFile(reqWorkspaceId, exportId, filename, session?.accessToken);
     } catch (err) {
+      if (!isCurrentDownload()) return;
       setErrorBanner(
         err instanceof DeskApiError ? err.message : `Failed to download ${filename}.`
       );
     } finally {
-      setDownloadingKey(null);
+      if (isCurrentDownload()) {
+        setDownloadingKey(null);
+      }
     }
   };
 

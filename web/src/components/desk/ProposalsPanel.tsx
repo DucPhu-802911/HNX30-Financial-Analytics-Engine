@@ -43,6 +43,7 @@ import {
   canExportApprovedBatch,
   findCurrentProposal,
   formatProposalReasons,
+  hydrateMissingDecisions,
   rehydrateCurrentDecisions,
 } from '../../utils/deskState';
 
@@ -68,7 +69,7 @@ export interface ProposalsPanelProps {
 
 const ALLOWED_RATIOS = ['0', '20', '30', '40', '50'];
 const MAX_BATCH_PAGES = 20;
-const MAX_DECISION_BACKFILL_LOOKUPS = 20;
+const DECISION_BACKFILL_CHUNK_SIZE = 20;
 const MAX_AUTO_BATCH_DETAIL_LOADS = 20;
 
 export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
@@ -88,6 +89,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
 }) => {
   const [proposals, setProposals] = useState<ProposalRow[]>([]);
   const [nextProposalCursor, setNextProposalCursor] = useState<string | null>(null);
+  const [loadingMoreProposals, setLoadingMoreProposals] = useState<boolean>(false);
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [nextBatchCursor, setNextBatchCursor] = useState<string | null>(null);
   const [batchPagesLoaded, setBatchPagesLoaded] = useState<number>(1);
@@ -152,6 +154,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
       loadGenRef.current += 1;
       setProposals([]);
       setNextProposalCursor(null);
+      setLoadingMoreProposals(false);
       setBatches([]);
       setNextBatchCursor(null);
       setBatchPagesLoaded(1);
@@ -222,6 +225,8 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
       const reqWorkspaceId = workspaceId;
       if (!opts?.appendProposals) {
         setLoading(true);
+      } else {
+        setLoadingMoreProposals(true);
       }
       try {
         const [propPage, decisionsPage, batchPage] = await Promise.all([
@@ -255,42 +260,40 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
           decisionsRef.current
         );
 
-        // If any decided/submitted/approved proposal on this page still lacks a matching decision
-        // (e.g. >200 historical decisions in workspace or appended page), backfill boundedly by proposal_id.
-        const missingDecisionProps = nextProposals
-          .filter(
-            (p) =>
-              p.status !== 'proposed' &&
-              p.status !== 'superseded' &&
-              !hydrated[p.id]
-          )
-          .slice(0, MAX_DECISION_BACKFILL_LOOKUPS);
-
-        if (
-          missingDecisionProps.length > 0 &&
-          (opts?.appendProposals || Boolean(decisionsPage?.next_cursor))
-        ) {
-          const backfillPages = await Promise.all(
-            missingDecisionProps.map((p) =>
-              fetchDecisions(
-                reqWorkspaceId,
-                { proposalId: p.id, limit: 20 },
-                session?.accessToken
-              ).catch(() => null)
-            )
-          );
-          if (reqGen !== loadGenRef.current || reqWorkspaceId !== workspaceGenRef.current) {
-            return;
-          }
-          const extraDecisions = backfillPages.flatMap((pg) => pg?.items ?? []);
-          if (extraDecisions.length > 0) {
-            hydrated = rehydrateCurrentDecisions(nextProposals, extraDecisions, hydrated);
-          }
-        }
-
         setProposals(nextProposals);
         setNextProposalCursor(propPage.next_cursor);
         setDecisionsByProposal(hydrated);
+
+        // If any loaded decided/submitted/approved proposal still lacks a matching decision
+        // (e.g. >200 historical decisions in workspace or appended proposal page), hydrate every
+        // loaded proposal in bounded chunks with continuation.
+        const shouldBackfill = Boolean(opts?.appendProposals || decisionsPage?.next_cursor);
+        if (shouldBackfill) {
+          hydrated = await hydrateMissingDecisions({
+            proposals: nextProposals,
+            initialHydrated: hydrated,
+            chunkSize: DECISION_BACKFILL_CHUNK_SIZE,
+            isCancelled: () =>
+              reqGen !== loadGenRef.current || reqWorkspaceId !== workspaceGenRef.current,
+            fetchByProposalId: async (proposalId) => {
+              const pg = await fetchDecisions(
+                reqWorkspaceId,
+                { proposalId, limit: 20 },
+                session?.accessToken
+              );
+              return pg.items;
+            },
+            onChunkHydrated: (nextHydrated) => {
+              if (reqGen === loadGenRef.current && reqWorkspaceId === workspaceGenRef.current) {
+                setDecisionsByProposal(nextHydrated);
+              }
+            },
+          });
+          if (reqGen !== loadGenRef.current || reqWorkspaceId !== workspaceGenRef.current) {
+            return;
+          }
+          setDecisionsByProposal(hydrated);
+        }
 
         if (batchPage) {
           if (opts?.preserveLoadedBatches) {
@@ -344,6 +347,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
       } finally {
         if (reqGen === loadGenRef.current && reqWorkspaceId === workspaceGenRef.current) {
           setLoading(false);
+          setLoadingMoreProposals(false);
         }
       }
     },
@@ -465,7 +469,8 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
 
   const role = session?.role ?? 'visitor';
   const accessToken = session?.accessToken ?? null;
-  const canMakerAct = role === 'maker' && Boolean(accessToken) && !isStaleOffline;
+  const canMakerAct = role === 'maker' && Boolean(accessToken) && !isStaleOffline &&
+    !loading && !loadingMoreProposals;
   const canCheckerAct = role === 'checker' && Boolean(accessToken) && !isStaleOffline;
 
   const visibleProposals = useMemo(() => {
@@ -523,7 +528,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   };
 
   const handleSubmitOverride = async (proposal: ProposalRow) => {
-    if (role !== 'maker' || !accessToken) return;
+    if (!canMakerAct || !accessToken || inFlight) return;
     const trimmedReason = overrideReason.trim();
     if (!trimmedReason) {
       setOverrideValidationErr('Override reason is required (non-whitespace text).');
@@ -882,7 +887,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
             <button
               type="button"
               className="btn btn-xs active"
-              disabled={inFlight}
+              disabled={!canMakerAct || inFlight}
               onClick={() => void handleSubmitOverride(editingProposal)}
             >
               Submit Override
@@ -1077,10 +1082,10 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
           <button
             type="button"
             className="btn btn-xs"
-            disabled={loading || inFlight}
+            disabled={loading || loadingMoreProposals || inFlight}
             onClick={() => void loadData({ appendProposals: true, cursor: nextProposalCursor })}
           >
-            Load More Proposals
+            {loadingMoreProposals ? 'Loading Proposals…' : 'Load More Proposals'}
           </button>
         </div>
       )}

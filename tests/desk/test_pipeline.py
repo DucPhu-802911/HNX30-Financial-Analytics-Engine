@@ -125,6 +125,7 @@ class _InMemoryLifecycleRepo:
     def __init__(self) -> None:
         self.workspaces: dict[str, dict[str, Any]] = {}
         self.runs: dict[tuple[str, str, str], dict[str, Any]] = {}
+        self._run_seq: int = 0
         self.run_proposal_hashes: dict[str, str] = {}
         self.policies: dict[str, dict[str, Any]] = {}
         self.policy_items: dict[str, list[dict[str, Any]]] = {}
@@ -251,13 +252,42 @@ class _InMemoryLifecycleRepo:
 
             run_key = (ws_id, run_in["as_of"], run_in["input_hash"])
             run_created = run_key not in self.runs
+            cur_source_run = next(
+                (r for r in self.runs.values() if r["workspace_id"] == ws_id and r["id"] == ws["source_run_id"]),
+                None,
+            )
             if run_created:
+                self._run_seq += 1
                 run_id = run_in.get("id") or str(uuid.uuid4())
-                self.runs[run_key] = {"workspace_id": ws_id, "id": run_id, **run_in}
-                if not is_historical_publish:
+                self.runs[run_key] = {"workspace_id": ws_id, "id": run_id, "_seq": self._run_seq, **run_in}
+                if not is_historical_publish and (
+                    cur_source_run is None or run_in["as_of"] >= cur_source_run["as_of"]
+                ):
                     ws["source_run_id"] = run_id
             else:
-                run_id = self.runs[run_key]["id"]
+                existing_run = self.runs[run_key]
+                run_id = existing_run["id"]
+                if (
+                    not is_historical_publish
+                    and cur_source_run is not None
+                    and run_id != cur_source_run["id"]
+                    and existing_run["as_of"] == cur_source_run["as_of"]
+                    and existing_run["_seq"] < cur_source_run["_seq"]
+                ):
+                    raise DeskRepositoryError(
+                        f"[DESK_CONFLICT] Stale desk_run {run_id} cannot publish operational snapshot behind current source_run_id {cur_source_run['id']}",
+                        status_code=400,
+                        code="55000",
+                    )
+                if not is_historical_publish and (
+                    cur_source_run is None
+                    or existing_run["as_of"] > cur_source_run["as_of"]
+                    or (
+                        existing_run["as_of"] == cur_source_run["as_of"]
+                        and existing_run["_seq"] > cur_source_run["_seq"]
+                    )
+                ):
+                    ws["source_run_id"] = run_id
 
             if ws["current_policy_id"] is None:
                 bp = payload["bootstrap_policy"]
@@ -537,6 +567,11 @@ class _InMemoryLifecycleRepo:
                     status_code=409,
                     code="55000",
                 )
+            existing_exp = self.exports.get((ws_id, idem_key))
+            if existing_exp is not None:
+                return {**existing_exp, "replayed": True, "status_code": 200}
+            actor_id = str(params.get("p_actor_id") or "00000000-0000-0000-0000-000000000002")
+            actor_role = "visitor" if actor_id == "00000000-0000-0000-0000-000000000002" else "maker"
             exp_id = str(uuid.uuid4())
             rec = {
                 "export_id": exp_id,
@@ -547,8 +582,14 @@ class _InMemoryLifecycleRepo:
                 "policy_id": snap["policy_id"],
                 "call_snapshot_id": snap_id,
                 "historical_policy": historical,
+                "actor_id": actor_id,
+                "actor_role": actor_role,
+                "idempotency_key": idem_key,
+                "replayed": False,
                 "status_code": 201,
+                "files": sorted(match["files"].keys()),
                 "manifest": match["manifest"],
+                "created_at": "2026-12-11T10:05:00Z",
             }
             self.exports[(ws_id, idem_key)] = rec
             return rec
@@ -836,6 +877,98 @@ def test_api_mutation_rate_limit_and_jobs_queue_status(monkeypatch: pytest.Monke
     )
     assert limited.status_code == 429
     assert limited.headers["cache-control"] == "no-store"
+
+
+def test_call_export_registration_enforces_persistent_rate_limit_for_auth_and_visitor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finding 3: POST /calls/{snapshot_id}/exports must enforce persistent rate limit for authenticated users and visitors."""
+    import api.desk_routes as desk_routes
+    import api.main as api_main
+    from scripts.build_desk_state import build_desk_state
+
+    desk_routes._load_lifecycle_config.cache_clear()
+    ws_id = uuid.uuid4()
+    maker_id = uuid.uuid4()
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "demo")
+    pub = build_desk_state(
+        date(2026, 12, 11),
+        workspace_id=ws_id,
+        repo=repo,
+        inputs=_make_minimal_market_inputs(date(2026, 12, 11)),
+    )
+    snap_id = pub["published"]["call_snapshot_id"]
+
+    now_dt = datetime(2026, 12, 11, 10, 5, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(desk_routes, "get_desk_repository", lambda: repo)
+    monkeypatch.setattr(desk_routes, "_utc_now", lambda: now_dt)
+
+    def _resolve_actor(auth: str | None, wid: uuid.UUID, **_kw: Any) -> DeskActor:
+        if auth == "Bearer maker-token":
+            return DeskActor(
+                user_id=maker_id,
+                email="maker@demo.local",
+                role="maker",
+                workspace_id=wid,
+                authenticated=True,
+            )
+        return DeskActor(
+            user_id=None,
+            email=None,
+            role="visitor",
+            workspace_id=wid,
+            authenticated=False,
+        )
+
+    monkeypatch.setattr(desk_routes, "resolve_actor", _resolve_actor)
+    client = TestClient(api_main.app)
+
+    # 1. Authenticated user can register at most 30 call exports per minute (shared mutation bucket).
+    for i in range(30):
+        resp = client.post(
+            f"/api/desk/workspaces/{ws_id}/calls/{snap_id}/exports",
+            headers={"Authorization": "Bearer maker-token", "Idempotency-Key": str(uuid.uuid4())},
+            json={},
+        )
+        assert resp.status_code == 201, f"auth call export {i+1} failed: {resp.status_code} {resp.text}"
+        assert resp.headers["cache-control"] == "no-store"
+
+    exports_before_auth_limit = len(repo.exports)
+    auth_blocked = client.post(
+        f"/api/desk/workspaces/{ws_id}/calls/{snap_id}/exports",
+        headers={"Authorization": "Bearer maker-token", "Idempotency-Key": str(uuid.uuid4())},
+        json={},
+    )
+    assert auth_blocked.status_code == 429
+    assert auth_blocked.headers["cache-control"] == "no-store"
+    assert int(auth_blocked.headers["retry-after"]) >= 1
+    assert len(repo.exports) == exports_before_auth_limit
+
+    # 2. Anonymous visitor uses an isolated, bounded persistent rate limit (config visitor_export_per_minute).
+    cfg = desk_routes._load_lifecycle_config()
+    visitor_limit = int(cfg.get("visitor_export_per_minute", 10))
+    assert 1 <= visitor_limit <= 30
+
+    for i in range(visitor_limit):
+        resp = client.post(
+            f"/api/desk/workspaces/{ws_id}/calls/{snap_id}/exports",
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+            json={},
+        )
+        assert resp.status_code == 201, f"visitor call export {i+1} failed: {resp.status_code} {resp.text}"
+        assert resp.headers["cache-control"] == "no-store"
+
+    exports_before_visitor_limit = len(repo.exports)
+    visitor_blocked = client.post(
+        f"/api/desk/workspaces/{ws_id}/calls/{snap_id}/exports",
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+        json={},
+    )
+    assert visitor_blocked.status_code == 429
+    assert visitor_blocked.headers["cache-control"] == "no-store"
+    assert int(visitor_blocked.headers["retry-after"]) >= 1
+    assert len(repo.exports) == exports_before_visitor_limit
 
 
 # ---------------------------------------------------------------------------
@@ -3826,4 +3959,332 @@ def test_pg_delayed_recompute_rejected_after_corrected_same_date_eod_same_policy
             assert calls_after_retry["items"][0]["shortfall_vnd"] == corrected_shortfall
             cur.execute("SELECT status FROM public.desk_jobs WHERE workspace_id = %s AND id = %s", (demo_ws, job_id))
             assert cur.fetchone() == ("succeeded",)
+        conn.commit()
+
+
+def test_v3_recompute_after_v2_recompute_and_same_day_eod_unchanged_inputs() -> None:
+    """Finding 1: v2 recompute -> same-day EOD -> v3 approval with unchanged market inputs must not reuse v2's run."""
+    from scripts.build_desk_state import build_desk_state, process_queued_job
+
+    as_of = date(2026, 12, 11)
+    ws_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "demo")
+    inputs = _make_minimal_market_inputs(as_of)
+
+    # 1. Initial EOD publish (Policy v1).
+    v1_pub = build_desk_state(as_of, workspace_id=ws_id, repo=repo, inputs=inputs)
+    pol_v1_id = v1_pub["published"]["policy_id"]
+
+    # 2. Approve Policy v2 and execute its recomputation job -> run_recompute_v2.
+    pol_v2_id = uuid.uuid4()
+    batch_v2_id = uuid.uuid4()
+    job_v2_id = uuid.uuid4()
+    repo.policies[str(pol_v2_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_v2_id),
+        "version": 2,
+        "parent_id": pol_v1_id,
+        "batch_id": str(batch_v2_id),
+        "as_of": as_of.isoformat(),
+        "approved_by": str(checker_id),
+        "approved_at": "2026-12-11T10:00:00Z",
+        "source_kind": "approved_batch",
+    }
+    repo.policy_items[str(pol_v2_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "30.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "40.00"},
+    ]
+    repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_v2_id)
+    repo.jobs[str(job_v2_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(job_v2_id),
+        "kind": "recompute_calls",
+        "input_hash": "job-v2-recompute",
+        "status": "queued",
+        "attempts": 0,
+        "payload": {"policy_id": str(pol_v2_id), "as_of": as_of.isoformat()},
+        "last_error": None,
+        "created_at": "2026-12-11T10:00:01Z",
+    }
+    v2_res = process_queued_job(job_v2_id, repo=repo, inputs=inputs)
+    assert v2_res["claimed"] is True
+    assert repo.jobs[str(job_v2_id)]["status"] == "succeeded"
+    run_v2_recompute = v2_res["result"]["published"]["run_id"]
+
+    # 3. Same-day EOD publish under v2 (unchanged market inputs) advances source_run_id.
+    eod_v2 = build_desk_state(as_of, workspace_id=ws_id, repo=repo, inputs=inputs)
+    run_v2_eod = eod_v2["published"]["run_id"]
+    assert run_v2_eod != run_v2_recompute
+    assert repo.workspaces[str(ws_id)]["source_run_id"] == run_v2_eod
+
+    # 4. Approve Policy v3 and run its recomputation job with the exact same market inputs.
+    pol_v3_id = uuid.uuid4()
+    batch_v3_id = uuid.uuid4()
+    job_v3_id = uuid.uuid4()
+    repo.policies[str(pol_v3_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_v3_id),
+        "version": 3,
+        "parent_id": str(pol_v2_id),
+        "batch_id": str(batch_v3_id),
+        "as_of": as_of.isoformat(),
+        "approved_by": str(checker_id),
+        "approved_at": "2026-12-11T12:00:00Z",
+        "source_kind": "approved_batch",
+    }
+    repo.policy_items[str(pol_v3_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "20.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "40.00"},
+    ]
+    repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_v3_id)
+    repo.jobs[str(job_v3_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(job_v3_id),
+        "kind": "recompute_calls",
+        "input_hash": "job-v3-recompute",
+        "status": "queued",
+        "attempts": 0,
+        "payload": {"policy_id": str(pol_v3_id), "as_of": as_of.isoformat()},
+        "last_error": None,
+        "created_at": "2026-12-11T12:00:01Z",
+    }
+
+    v3_res = process_queued_job(job_v3_id, repo=repo, inputs=inputs)
+    assert v3_res["claimed"] is True
+    assert repo.jobs[str(job_v3_id)]["status"] == "succeeded"
+    run_v3_recompute = v3_res["result"]["published"]["run_id"]
+    snap_v3_id = v3_res["result"]["published"]["call_snapshot_id"]
+    assert run_v3_recompute != run_v2_recompute
+    assert run_v3_recompute != run_v2_eod
+    assert repo.workspaces[str(ws_id)]["source_run_id"] == run_v3_recompute
+    assert repo.call_snapshots[snap_v3_id]["policy_id"] == str(pol_v3_id)
+    v3_artifacts = [
+        a for a in repo.export_artifacts.values()
+        if a["policy_id"] == str(pol_v3_id) and a["call_snapshot_id"] == snap_v3_id
+    ]
+    assert {a["package_kind"] for a in v3_artifacts} == {"call_only", "approved_batch"}
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--dry-run", "--job-id", "11111111-1111-4111-8111-111111111111"],
+        ["--dry-run", "--claim-next-job"],
+        ["--dry-run", "--claim-next-job", "--max-jobs", "2"],
+    ],
+)
+def test_cli_dry_run_rejects_mutating_job_flags_before_repo_access(
+    argv: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Finding 2: --dry-run combined with --job-id or --claim-next-job must fail before touching repo/worker."""
+    import risk.desk.repository as desk_repo_mod
+    import scripts.build_desk_state as build_mod
+
+    called: list[str] = []
+
+    def _forbid_worker(*_args: Any, **_kwargs: Any) -> Any:
+        called.append("process_queued_job")
+        raise AssertionError("process_queued_job must not be called with --dry-run")
+
+    def _forbid_repo(*_args: Any, **_kwargs: Any) -> Any:
+        called.append("DeskRepository")
+        raise AssertionError("DeskRepository must not be constructed with --dry-run + job flags")
+
+    monkeypatch.setattr(build_mod, "process_queued_job", _forbid_worker)
+    monkeypatch.setattr(desk_repo_mod, "DeskRepository", _forbid_repo)
+
+    with pytest.raises(SystemExit) as exc_info:
+        build_mod.main(argv)
+    assert exc_info.value.code == 2
+    assert called == []
+    err = capsys.readouterr().err
+    assert "--dry-run" in err
+
+
+def test_pg_v3_recompute_after_v2_recompute_and_same_day_eod_unchanged_inputs(desk_pg_db: str) -> None:
+    """Finding 1 PG regression: v2 recompute -> same-day EOD -> v3 approval with unchanged market inputs."""
+    import psycopg
+    from risk.desk.contracts import LoanBook, LoanBookSourceKind, today_vn
+    from scripts.build_desk_state import build_desk_state, process_queued_job
+
+    demo_ws = uuid.uuid4()
+    maker_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    pg_repo = _PgServiceRepo(desk_pg_db)
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'demo', 1)", (demo_ws,))
+            cur.execute(
+                "INSERT INTO public.workspace_members (workspace_id, user_id, role) VALUES (%s, %s, 'maker'), (%s, %s, 'checker')",
+                (demo_ws, maker_id, demo_ws, checker_id),
+            )
+        conn.commit()
+
+    as_of = max(date(2026, 12, 11), today_vn())
+    while as_of.weekday() >= 5:
+        as_of += timedelta(days=1)
+
+    inputs = _make_minimal_market_inputs(as_of)
+    frozen_book = LoanBook(
+        workspace_id=demo_ws,
+        id=uuid.uuid4(),
+        as_of=as_of,
+        source_kind=LoanBookSourceKind.SYNTHETIC,
+        seed=42,
+        accounts=[
+            {
+                "account_id": "ACC-PG-V3-1",
+                "base_as_of": as_of.isoformat(),
+                "loan_vnd": 600_000_000,
+                "cash_vnd": 0,
+                "positions": [{"ticker": "AAA", "exchange": "HOSE", "quantity": 100_000}],
+            }
+        ],
+        content_hash="e" * 64,
+    )
+
+    def _approve_aaa_ratio(base_policy_id: str, run_id: str, ratio_str: str, reason: str) -> tuple[str, str, uuid.UUID]:
+        with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL ROLE service_role")
+                cur.execute(
+                    "SELECT id, revision FROM public.proposals WHERE workspace_id = %s AND ticker = 'AAA' AND status = 'proposed'",
+                    (demo_ws,),
+                )
+                prop_id, prop_rev = cur.fetchone()
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        maker_id,
+                        json.dumps(
+                            {
+                                "kind": "decide_proposal",
+                                "entity_id": str(prop_id),
+                                "expected_revision": int(prop_rev),
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {"action": "override", "ratio_pct": ratio_str, "reason": reason},
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                dec_id = cur.fetchone()[0]["entity_id"]
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        maker_id,
+                        json.dumps(
+                            {
+                                "kind": "create_batch",
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {
+                                    "decision_ids": [dec_id],
+                                    "base_policy_id": base_policy_id,
+                                    "run_id": run_id,
+                                },
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                batch_id = cur.fetchone()[0]["entity_id"]
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        maker_id,
+                        json.dumps(
+                            {
+                                "kind": "submit_batch",
+                                "entity_id": batch_id,
+                                "expected_revision": 1,
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {},
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        checker_id,
+                        json.dumps(
+                            {
+                                "kind": "review_batch",
+                                "entity_id": batch_id,
+                                "expected_revision": 2,
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {"action": "approve", "reason": f"approve {reason}"},
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                appr = cur.fetchone()[0]
+                new_pol_id = appr["policy_version"]["id"]
+                new_job_id = uuid.UUID(appr["job_id"])
+            conn.commit()
+        return new_pol_id, batch_id, new_job_id
+
+    # 1. Initial EOD publish (Policy v1: AAA=40%).
+    v1_pub = build_desk_state(as_of, workspace_id=demo_ws, repo=pg_repo, existing_book=frozen_book, inputs=inputs)
+    pol_v1_id = v1_pub["published"]["policy_id"]
+    run_v1_id = v1_pub["published"]["run_id"]
+
+    # 2. Approve Policy v2 (AAA=30%) and run v2 recomputation job.
+    pol_v2_id, _batch_v2_id, job_v2_id = _approve_aaa_ratio(pol_v1_id, run_v1_id, "30.00", "v2 cut")
+    v2_res = process_queued_job(job_v2_id, repo=pg_repo, inputs=inputs)
+    assert v2_res["claimed"] is True
+    run_v2_recompute = v2_res["result"]["published"]["run_id"]
+
+    # 3. Same-day EOD publish under Policy v2 (unchanged market inputs) generates fresh proposals and advances source_run_id.
+    eod_v2 = build_desk_state(as_of, workspace_id=demo_ws, repo=pg_repo, existing_book=frozen_book, inputs=inputs)
+    run_v2_eod = eod_v2["published"]["run_id"]
+    assert run_v2_eod != run_v2_recompute
+
+    # 4. Approve Policy v3 (AAA=20%) and run v3 recomputation job with unchanged market inputs.
+    pol_v3_id, batch_v3_id, job_v3_id = _approve_aaa_ratio(pol_v2_id, run_v2_eod, "20.00", "v3 cut")
+    v3_res = process_queued_job(job_v3_id, repo=pg_repo, inputs=inputs)
+    assert v3_res["claimed"] is True
+    run_v3_recompute = v3_res["result"]["published"]["run_id"]
+    snap_v3_id = v3_res["result"]["published"]["call_snapshot_id"]
+    assert run_v3_recompute != run_v2_recompute
+    assert run_v3_recompute != run_v2_eod
+
+    # 5. Verify PostgreSQL state: job_v3 succeeded, v3 calls ready with AAA=20% collateral (400M), and v3 exports register cleanly.
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute("SELECT status, attempts FROM public.desk_jobs WHERE workspace_id = %s AND id = %s", (demo_ws, job_v3_id))
+            assert cur.fetchone() == ("succeeded", 1)
+
+            cur.execute("SELECT source_run_id FROM public.workspaces WHERE id = %s", (demo_ws,))
+            assert str(cur.fetchone()[0]) == run_v3_recompute
+
+            cur.execute("SELECT public.desk_read_calls(%s, %s, NULL, 50)", (demo_ws, as_of))
+            calls_v3 = cur.fetchone()[0]
+            assert calls_v3["status"] == "ready"
+            assert calls_v3["policy_id"] == pol_v3_id
+            assert calls_v3["snapshot_id"] == snap_v3_id
+            # AAA=20.0 * 1000 * 100,000 * 20% = 400,000,000 VND
+            assert calls_v3["items"][0]["approved_collateral_now_vnd"] == 400_000_000
+
+            cur.execute(
+                "SELECT public.desk_register_export(%s, %s, %s, %s, %s)",
+                (demo_ws, checker_id, uuid.UUID(batch_v3_id), uuid.UUID(snap_v3_id), uuid.uuid4()),
+            )
+            batch_exp = cur.fetchone()[0]
+            assert batch_exp["policy_id"] == pol_v3_id
+            assert batch_exp["package_kind"] == "approved_batch"
         conn.commit()

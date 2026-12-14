@@ -112,6 +112,7 @@ def _utc_now() -> datetime:
 def _load_lifecycle_config() -> dict[str, Any]:
     defaults: dict[str, Any] = {
         "mutation_per_user_per_minute": 30,
+        "visitor_export_per_minute": 10,
         "dispatch_min_interval_seconds": 600,
         "max_dispatches_per_workspace_per_day": 12,
         "refresh_workflow": _FIXED_REFRESH_WORKFLOW,
@@ -134,12 +135,18 @@ def _repo_supports_rate_limits(repo: Any) -> bool:
     return bool(getattr(repo, "supports_rate_limits", isinstance(repo, DeskRepository)))
 
 
-def _enforce_mutation_rate_limit(repo: Any, workspace_id: UUID, actor_id: UUID) -> None:
-    """Enforce per-user mutation rate limit in Postgres (survives API restarts)."""
+def _enforce_mutation_rate_limit(
+    repo: Any,
+    workspace_id: UUID,
+    actor_id: UUID,
+    *,
+    limit: int | None = None,
+) -> None:
+    """Enforce per-actor mutation/export rate limit in Postgres (survives API restarts)."""
     if not _repo_supports_rate_limits(repo):
         return
     cfg = _load_lifecycle_config()
-    limit = int(cfg.get("mutation_per_user_per_minute", 30))
+    resolved_limit = int(limit if limit is not None else cfg.get("mutation_per_user_per_minute", 30))
     try:
         result = repo.rpc(
             "desk_check_rate_limit",
@@ -147,7 +154,7 @@ def _enforce_mutation_rate_limit(repo: Any, workspace_id: UUID, actor_id: UUID) 
                 "p_workspace_id": workspace_id,
                 "p_actor_id": actor_id,
                 "p_kind": "user_mutation_minute",
-                "p_limit": limit,
+                "p_limit": resolved_limit,
                 "p_min_interval_seconds": 0,
                 "p_now": _utc_now(),
             },
@@ -1057,6 +1064,11 @@ def export_call_snapshot(
     idem_uuid = _parse_idempotency_key(idempotency_key)
     # Server always assigns the audit actor (visitor constant for anonymous downloads).
     audit_actor_id = actor.user_id if actor.user_id is not None else VISITOR_ACTOR_ID
+    if actor.authenticated and actor.user_id is not None:
+        _enforce_mutation_rate_limit(repo, workspace_id, actor.user_id)
+    else:
+        visitor_limit = int(_load_lifecycle_config().get("visitor_export_per_minute", 10))
+        _enforce_mutation_rate_limit(repo, workspace_id, VISITOR_ACTOR_ID, limit=visitor_limit)
     return _register_export_or_http(
         repo,
         workspace_id=workspace_id,

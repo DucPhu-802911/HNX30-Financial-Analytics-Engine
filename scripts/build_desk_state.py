@@ -656,6 +656,8 @@ def build_desk_state(
     if not is_recompute:
         hash_payload["base_policy_id"] = str(policy_snapshot.version.id)
         hash_payload["proposal_digest"] = _canonical_sha256(proposal_rows)
+    else:
+        hash_payload["target_policy_id"] = str(policy_snapshot.version.id)
     input_hash = _canonical_sha256(hash_payload)
     run_id = uuid5(NAMESPACE_URL, f"desk:run:{ws_uuid}:{effective_as_of.isoformat()}:{input_hash}")
     if active_repo is not None:
@@ -1055,6 +1057,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-pending", action="store_true", help="Stdlib-only check for queued jobs before install")
     parser.add_argument("--dry-run", action="store_true", help="Compute counts/hashes without writing to Postgres")
     args = parser.parse_args(argv)
+
+    if args.dry_run and (args.job_id or args.claim_next_job):
+        parser.error("--dry-run cannot be combined with --job-id or --claim-next-job")
 
     if args.check_pending:
         info = check_pending_jobs_stdlib()

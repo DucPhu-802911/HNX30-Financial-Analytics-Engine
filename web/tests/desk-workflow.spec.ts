@@ -1534,7 +1534,17 @@ test('desk_maximize_preserves_override_draft_selections_and_retry_key', async ({
   await expect(proposalsPanel.getByLabel(/Override Ratio/i)).toHaveValue('30');
   await expect(proposalsPanel.getByLabel('Select HBS for batch')).toBeChecked();
 
-  // Retry submit after restore: must reuse the EXACT same Idempotency-Key!
+  // After a 503 marks the panel stale, Submit Override stays disabled until a successful Refresh,
+  // which must preserve both the draft and the retry Idempotency-Key.
+  await expect(proposalsPanel.getByTestId('proposals-stale-badge')).toBeVisible();
+  await expect(proposalsPanel.getByRole('button', { name: /Submit Override/i })).toBeDisabled();
+  await proposalsPanel.getByRole('button', { name: /Refresh/i }).click();
+  await expect(proposalsPanel.getByTestId('proposals-stale-badge')).toHaveCount(0);
+  await expect(proposalsPanel.getByLabel(/Override Reason/i)).toHaveValue('draft survives maximize');
+  await expect(proposalsPanel.getByLabel(/Override Ratio/i)).toHaveValue('30');
+  await expect(proposalsPanel.getByRole('button', { name: /Submit Override/i })).toBeEnabled();
+
+  // Retry submit after refresh: must reuse the EXACT same Idempotency-Key!
   await proposalsPanel.getByRole('button', { name: /Submit Override/i }).click();
   await expect(proposalsPanel.locator('tr', { hasText: 'AAA' })).toContainText('draft survives maximize');
   expect(state.decisionIdempotencyKeys[keysBefore + 1]).toBe(firstRetryKey);

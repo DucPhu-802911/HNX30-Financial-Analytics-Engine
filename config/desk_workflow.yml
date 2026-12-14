@@ -33,6 +33,8 @@ calls:
 lifecycle:
   # Per-user mutation rate limit (enforced in Postgres across API restarts).
   mutation_per_user_per_minute: 30
+  # Anonymous visitor call-export registration rate limit per workspace per minute.
+  visitor_export_per_minute: 10
   # Minimum interval (seconds) between GitHub Actions refresh dispatches per workspace.
   dispatch_min_interval_seconds: 600
   # Maximum GitHub Actions refresh dispatches per workspace per UTC day.
