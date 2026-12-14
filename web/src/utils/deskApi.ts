@@ -1,6 +1,7 @@
 import { API_BASE_URL } from './apiEngine';
 import type {
   AuditEventRow,
+  BatchDetailResponse,
   BatchRow,
   CallPageResponse,
   DecisionRow,
@@ -151,6 +152,16 @@ function validateResponse(path: string, method: string, body: unknown): void {
         body.manifest.files.every((file) => isRecord(file) && typeof file.filename === 'string' &&
           typeof file.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.sha256) &&
           Number.isSafeInteger(file.byte_count));
+    } else if (/\/batches\/[^/]+$/.test(route) && upperMethod === 'GET') {
+      valid = isRecord(body.batch) && typeof body.batch.id === 'string' &&
+        typeof body.batch.workspace_id === 'string' && typeof body.batch.maker_id === 'string' &&
+        typeof body.batch.status === 'string' && Number.isInteger(body.batch.revision) &&
+        Array.isArray(body.items) && body.items.every((item) => isRecord(item) &&
+          typeof item.proposal_id === 'string' && typeof item.decision_id === 'string' &&
+          isRecord(item.decision) && typeof item.decision.id === 'string' &&
+          ['approve', 'override'].includes(String(item.decision.action)) &&
+          isRecord(item.proposal) && typeof item.proposal.id === 'string' &&
+          typeof item.proposal.ticker === 'string');
     } else if (/\/policies\/[^/]+$/.test(route) && upperMethod === 'GET') {
       valid = isRecord(body.version) && typeof body.version.id === 'string' &&
         Array.isArray(body.items) && body.items.every((item) => isRecord(item) &&
@@ -164,6 +175,7 @@ function validateResponse(path: string, method: string, body: unknown): void {
     } else if (
       upperMethod === 'GET' &&
       (route.endsWith('/proposals') ||
+        route.endsWith('/decisions') ||
         route.endsWith('/batches') ||
         route.endsWith('/policies') ||
         route.endsWith('/audit') ||
@@ -171,8 +183,19 @@ function validateResponse(path: string, method: string, body: unknown): void {
     ) {
       valid = hasStrings('workspace_id') && Array.isArray(body.items) && Number.isInteger(body.limit) &&
         (body.next_cursor === null || typeof body.next_cursor === 'string') &&
-        body.items.every((item) => isRecord(item) &&
-          typeof (route.endsWith('/audit') ? item.event_id : item.id) === 'string');
+        body.items.every((item) => {
+          if (!isRecord(item)) return false;
+          if (route.endsWith('/audit')) return typeof item.event_id === 'string';
+          if (route.endsWith('/decisions')) {
+            return (
+              typeof item.id === 'string' &&
+              typeof item.proposal_id === 'string' &&
+              Number.isInteger(item.proposal_revision) &&
+              ['approve', 'override'].includes(String(item.action))
+            );
+          }
+          return typeof item.id === 'string';
+        });
     } else if (upperMethod === 'POST' && /\/batches(?:\/[^/]+\/(?:submit|review))?$/.test(route)) {
       valid = hasStrings('id', 'workspace_id', 'maker_id', 'status') && Number.isInteger(body.revision);
     } else {
@@ -302,7 +325,8 @@ export function fetchDeskSession(accessToken?: string | null): Promise<DeskSessi
 export function fetchProposals(
   workspaceId: string,
   opts?: { asOf?: string; status?: string; cursor?: string | null; limit?: number },
-  accessToken?: string | null
+  accessToken?: string | null,
+  signal?: AbortSignal
 ): Promise<DeskPage<ProposalRow>> {
   const qs = buildQuery({
     as_of: opts?.asOf,
@@ -313,13 +337,33 @@ export function fetchProposals(
   return deskRequest<DeskPage<ProposalRow>>(`/api/desk/workspaces/${workspaceId}/proposals${qs}`, {
     method: 'GET',
     headers: buildAuthHeaders(accessToken),
+    signal,
+  });
+}
+
+export function fetchDecisions(
+  workspaceId: string,
+  opts?: { proposalId?: string; cursor?: string | null; limit?: number },
+  accessToken?: string | null,
+  signal?: AbortSignal
+): Promise<DeskPage<DecisionRow>> {
+  const qs = buildQuery({
+    proposal_id: opts?.proposalId,
+    cursor: opts?.cursor,
+    limit: opts?.limit ?? 100,
+  });
+  return deskRequest<DeskPage<DecisionRow>>(`/api/desk/workspaces/${workspaceId}/decisions${qs}`, {
+    method: 'GET',
+    headers: buildAuthHeaders(accessToken),
+    signal,
   });
 }
 
 export function fetchBatches(
   workspaceId: string,
   opts?: { cursor?: string | null; limit?: number },
-  accessToken?: string | null
+  accessToken?: string | null,
+  signal?: AbortSignal
 ): Promise<DeskPage<BatchRow>> {
   const qs = buildQuery({
     cursor: opts?.cursor,
@@ -328,13 +372,31 @@ export function fetchBatches(
   return deskRequest<DeskPage<BatchRow>>(`/api/desk/workspaces/${workspaceId}/batches${qs}`, {
     method: 'GET',
     headers: buildAuthHeaders(accessToken),
+    signal,
   });
+}
+
+export function fetchBatchDetail(
+  workspaceId: string,
+  batchId: string,
+  accessToken?: string | null,
+  signal?: AbortSignal
+): Promise<BatchDetailResponse> {
+  return deskRequest<BatchDetailResponse>(
+    `/api/desk/workspaces/${workspaceId}/batches/${batchId}`,
+    {
+      method: 'GET',
+      headers: buildAuthHeaders(accessToken),
+      signal,
+    }
+  );
 }
 
 export function fetchCalls(
   workspaceId: string,
   opts?: { asOf?: string; cursor?: string | null; limit?: number },
-  accessToken?: string | null
+  accessToken?: string | null,
+  signal?: AbortSignal
 ): Promise<CallPageResponse> {
   const qs = buildQuery({
     as_of: opts?.asOf,
@@ -344,6 +406,7 @@ export function fetchCalls(
   return deskRequest<CallPageResponse>(`/api/desk/workspaces/${workspaceId}/calls${qs}`, {
     method: 'GET',
     headers: buildAuthHeaders(accessToken),
+    signal,
   });
 }
 

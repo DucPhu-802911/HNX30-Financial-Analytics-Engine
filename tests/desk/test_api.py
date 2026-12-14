@@ -279,8 +279,12 @@ class _InMemoryDeskRepo:
 
         if filters:
             for k, v in filters.items():
-                target = None if v is None else str(v)
-                rows = [r for r in rows if (r.get(k) is None if target is None else str(r.get(k)) == target)]
+                if isinstance(v, (list, tuple, set, frozenset)):
+                    targets = {str(item) for item in v}
+                    rows = [r for r in rows if str(r.get(k)) in targets]
+                else:
+                    target = None if v is None else str(v)
+                    rows = [r for r in rows if (r.get(k) is None if target is None else str(r.get(k)) == target)]
 
         start = int(decode_cursor(cursor)["offset"]) if cursor else 0
         slice_rows = rows[start : start + limit]
@@ -818,3 +822,87 @@ def test_api_workspace_isolation_pagination_and_no_model_imports(desk_api_env) -
         src = mod_path.read_text(encoding="utf-8")
         for forbidden in ("sklearn", "lightgbm", "xgboost", "joblib", "risk.marginability.score"):
             assert forbidden not in src, f"{mod_path.name} must not import {forbidden}"
+
+
+def test_decisions_and_batch_detail_expose_rehydration_and_frozen_members(desk_api_env) -> None:
+    client, repo = desk_api_env
+    ws = repo.demo_ws_id
+    aaa = repo.aaa_prop_id
+    hbs = repo.hbs_prop_id
+
+    # Maker overrides AAA and approves HBS.
+    dec_aaa = client.post(
+        f"/api/desk/workspaces/{ws}/proposals/{aaa}/decisions",
+        headers={"Authorization": "Bearer maker-token", "Idempotency-Key": str(uuid.uuid4())},
+        json={"action": "override", "ratio_pct": 30, "reason": "liquidity cut", "expected_revision": 1},
+    )
+    assert dec_aaa.status_code == 201
+    dec_aaa_id = dec_aaa.json()["id"]
+
+    dec_hbs = client.post(
+        f"/api/desk/workspaces/{ws}/proposals/{hbs}/decisions",
+        headers={"Authorization": "Bearer maker-token", "Idempotency-Key": str(uuid.uuid4())},
+        json={"action": "approve", "expected_revision": 1},
+    )
+    assert dec_hbs.status_code == 201
+    dec_hbs_id = dec_hbs.json()["id"]
+
+    # Persisted decisions can be rehydrated via GET /decisions (workspace-scoped and filterable).
+    decs_resp = client.get(f"/api/desk/workspaces/{ws}/decisions")
+    assert decs_resp.status_code == 200
+    assert decs_resp.headers["cache-control"] == "no-store"
+    decs_items = decs_resp.json()["items"]
+    assert {d["id"] for d in decs_items} == {dec_aaa_id, dec_hbs_id}
+
+    aaa_decs = client.get(f"/api/desk/workspaces/{ws}/decisions?proposal_id={aaa}")
+    assert aaa_decs.status_code == 200
+    assert len(aaa_decs.json()["items"]) == 1
+    assert aaa_decs.json()["items"][0]["reason"] == "liquidity cut"
+    assert aaa_decs.json()["items"][0]["ratio_pct"] == "30.00"
+
+    # Maker creates and submits a batch freezing both decisions.
+    batch_resp = client.post(
+        f"/api/desk/workspaces/{ws}/batches",
+        headers={"Authorization": "Bearer maker-token", "Idempotency-Key": str(uuid.uuid4())},
+        json={
+            "decision_ids": [dec_aaa_id, dec_hbs_id],
+            "base_policy_id": str(repo.pol_v1_id),
+            "run_id": str(repo.run_id),
+        },
+    )
+    assert batch_resp.status_code == 201
+    batch_id = batch_resp.json()["id"]
+
+    sub_resp = client.post(
+        f"/api/desk/workspaces/{ws}/batches/{batch_id}/submit",
+        headers={"Authorization": "Bearer maker-token", "Idempotency-Key": str(uuid.uuid4())},
+        json={"expected_revision": 1},
+    )
+    assert sub_resp.status_code == 200
+
+    # Checker (fresh session) loads the batch detail with frozen members, decision ratios, maker reasons, and evidence.
+    detail_resp = client.get(
+        f"/api/desk/workspaces/{ws}/batches/{batch_id}",
+        headers={"Authorization": "Bearer checker-token"},
+    )
+    assert detail_resp.status_code == 200
+    assert detail_resp.headers["cache-control"] == "no-store"
+    detail = detail_resp.json()
+    assert detail["batch"]["id"] == batch_id
+    assert detail["batch"]["status"] == "submitted"
+    by_ticker = {item["proposal"]["ticker"]: item for item in detail["items"]}
+    assert set(by_ticker.keys()) == {"AAA", "HBS"}
+    assert by_ticker["AAA"]["decision_id"] == dec_aaa_id
+    assert by_ticker["AAA"]["decision"]["action"] == "override"
+    assert by_ticker["AAA"]["decision"]["ratio_pct"] == "30.00"
+    assert by_ticker["AAA"]["decision"]["reason"] == "liquidity cut"
+    assert by_ticker["AAA"]["proposal"]["proposed_ratio_pct"] == "20.00"
+    assert by_ticker["HBS"]["decision_id"] == dec_hbs_id
+    assert by_ticker["HBS"]["decision"]["action"] == "approve"
+    assert by_ticker["HBS"]["decision"]["ratio_pct"] == "0.00"
+    assert by_ticker["HBS"]["proposal"]["reasons"][0]["source_url"] == "https://hnx.vn/hbs"
+
+    # Unknown batch returns 404, system workspace returns 403.
+    assert client.get(f"/api/desk/workspaces/{ws}/batches/{uuid.uuid4()}").status_code == 404
+    assert client.get(f"/api/desk/workspaces/{repo.system_ws_id}/decisions").status_code == 403
+    assert client.get(f"/api/desk/workspaces/{repo.system_ws_id}/batches/{batch_id}").status_code == 403

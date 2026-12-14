@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { GripVertical, Maximize2, Minimize2 } from 'lucide-react';
 
@@ -25,6 +25,27 @@ export const GridPanel: React.FC<GridPanelProps> = ({
   noPad = true,
   children,
 }) => {
+  const inlineSlotRef = useRef<HTMLDivElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  // Stable portal container keeps children mounted across maximize/restore (never unmounts drafts/refs).
+  const [portalHost] = useState<HTMLDivElement>(() => {
+    const el = document.createElement('div');
+    el.className = 'grid-panel-portal-host';
+    return el;
+  });
+
+  useLayoutEffect(() => {
+    const target = isMaximized ? backdropRef.current : inlineSlotRef.current;
+    if (target && portalHost.parentElement !== target) {
+      target.appendChild(portalHost);
+    }
+    return () => {
+      if (portalHost.parentElement === target) {
+        portalHost.remove();
+      }
+    };
+  }, [isMaximized, portalHost]);
+
   useEffect(() => {
     if (!isMaximized || !onToggleMaximize) return;
     const onKey = (e: KeyboardEvent) => {
@@ -73,23 +94,26 @@ export const GridPanel: React.FC<GridPanelProps> = ({
     </div>
   );
 
-  if (isMaximized) {
-    // Portal to <body> so the overlay is never clipped by the scrolling workspace
-    // or trapped inside a CSS-transformed react-grid-layout item.
-    return createPortal(
+  return (
+    <>
       <div
-        className="panel-maximized-backdrop"
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget && onToggleMaximize) {
-            onToggleMaximize(id);
-          }
-        }}
-      >
-        {panelContent}
-      </div>,
-      document.body
-    );
-  }
-
-  return panelContent;
+        ref={inlineSlotRef}
+        className={isMaximized ? 'grid-panel-slot is-maximized' : 'grid-panel-slot'}
+      />
+      {isMaximized &&
+        createPortal(
+          <div
+            ref={backdropRef}
+            className="panel-maximized-backdrop"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && onToggleMaximize) {
+                onToggleMaximize(id);
+              }
+            }}
+          />,
+          document.body
+        )}
+      {createPortal(panelContent, portalHost)}
+    </>
+  );
 };

@@ -2,6 +2,7 @@ import type {
   BatchRow,
   CallPageResponse,
   CallRow,
+  DecisionRow,
   DeskRole,
   ProposalReason,
   ProposalRow,
@@ -28,6 +29,49 @@ export function findCurrentProposal(
       )
       .sort((a, b) => b.revision - a.revision)[0] ?? null
   );
+}
+
+/**
+ * Rehydrate the latest persisted decision for each proposal matching its active revision.
+ */
+export function rehydrateCurrentDecisions(
+  proposals: Array<Pick<ProposalRow, 'id' | 'revision'>>,
+  decisions: DecisionRow[],
+  existing?: Record<string, DecisionRow>
+): Record<string, DecisionRow> {
+  const revisionByProposal = new Map<string, number>();
+  for (const prop of proposals) {
+    revisionByProposal.set(prop.id, prop.revision);
+  }
+
+  const next: Record<string, DecisionRow> = {};
+  if (existing) {
+    for (const [propId, dec] of Object.entries(existing)) {
+      const rev = revisionByProposal.get(propId);
+      if (rev !== undefined && dec.proposal_revision === rev) {
+        next[propId] = dec;
+      }
+    }
+  }
+
+  for (const dec of decisions) {
+    const rev = revisionByProposal.get(dec.proposal_id);
+    if (rev === undefined || dec.proposal_revision !== rev) continue;
+    const prev = next[dec.proposal_id];
+    if (!prev) {
+      next[dec.proposal_id] = dec;
+      continue;
+    }
+    const prevTime = Date.parse(prev.created_at || '');
+    const decTime = Date.parse(dec.created_at || '');
+    if (
+      (Number.isFinite(decTime) && Number.isFinite(prevTime) && decTime > prevTime) ||
+      (dec.created_at > prev.created_at && (!Number.isFinite(decTime) || !Number.isFinite(prevTime)))
+    ) {
+      next[dec.proposal_id] = dec;
+    }
+  }
+  return next;
 }
 
 export function mergeCallRows(

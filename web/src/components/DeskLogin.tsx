@@ -39,6 +39,25 @@ function toDeskSession(
   };
 }
 
+function toSignedOutVisitorSession(prev: DeskSession | null): DeskSession | null {
+  if (!prev) return null;
+  return {
+    accessToken: null,
+    refreshToken: null,
+    expiresAt: null,
+    actor: {
+      user_id: null,
+      email: null,
+      authenticated: false,
+    },
+    role: 'visitor',
+    workspaceId: prev.workspaceId,
+    generation: prev.generation,
+    currentPolicyId: prev.currentPolicyId,
+    demoLogin: prev.demoLogin,
+  };
+}
+
 export const DeskLogin: React.FC<DeskLoginProps> = ({
   onSession,
   session: externalSession,
@@ -57,6 +76,7 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const supabaseKeyRef = useRef<string>('');
   const authSubRef = useRef<{ unsubscribe: () => void } | null>(null);
+  const authGenRef = useRef<number>(0);
   const onSessionRef = useRef(onSession);
   onSessionRef.current = onSession;
 
@@ -64,53 +84,88 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
   const sessionRef = useRef<DeskSession | null>(session);
   sessionRef.current = session;
 
-  const getAuthClient = useCallback((demoLogin?: DemoLoginInfo | null): SupabaseClient | null => {
-    const url = (demoLogin?.supabase_url ?? '').trim();
-    const anonKey = (demoLogin?.supabase_anon_key ?? '').trim();
-    if (!url || !anonKey) return null;
-    const cacheKey = `${url}::${anonKey}`;
-    if (supabaseRef.current && supabaseKeyRef.current === cacheKey) {
-      return supabaseRef.current;
-    }
-    // Auth-only Supabase client using public anon/publishable key.
-    // Never calls .from(...) — all workflow reads/writes go through FastAPI /api/desk/*.
-    const client = createClient(url, anonKey, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: false,
-      },
-    });
-    authSubRef.current?.unsubscribe();
-    const { data: listener } = client.auth.onAuthStateChange((event, authSession) => {
-      if (event === 'TOKEN_REFRESHED' && authSession?.access_token) {
-        void fetchDeskSession(authSession.access_token)
-          .then((verified) => {
-            setInternalSession(
-              toDeskSession(verified, {
-                accessToken: authSession.access_token,
-                refreshToken: authSession.refresh_token ?? null,
-                expiresAt: authSession.expires_at ?? null,
-              })
-            );
-            onSessionRef.current(
-              toDeskSession(verified, {
-                accessToken: authSession.access_token,
-                refreshToken: authSession.refresh_token ?? null,
-                expiresAt: authSession.expires_at ?? null,
-              })
-            );
-          })
-          .catch(() => {
-            // Keep existing UI state; next panel request surfaces auth/network error visibly.
-          });
-      }
-    });
-    authSubRef.current = listener?.subscription ?? null;
-    supabaseRef.current = client;
-    supabaseKeyRef.current = cacheKey;
-    return client;
+  const publishSession = useCallback((next: DeskSession | null) => {
+    sessionRef.current = next;
+    setInternalSession(next);
+    onSessionRef.current(next);
   }, []);
+
+  const clearAuthenticationImmediately = useCallback((): number => {
+    const gen = ++authGenRef.current;
+    publishSession(toSignedOutVisitorSession(sessionRef.current));
+    return gen;
+  }, [publishSession]);
+
+  const refreshVisitorMetadata = useCallback(
+    async (expectedGen: number) => {
+      try {
+        const visitorResp = await fetchDeskSession(null);
+        if (authGenRef.current !== expectedGen) return;
+        publishSession(toDeskSession(visitorResp));
+      } catch (err) {
+        if (authGenRef.current !== expectedGen) return;
+        setError(err instanceof DeskApiError ? err.message : 'Unable to refresh visitor metadata.');
+      }
+    },
+    [publishSession]
+  );
+
+  const getAuthClient = useCallback(
+    (demoLogin?: DemoLoginInfo | null): SupabaseClient | null => {
+      const url = (demoLogin?.supabase_url ?? '').trim();
+      const anonKey = (demoLogin?.supabase_anon_key ?? '').trim();
+      if (!url || !anonKey) return null;
+      const cacheKey = `${url}::${anonKey}`;
+      if (supabaseRef.current && supabaseKeyRef.current === cacheKey) {
+        return supabaseRef.current;
+      }
+      // Auth-only Supabase client using public anon/publishable key.
+      // Never calls .from(...) — all workflow reads/writes go through FastAPI /api/desk/*.
+      const client = createClient(url, anonKey, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: false,
+        },
+      });
+      authSubRef.current?.unsubscribe();
+      const { data: listener } = client.auth.onAuthStateChange((event, authSession) => {
+        if (event === 'SIGNED_OUT') {
+          const cur = sessionRef.current;
+          const hadAuth = Boolean(
+            cur && (cur.accessToken || cur.actor.authenticated || cur.role !== 'visitor')
+          );
+          if (hadAuth) {
+            const gen = clearAuthenticationImmediately();
+            void refreshVisitorMetadata(gen);
+          }
+          return;
+        }
+        if (event === 'TOKEN_REFRESHED' && authSession?.access_token) {
+          const gen = authGenRef.current;
+          void fetchDeskSession(authSession.access_token)
+            .then((verified) => {
+              if (authGenRef.current !== gen) return;
+              publishSession(
+                toDeskSession(verified, {
+                  accessToken: authSession.access_token,
+                  refreshToken: authSession.refresh_token ?? null,
+                  expiresAt: authSession.expires_at ?? null,
+                })
+              );
+            })
+            .catch(() => {
+              // Keep existing UI state; next panel request surfaces auth/network error visibly.
+            });
+        }
+      });
+      authSubRef.current = listener?.subscription ?? null;
+      supabaseRef.current = client;
+      supabaseKeyRef.current = cacheKey;
+      return client;
+    },
+    [clearAuthenticationImmediately, publishSession, refreshVisitorMetadata]
+  );
 
   useEffect(() => {
     return () => {
@@ -119,23 +174,22 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
     };
   }, []);
 
-  const publishSession = useCallback((next: DeskSession | null) => {
-    setInternalSession(next);
-    onSessionRef.current(next);
-  }, []);
-
   const bootstrapSession = useCallback(async () => {
+    const gen = ++authGenRef.current;
     setInitializing(true);
     setError(null);
     try {
       const anonResp = await fetchDeskSession(null);
+      if (authGenRef.current !== gen) return;
       const client = getAuthClient(anonResp.demo_login);
       if (client) {
         const { data } = await client.auth.getSession();
+        if (authGenRef.current !== gen) return;
         const existing = data.session;
         if (existing?.access_token) {
           try {
             const authedResp = await fetchDeskSession(existing.access_token);
+            if (authGenRef.current !== gen) return;
             publishSession(
               toDeskSession(authedResp, {
                 accessToken: existing.access_token,
@@ -145,14 +199,17 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
             );
             return;
           } catch (authErr) {
+            if (authGenRef.current !== gen) return;
             if (authErr instanceof DeskApiError && authErr.status === 401) {
               await client.auth.signOut().catch(() => {});
             }
           }
         }
       }
+      if (authGenRef.current !== gen) return;
       publishSession(toDeskSession(anonResp));
     } catch (err) {
+      if (authGenRef.current !== gen) return;
       const msg =
         err instanceof DeskApiError
           ? err.message
@@ -163,7 +220,9 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
         publishSession(null);
       }
     } finally {
-      setInitializing(false);
+      if (authGenRef.current === gen) {
+        setInitializing(false);
+      }
     }
   }, [getAuthClient, publishSession]);
 
@@ -187,17 +246,20 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
     }
 
     setBusy(true);
+    const gen = ++authGenRef.current;
     try {
       const { data, error: signInError } = await client.auth.signInWithPassword({
         email: trimmedEmail,
         password: loginPassword,
       });
+      if (authGenRef.current !== gen) return;
       if (signInError || !data.session?.access_token) {
         setError(signInError?.message || 'Sign-in rejected by Supabase Auth.');
         return;
       }
 
       const verified = await fetchDeskSession(data.session.access_token);
+      if (authGenRef.current !== gen) return;
       publishSession(
         toDeskSession(verified, {
           accessToken: data.session.access_token,
@@ -208,13 +270,16 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
       setShowCustomForm(false);
       setPassword('');
     } catch (err) {
+      if (authGenRef.current !== gen) return;
       if (err instanceof DeskApiError) {
         setError(`Authentication failed (${err.status}): ${err.message}`);
       } else {
         setError(err instanceof Error ? err.message : 'Unable to complete sign-in.');
       }
     } finally {
-      setBusy(false);
+      if (authGenRef.current === gen) {
+        setBusy(false);
+      }
     }
   };
 
@@ -226,13 +291,25 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
       return;
     }
     setBusy(true);
+    const gen = ++authGenRef.current;
     try {
       const { data, error: refreshErr } = await client.auth.refreshSession();
+      if (authGenRef.current !== gen) return;
       if (refreshErr || !data.session?.access_token) {
+        const status = (refreshErr as { status?: number } | null)?.status;
+        const { data: current } = await client.auth
+          .getSession()
+          .catch(() => ({ data: { session: null } }));
+        if (!current.session?.access_token || status === 400 || status === 401) {
+          const clearedGen = clearAuthenticationImmediately();
+          await client.auth.signOut().catch(() => {});
+          void refreshVisitorMetadata(clearedGen);
+        }
         setError(refreshErr?.message || 'Session refresh failed; please sign in again.');
         return;
       }
       const verified = await fetchDeskSession(data.session.access_token);
+      if (authGenRef.current !== gen) return;
       publishSession(
         toDeskSession(verified, {
           accessToken: data.session.access_token,
@@ -241,6 +318,7 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
         })
       );
     } catch (err) {
+      if (authGenRef.current !== gen) return;
       setError(err instanceof DeskApiError ? err.message : 'Failed to refresh desk session.');
     } finally {
       setBusy(false);
@@ -250,15 +328,15 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({
   const handleSignOut = async () => {
     setError(null);
     setBusy(true);
+    const demoLogin = sessionRef.current?.demoLogin;
+    // Clear local and parent auth immediately before Supabase sign-out or visitor metadata fetch.
+    const gen = clearAuthenticationImmediately();
     try {
-      const client = getAuthClient(session?.demoLogin);
+      const client = getAuthClient(demoLogin);
       if (client) {
         await client.auth.signOut().catch(() => {});
       }
-      const visitorResp = await fetchDeskSession(null);
-      publishSession(toDeskSession(visitorResp));
-    } catch (err) {
-      setError(err instanceof DeskApiError ? err.message : 'Unable to reset to visitor session.');
+      await refreshVisitorMetadata(gen);
     } finally {
       setBusy(false);
     }

@@ -113,6 +113,8 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
   const [maximizedId, setMaximizedId] = useState<string | null>(null);
   const [session, setSession] = useState<DeskSession | null>(null);
   const [refreshToken, setRefreshToken] = useState<number>(0);
+  const [callRefreshToken, setCallRefreshToken] = useState<number>(0);
+  const [auditRefreshToken, setAuditRefreshToken] = useState<number>(0);
   const [sessionRetrySignal, setSessionRetrySignal] = useState<number>(0);
   const [rotationNotice, setRotationNotice] = useState<string | null>(null);
   const [sessionExports, setSessionExports] = useState<ExportReceipt[]>([]);
@@ -175,7 +177,8 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
   }, []);
 
   const handleDataChanged = useCallback(() => {
-    setRefreshToken((n) => n + 1);
+    setCallRefreshToken((n) => n + 1);
+    setAuditRefreshToken((n) => n + 1);
   }, []);
 
   const handleBatchApproved = useCallback(
@@ -189,6 +192,9 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
         policyVersion: info.policyVersion ?? prev.policyVersion,
         status: 'recomputing',
       }));
+      // Immediately cancel any in-flight pre-approval /calls read before proposals reload completes.
+      setCallRefreshToken((n) => n + 1);
+      setAuditRefreshToken((n) => n + 1);
     },
     []
   );
@@ -293,7 +299,7 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
         <CallListPanel
           workspaceId={workspaceId}
           session={session}
-          refreshToken={refreshToken}
+          refreshToken={refreshToken + callRefreshToken}
           onSnapshotLoaded={setCallMeta}
           onExportRegistered={handleExportRegistered}
           onWorkspaceRetired={(activeId) => void handleWorkspaceRetired(activeId)}
@@ -309,7 +315,7 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
         <AuditPanel
           workspaceId={workspaceId}
           session={session}
-          refreshToken={refreshToken}
+          refreshToken={refreshToken + auditRefreshToken}
           sessionExports={sessionExports}
           onPoliciesLoaded={handlePoliciesLoaded}
         />

@@ -96,6 +96,8 @@ desk_router = APIRouter(prefix="/api/desk", tags=["desk"], route_class=DeskRoute
 _NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 _FORBIDDEN_TOKEN_QUERY_PARAMS = frozenset({"token", "access_token", "authorization", "jwt", "bearer"})
 _MAX_POLICY_ITEM_PAGES = 25  # Bound complete policy reads using MAX_PAGE_LIMIT per request.
+_MAX_BATCH_ITEM_PAGES = 5  # CreateBatchRequest caps batches at 500 items (<= 3 pages at MAX_PAGE_LIMIT).
+_BATCH_DETAIL_ID_CHUNK = 100
 _GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _FIXED_REFRESH_WORKFLOW = "desk_refresh.yml"
 _DESK_WORKFLOW_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "desk_workflow.yml"
@@ -503,6 +505,41 @@ def list_proposals(
     return _json_response(page)
 
 
+@desk_router.get("/workspaces/{workspace_id}/decisions")
+def list_decisions(
+    request: Request,
+    workspace_id: UUID,
+    proposal_id: UUID | None = Query(default=None),
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    """Return bounded paginated maker decisions for rehydrating current proposal decisions."""
+    _reject_query_tokens(request)
+    repo = get_desk_repository()
+    _load_accessible_workspace(repo, workspace_id, for_write=False)
+    if authorization is not None:
+        _resolve_actor_or_http(authorization, workspace_id, repo)
+
+    filters: dict[str, Any] = {}
+    if proposal_id is not None:
+        filters["proposal_id"] = proposal_id
+
+    try:
+        page = repo.page(
+            "decisions",
+            workspace_id,
+            cursor=cursor,
+            limit=limit,
+            filters=filters or None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc), headers=_NO_STORE_HEADERS) from exc
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    return _json_response(page)
+
+
 @desk_router.get("/workspaces/{workspace_id}/batches")
 def list_batches(
     request: Request,
@@ -524,6 +561,124 @@ def list_batches(
     except DeskRepositoryError as exc:
         _raise_http(map_repository_error(exc))
     return _json_response(page)
+
+
+def _load_rows_by_ids(
+    repo: Any,
+    table: str,
+    workspace_id: UUID,
+    ids: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Bounded chunked lookup of rows by primary key ``id`` within a single workspace."""
+    unique_ids = list(dict.fromkeys(ids))
+    found: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(unique_ids), _BATCH_DETAIL_ID_CHUNK):
+        chunk_ids = unique_ids[start : start + _BATCH_DETAIL_ID_CHUNK]
+        try:
+            page = repo.page(
+                table,
+                workspace_id,
+                cursor=None,
+                limit=max(len(chunk_ids), 1),
+                filters={"id": chunk_ids},
+            )
+        except DeskRepositoryError as exc:
+            _raise_http(map_repository_error(exc))
+        for row in page.get("items") or []:
+            row_id = str(row.get("id") or "")
+            if row_id:
+                found[row_id] = row
+    return found
+
+
+@desk_router.get("/workspaces/{workspace_id}/batches/{batch_id}")
+def get_batch_detail(
+    request: Request,
+    workspace_id: UUID,
+    batch_id: UUID,
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    """Return a batch with its frozen batch_items, maker decisions, and proposal evidence."""
+    _reject_query_tokens(request)
+    repo = get_desk_repository()
+    _load_accessible_workspace(repo, workspace_id, for_write=False)
+    if authorization is not None:
+        _resolve_actor_or_http(authorization, workspace_id, repo)
+
+    try:
+        batch_page = repo.page(
+            "batches",
+            workspace_id,
+            cursor=None,
+            limit=1,
+            filters={"id": batch_id},
+        )
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+
+    batches = batch_page.get("items") or []
+    if not batches:
+        raise HTTPException(status_code=404, detail="Batch not found.", headers=_NO_STORE_HEADERS)
+
+    batch_items: list[dict[str, Any]] = []
+    next_cursor: str | None = None
+    for _ in range(_MAX_BATCH_ITEM_PAGES):
+        try:
+            chunk = repo.page(
+                "batch_items",
+                workspace_id,
+                cursor=next_cursor,
+                limit=MAX_PAGE_LIMIT,
+                filters={"batch_id": batch_id},
+            )
+        except DeskRepositoryError as exc:
+            _raise_http(map_repository_error(exc))
+        batch_items.extend(chunk.get("items") or [])
+        next_cursor = chunk.get("next_cursor")
+        if next_cursor is None:
+            break
+
+    if next_cursor is not None:
+        raise HTTPException(
+            status_code=503,
+            detail="Batch detail exceeds the read bound.",
+            headers=_NO_STORE_HEADERS,
+        )
+
+    decision_ids = [str(bi["decision_id"]) for bi in batch_items if bi.get("decision_id")]
+    proposal_ids = [str(bi["proposal_id"]) for bi in batch_items if bi.get("proposal_id")]
+    decisions_by_id = _load_rows_by_ids(repo, "decisions", workspace_id, decision_ids) if decision_ids else {}
+    proposals_by_id = _load_rows_by_ids(repo, "proposals", workspace_id, proposal_ids) if proposal_ids else {}
+
+    detailed_items: list[dict[str, Any]] = []
+    for bi in batch_items:
+        prop_id = str(bi["proposal_id"])
+        dec_id = str(bi["decision_id"])
+        dec = decisions_by_id.get(dec_id)
+        prop = proposals_by_id.get(prop_id)
+        if dec is None or prop is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Batch detail references missing frozen decision or proposal record.",
+                headers=_NO_STORE_HEADERS,
+            )
+        detailed_items.append(
+            {
+                "proposal_id": prop_id,
+                "decision_id": dec_id,
+                "decision": dec,
+                "proposal": prop,
+            }
+        )
+
+    detailed_items.sort(
+        key=lambda item: (
+            str(item["proposal"].get("exchange") or ""),
+            str(item["proposal"].get("ticker") or ""),
+            item["proposal_id"],
+        )
+    )
+    return _json_response({"batch": batches[0], "items": detailed_items})
 
 
 @desk_router.get("/workspaces/{workspace_id}/calls")

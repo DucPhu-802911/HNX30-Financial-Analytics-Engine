@@ -96,3 +96,18 @@ def test_policy_items_reject_cursor_without_version_tiebreaker() -> None:
     with pytest.raises(ValueError, match="policy_id"):
         repo.page("policy_items", uuid.uuid4(), cursor=encode_cursor({"exchange": "HNX", "ticker": "HBS"}))
     assert not session.calls
+
+
+def test_repository_page_supports_in_list_filter_for_batch_detail() -> None:
+    ws_id = uuid.uuid4()
+    dec_a = str(uuid.uuid4())
+    dec_b = str(uuid.uuid4())
+    session = _RecordingSession([_FakeResponse(200, [{"id": dec_a}, {"id": dec_b}])])
+    repo = DeskRepository(
+        supabase_url="https://example.supabase.co", service_key="sb_secret_example", session=session,
+    )
+    page = repo.page("decisions", ws_id, filters={"id": [dec_a, dec_b]}, limit=10)
+    assert len(page["items"]) == 2
+    assert session.calls[-1]["params"]["id"] == f'in.("{dec_a}","{dec_b}")'
+    with pytest.raises(ValueError, match="Empty filter list"):
+        repo.page("decisions", ws_id, filters={"id": []}, limit=10)

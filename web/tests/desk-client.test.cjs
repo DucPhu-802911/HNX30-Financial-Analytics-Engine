@@ -232,3 +232,116 @@ test('formatProposalReasons formats real backend message, model_factors, risk_fa
   assert.equal(formatted[3].date, '2026-12-09');
   assert.equal(formatted[3].sourceUrl, 'https://hnx.vn/disc/1');
 });
+
+test('fetchCalls forwards caller AbortSignal so superseded reads are cancelled', async () => {
+  const controller = new AbortController();
+  let observedSignal = null;
+  const api = loadClient(async (_url, init) => {
+    observedSignal = init.signal;
+    controller.abort();
+    throw new DOMException('Aborted', 'AbortError');
+  });
+  await assert.rejects(
+    api.fetchCalls('ws1', { limit: 100 }, null, controller.signal),
+    (error) => error.status === 503 && /cancelled/i.test(error.message)
+  );
+  assert.equal(observedSignal?.aborted, true);
+});
+
+test('fetchDecisions and fetchBatchDetail validate response envelopes', async () => {
+  const badApi = loadClient(async () => Response.json({ invalid: true }));
+  await assert.rejects(badApi.fetchDecisions('ws1'), /invalid|malformed/i);
+  await assert.rejects(badApi.fetchBatchDetail('ws1', 'b1'), /invalid|malformed/i);
+
+  const okDecisionsApi = loadClient(async () => Response.json({
+    workspace_id: 'ws1',
+    items: [
+      {
+        workspace_id: 'ws1',
+        id: 'dec-1',
+        proposal_id: 'prop-1',
+        proposal_revision: 1,
+        maker_id: 'maker-1',
+        action: 'override',
+        ratio_pct: '30.00',
+        reason: 'liquidity cut',
+        created_at: '2026-12-11T09:15:00Z',
+      },
+    ],
+    next_cursor: null,
+    limit: 100,
+  }));
+  const decPage = await okDecisionsApi.fetchDecisions('ws1');
+  assert.equal(decPage.items.length, 1);
+  assert.equal(decPage.items[0].reason, 'liquidity cut');
+
+  const okDetailApi = loadClient(async () => Response.json({
+    batch: {
+      workspace_id: 'ws1',
+      id: 'b1',
+      maker_id: 'maker-1',
+      base_policy_id: 'pol-1',
+      run_id: 'run-1',
+      revision: 2,
+      status: 'submitted',
+      checker_id: null,
+      checker_reason: null,
+      created_at: '2026-12-11T09:20:00Z',
+    },
+    items: [
+      {
+        proposal_id: 'prop-1',
+        decision_id: 'dec-1',
+        decision: {
+          workspace_id: 'ws1',
+          id: 'dec-1',
+          proposal_id: 'prop-1',
+          proposal_revision: 1,
+          maker_id: 'maker-1',
+          action: 'override',
+          ratio_pct: '30.00',
+          reason: 'liquidity cut',
+          created_at: '2026-12-11T09:15:00Z',
+        },
+        proposal: {
+          workspace_id: 'ws1',
+          id: 'prop-1',
+          ticker: 'AAA',
+          exchange: 'HOSE',
+          as_of: '2026-12-11',
+          revision: 1,
+          supersedes_id: null,
+          base_policy_id: 'pol-1',
+          run_id: 'run-1',
+          action: 'cut_ratio',
+          current_ratio_pct: '40.00',
+          proposed_ratio_pct: '20.00',
+          p_ineligible_next: '0.65',
+          reasons: [],
+          status: 'submitted',
+        },
+      },
+    ],
+  }));
+  const detail = await okDetailApi.fetchBatchDetail('ws1', 'b1');
+  assert.equal(detail.batch.id, 'b1');
+  assert.equal(detail.items[0].decision.reason, 'liquidity cut');
+});
+
+test('rehydrateCurrentDecisions selects latest decision matching each proposal revision', () => {
+  const { rehydrateCurrentDecisions } = loadState();
+  const proposals = [
+    { id: 'p1', revision: 2, status: 'decided' },
+    { id: 'p2', revision: 1, status: 'decided' },
+  ];
+  const decisions = [
+    { id: 'd-old-rev', proposal_id: 'p1', proposal_revision: 1, action: 'approve', ratio_pct: '20.00', reason: null, created_at: '2026-12-11T08:00:00Z' },
+    { id: 'd-p1-earlier', proposal_id: 'p1', proposal_revision: 2, action: 'approve', ratio_pct: '20.00', reason: null, created_at: '2026-12-11T09:00:00Z' },
+    { id: 'd-p1-latest', proposal_id: 'p1', proposal_revision: 2, action: 'override', ratio_pct: '30.00', reason: 'liquidity cut', created_at: '2026-12-11T10:00:00Z' },
+    { id: 'd-p2', proposal_id: 'p2', proposal_revision: 1, action: 'approve', ratio_pct: '0.00', reason: null, created_at: '2026-12-11T09:30:00Z' },
+  ];
+  const map = rehydrateCurrentDecisions(proposals, decisions);
+  assert.equal(map.p1.id, 'd-p1-latest');
+  assert.equal(map.p1.reason, 'liquidity cut');
+  assert.equal(map.p2.id, 'd-p2');
+});

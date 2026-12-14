@@ -148,6 +148,18 @@ export interface BatchRow {
   dispatch_status?: string | null;
 }
 
+export interface BatchDetailItem {
+  proposal_id: string;
+  decision_id: string;
+  decision: DecisionRow;
+  proposal: ProposalRow;
+}
+
+export interface BatchDetailResponse {
+  batch: BatchRow;
+  items: BatchDetailItem[];
+}
+
 export interface CallRow {
   account_id: string;
   loan_vnd: number;

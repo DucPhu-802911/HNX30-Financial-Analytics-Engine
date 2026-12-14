@@ -68,17 +68,35 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
   const rowsRef = useRef<CallRow[]>(rows);
   rowsRef.current = rows;
   const prevWorkspaceRef = useRef<string>(workspaceId);
+  const workspaceGenRef = useRef<string>(workspaceId);
+  const requestGenRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const loadCalls = useCallback(
     async (opts?: { append?: boolean; cursor?: string | null }) => {
       if (!workspaceId) return;
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const reqGen = ++requestGenRef.current;
+      const reqWorkspaceId = workspaceId;
+
       if (!opts?.append) setLoading(true);
       try {
         const data = await fetchCalls(
-          workspaceId,
+          reqWorkspaceId,
           { cursor: opts?.cursor ?? null, limit: 100 },
-          session?.accessToken
+          session?.accessToken,
+          controller.signal
         );
+        if (
+          controller.signal.aborted ||
+          reqGen !== requestGenRef.current ||
+          reqWorkspaceId !== workspaceGenRef.current ||
+          data.workspace_id !== reqWorkspaceId
+        ) {
+          return;
+        }
         let mergedRows: CallRow[];
         try {
           mergedRows = mergeCallRows(
@@ -88,6 +106,9 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
             Boolean(opts?.append)
           );
         } catch (mergeErr) {
+          if (reqGen !== requestGenRef.current || reqWorkspaceId !== workspaceGenRef.current) {
+            return;
+          }
           setErrorBanner(
             mergeErr instanceof Error
               ? mergeErr.message
@@ -106,6 +127,13 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
           status: data.status,
         });
       } catch (err) {
+        if (
+          controller.signal.aborted ||
+          reqGen !== requestGenRef.current ||
+          reqWorkspaceId !== workspaceGenRef.current
+        ) {
+          return;
+        }
         const msg =
           err instanceof DeskApiError
             ? `Unable to load call list (${err.status}): ${err.message}`
@@ -113,15 +141,23 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
         setErrorBanner(msg);
         setIsStaleOffline(true);
       } finally {
-        setLoading(false);
+        if (reqGen === requestGenRef.current && reqWorkspaceId === workspaceGenRef.current) {
+          setLoading(false);
+        }
       }
     },
     [workspaceId, session?.accessToken]
   );
 
   useEffect(() => {
+    workspaceGenRef.current = workspaceId;
     if (prevWorkspaceRef.current !== workspaceId) {
       prevWorkspaceRef.current = workspaceId;
+      requestGenRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      callPageRef.current = null;
+      rowsRef.current = [];
       setLatestCallExport(null);
       setCallPage(null);
       setRows([]);
@@ -130,6 +166,14 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
       idemKeyRef.current.clear();
     }
   }, [workspaceId]);
+
+  useEffect(() => {
+    return () => {
+      requestGenRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     void loadCalls();

@@ -42,13 +42,28 @@ interface MockServerState {
   proposals: Array<Record<string, unknown>>;
   decisions: Array<Record<string, unknown>>;
   batches: Array<Record<string, unknown>>;
+  batchItemsByBatch: Record<string, Array<{ proposal_id: string; decision_id: string }>>;
   policies: Array<Record<string, unknown>>;
   policyItemsByPolicy: Record<string, Array<Record<string, unknown>>>;
   auditEvents: Array<Record<string, unknown>>;
   callRecomputingRemaining: number;
   forceNextDecision409: boolean;
+  forceNextDecision503: boolean;
   forceNextMutationRetired409: boolean;
   forceOffline503: boolean;
+  forceSessionVisitor503: boolean;
+  forceRefreshToken400: boolean;
+  forceBatchDetail503: boolean;
+  delayNextCallsV1: boolean;
+  delayedCallsGate: {
+    started: Promise<void>;
+    markStarted: () => void;
+    waitToRelease: Promise<void>;
+    release: () => void;
+  } | null;
+  decisionIdempotencyKeys: string[];
+  createBatchPayloads: Array<{ decision_ids: string[]; base_policy_id: string; run_id: string }>;
+  observedAuthHeaders: Array<{ path: string; auth: string }>;
   restTableRequests: string[];
 }
 
@@ -117,6 +132,7 @@ function createInitialState(): MockServerState {
     ],
     decisions: [],
     batches: [],
+    batchItemsByBatch: {},
     policies: [
       {
         workspace_id: WS_GEN2_ID,
@@ -172,10 +188,31 @@ function createInitialState(): MockServerState {
     ],
     callRecomputingRemaining: 0,
     forceNextDecision409: false,
+    forceNextDecision503: false,
     forceNextMutationRetired409: false,
     forceOffline503: false,
+    forceSessionVisitor503: false,
+    forceRefreshToken400: false,
+    forceBatchDetail503: false,
+    delayNextCallsV1: false,
+    delayedCallsGate: null,
+    decisionIdempotencyKeys: [],
+    createBatchPayloads: [],
+    observedAuthHeaders: [],
     restTableRequests: [],
   };
+}
+
+function createGate() {
+  let markStarted!: () => void;
+  let release!: () => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const waitToRelease = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { started, markStarted, waitToRelease, release };
 }
 
 async function installDeskMocks(page: Page, state: MockServerState) {
@@ -189,6 +226,14 @@ async function installDeskMocks(page: Page, state: MockServerState) {
 
     if (url.pathname === '/auth/v1/token') {
       const body = route.request().postDataJSON() as { email?: string; password?: string; refresh_token?: string };
+      if (body.refresh_token && state.forceRefreshToken400) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'invalid_grant', error_description: 'Refresh token revoked' }),
+        });
+        return;
+      }
       let email = body.email ?? '';
       let userId = MAKER_ID;
       let accessToken = 'mock-maker-token';
@@ -288,6 +333,7 @@ async function installDeskMocks(page: Page, state: MockServerState) {
     const pathname = url.pathname;
     const method = req.method();
     const auth = req.headers()['authorization'] ?? '';
+    state.observedAuthHeaders.push({ path: pathname, auth });
     const actor =
       auth === 'Bearer mock-maker-token'
         ? { user_id: MAKER_ID, email: MAKER_EMAIL, authenticated: true, role: 'maker' as const }
@@ -296,6 +342,15 @@ async function installDeskMocks(page: Page, state: MockServerState) {
           : { user_id: null, email: null, authenticated: false, role: 'visitor' as const };
 
     if (pathname === '/api/desk/session' && method === 'GET') {
+      if (!auth && state.forceSessionVisitor503) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          headers: { 'Cache-Control': 'no-store' },
+          body: JSON.stringify({ detail: 'Visitor session metadata unavailable' }),
+        });
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -380,8 +435,37 @@ async function installDeskMocks(page: Page, state: MockServerState) {
       return;
     }
 
+    if (subPath === '/decisions' && method === 'GET') {
+      const propFilter = url.searchParams.get('proposal_id');
+      const filtered = propFilter
+        ? state.decisions.filter((d) => d.proposal_id === propFilter)
+        : state.decisions;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: filtered,
+          next_cursor: null,
+          limit: 100,
+          workspace_id: wsId,
+        }),
+      });
+      return;
+    }
+
     const decideMatch = subPath.match(/^\/proposals\/([^/]+)\/decisions$/);
     if (decideMatch && method === 'POST') {
+      const idemHeader = req.headers()['idempotency-key'] ?? '';
+      if (idemHeader) state.decisionIdempotencyKeys.push(idemHeader);
+      if (state.forceNextDecision503) {
+        state.forceNextDecision503 = false;
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Transient decision service outage' }),
+        });
+        return;
+      }
       if (actor.role !== 'maker') {
         await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ detail: 'Maker role required.' }) });
         return;
@@ -469,15 +553,59 @@ async function installDeskMocks(page: Page, state: MockServerState) {
     }
 
     if (subPath === '/batches' && method === 'GET') {
+      const cursor = url.searchParams.get('cursor');
+      const limitParam = Number.parseInt(url.searchParams.get('limit') ?? '100', 10);
+      const limit = Number.isFinite(limitParam) && limitParam > 0 ? limitParam : 100;
+      const offset = cursor && /^\d+$/.test(cursor) ? Number.parseInt(cursor, 10) : 0;
+      const pageItems = state.batches.slice(offset, offset + limit);
+      const nextCursor = offset + limit < state.batches.length ? String(offset + limit) : null;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          items: state.batches,
-          next_cursor: null,
-          limit: 100,
+          items: pageItems,
+          next_cursor: nextCursor,
+          limit,
           workspace_id: wsId,
         }),
+      });
+      return;
+    }
+
+    const batchDetailMatch = subPath.match(/^\/batches\/([^/]+)$/);
+    if (batchDetailMatch && method === 'GET') {
+      if (state.forceBatchDetail503) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Batch detail temporarily unavailable' }),
+        });
+        return;
+      }
+      const bId = batchDetailMatch[1];
+      const batch = state.batches.find((b) => b.id === bId);
+      if (!batch) {
+        await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Batch not found.' }) });
+        return;
+      }
+      const links = state.batchItemsByBatch[bId] ?? [];
+      const items = links
+        .map((link) => {
+          const decision = state.decisions.find((d) => d.id === link.decision_id);
+          const proposal = state.proposals.find((p) => p.id === link.proposal_id);
+          if (!decision || !proposal) return null;
+          return {
+            proposal_id: link.proposal_id,
+            decision_id: link.decision_id,
+            decision,
+            proposal,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ batch, items }),
       });
       return;
     }
@@ -487,6 +615,8 @@ async function installDeskMocks(page: Page, state: MockServerState) {
         await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ detail: 'Maker role required.' }) });
         return;
       }
+      const body = req.postDataJSON() as { decision_ids: string[]; base_policy_id: string; run_id: string };
+      state.createBatchPayloads.push(body);
       const batch = {
         workspace_id: wsId,
         id: BATCH_ID,
@@ -503,7 +633,14 @@ async function installDeskMocks(page: Page, state: MockServerState) {
         reviewed_at: null,
         exported_at: null,
       };
-      state.batches = [batch];
+      state.batchItemsByBatch[BATCH_ID] = body.decision_ids.map((decId) => {
+        const dec = state.decisions.find((d) => d.id === decId);
+        return {
+          proposal_id: String(dec?.proposal_id ?? ''),
+          decision_id: decId,
+        };
+      });
+      state.batches = [batch, ...state.batches.filter((b) => b.id !== BATCH_ID)];
       await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(batch) });
       return;
     }
@@ -614,6 +751,62 @@ async function installDeskMocks(page: Page, state: MockServerState) {
     }
 
     if (subPath === '/calls' && method === 'GET') {
+      const capturedPolicyVersion = state.currentPolicyVersion;
+      if (capturedPolicyVersion === 1 && state.delayNextCallsV1 && state.delayedCallsGate) {
+        state.delayNextCallsV1 = false;
+        const gate = state.delayedCallsGate;
+        gate.markStarted();
+        await gate.waitToRelease;
+        try {
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              workspace_id: wsId,
+              status: 'ready',
+              as_of: '2026-12-11',
+              policy_id: POL_V1_ID,
+              policy_version: 1,
+              policy_source_kind: 'bootstrap',
+              snapshot_id: SNAP_V1_ID,
+              book_id: BOOK_ID,
+              run_id: RUN_ID,
+              data_mode: 'full_market_live',
+              ltv_basis: 'approved_collateral',
+              synthetic: true,
+              items: [
+                {
+                  account_id: 'ACC-0001',
+                  loan_vnd: 340_000_000,
+                  market_collateral_now_vnd: 1_000_000_000,
+                  approved_collateral_now_vnd: 500_000_000,
+                  approved_collateral_stress_vnd: 450_000_000,
+                  ltv_now: 0.68,
+                  ltv_stress: 0.75555556,
+                  market_ltv_now: 0.34,
+                  market_ltv_stress: 0.37777778,
+                  status_now: 'OK',
+                  status_stress: 'MARGIN_CALL',
+                  shortfall_vnd: 25_000_000,
+                  newly_crossing: true,
+                  zero_capacity: false,
+                  data_quality: 'OK',
+                  missing_tickers: [],
+                },
+              ],
+              next_cursor: null,
+              limit: 100,
+              total_rows: 1,
+              job_id: null,
+              job_status: null,
+            }),
+          });
+        } catch {
+          // Request may already have been aborted by CallListPanel cancellation — that's expected!
+        }
+        return;
+      }
+
       if (state.currentPolicyVersion === 2 && state.callRecomputingRemaining > 0) {
         state.callRecomputingRemaining -= 1;
         await route.fulfill({
@@ -1130,4 +1323,415 @@ test('desk_refresh_and_layout', async ({ page }) => {
   await page.getByRole('button', { name: /Dark/i }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await checkTabular();
+});
+
+test('desk_call_list_ignores_delayed_v1_response_across_approval', async ({ page }) => {
+  const state = createInitialState();
+  // Seed a submitted batch so Checker can approve it immediately
+  state.decisions.push({
+    workspace_id: WS_GEN2_ID,
+    id: DEC_AAA_ID,
+    proposal_id: PROP_AAA_ID,
+    proposal_revision: 1,
+    maker_id: MAKER_ID,
+    action: 'override',
+    ratio_pct: '30.00',
+    reason: 'liquidity cut',
+    created_at: '2026-12-11T09:15:00Z',
+  });
+  state.proposals[1].status = 'submitted';
+  state.batches.push({
+    workspace_id: WS_GEN2_ID,
+    id: BATCH_ID,
+    maker_id: MAKER_ID,
+    base_policy_id: POL_V1_ID,
+    run_id: RUN_ID,
+    revision: 2,
+    status: 'submitted',
+    checker_id: null,
+    checker_reason: null,
+    created_at: '2026-12-11T09:20:00Z',
+    submitted_at: '2026-12-11T09:25:00Z',
+  });
+  state.batchItemsByBatch[BATCH_ID] = [{ proposal_id: PROP_AAA_ID, decision_id: DEC_AAA_ID }];
+
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+
+  await page.getByRole('button', { name: /Sign In as Checker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/CHECKER/i);
+
+  const callPanel = page.locator('[data-panel-id="calls"]');
+  const proposalsPanel = page.locator('[data-panel-id="proposals"]');
+  await expect(callPanel).toContainText(/Policy v1/i);
+
+  // Trigger a v1 /calls read that stays in flight across batch approval
+  const gate = createGate();
+  state.delayedCallsGate = gate;
+  state.delayNextCallsV1 = true;
+  await callPanel.getByRole('button', { name: /Refresh/i }).click();
+  await gate.started;
+
+  // Approve the batch while the v1 /calls request is still pending
+  await proposalsPanel.getByRole('button', { name: /Approve Batch/i }).click();
+  await expect(callPanel).toContainText(/Recomputing/i);
+
+  // Now release the delayed v1 response — it MUST be cancelled/ignored and never overwrite recomputing!
+  gate.release();
+  await page.waitForTimeout(250);
+  await expect(callPanel).toContainText(/Recomputing/i);
+  await expect(callPanel).not.toContainText('25,000,000');
+
+  // Refresh to load the ready v2 snapshot and confirm v2 stays intact
+  await callPanel.getByRole('button', { name: /Refresh/i }).click();
+  await expect(callPanel).toContainText(/Policy v2/i);
+  await expect(callPanel).toContainText('88,000,000');
+});
+
+test('desk_checker_fresh_context_inspects_frozen_batch_before_approval', async ({ browser }) => {
+  const state = createInitialState();
+
+  // Context 1: Maker creates decisions, creates batch, submits batch
+  const makerContext = await browser.newContext();
+  const makerPage = await makerContext.newPage();
+  await installDeskMocks(makerPage, state);
+  await makerPage.goto('/');
+  await expect(makerPage.locator('.topbar')).toBeVisible();
+  await makerPage.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+  await makerPage.getByRole('button', { name: /Sign In as Maker/i }).click();
+  await expect(makerPage.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+
+  const makerProposals = makerPage.locator('[data-panel-id="proposals"]');
+  await makerProposals.locator('tr', { hasText: 'AAA' }).getByRole('button', { name: /Override/i }).click();
+  await makerProposals.getByLabel(/Override Ratio/i).selectOption('30');
+  await makerProposals.getByLabel(/Override Reason/i).fill('liquidity cut');
+  await makerProposals.getByRole('button', { name: /Submit Override/i }).click();
+  await makerProposals.locator('tr', { hasText: 'HBS' }).getByRole('button', { name: /^Approve$/i }).click();
+  await makerProposals.getByRole('button', { name: /Create Batch/i }).click();
+  await makerProposals.getByRole('button', { name: /Submit Batch/i }).click();
+  await expect(makerProposals).toContainText(/submitted/i);
+  await makerContext.close();
+
+  // Context 2: Brand-new Checker browser context with zero shared in-memory state
+  const checkerContext = await browser.newContext();
+  const checkerPage = await checkerContext.newPage();
+  await installDeskMocks(checkerPage, state);
+
+  // First verify that if batch detail fails to load, Checker cannot blindly approve
+  state.forceBatchDetail503 = true;
+  await checkerPage.goto('/');
+  await expect(checkerPage.locator('.topbar')).toBeVisible();
+  await checkerPage.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+  await checkerPage.getByRole('button', { name: /Sign In as Checker/i }).click();
+  await expect(checkerPage.locator('[data-testid="desk-role-badge"]')).toContainText(/CHECKER/i);
+
+  const checkerProposals = checkerPage.locator('[data-panel-id="proposals"]');
+  const approveBatchBtn = checkerProposals.getByRole('button', { name: /Approve Batch/i });
+  await expect(approveBatchBtn).toBeDisabled();
+
+  // Restore batch detail endpoint and refresh — frozen decisions & evidence appear before approval
+  state.forceBatchDetail503 = false;
+  await checkerProposals.getByRole('button', { name: /Refresh/i }).click();
+  const batchDetail = checkerProposals.getByTestId(`batch-detail-${BATCH_ID}`);
+  await expect(batchDetail).toBeVisible();
+  await expect(batchDetail).toContainText('AAA');
+  await expect(batchDetail).toContainText('30%');
+  await expect(batchDetail).toContainText('liquidity cut');
+  await expect(batchDetail).toContainText('Model p_ineligible >= 0.60 cap at 20%');
+  await expect(batchDetail).toContainText('HBS');
+  await expect(batchDetail).toContainText('0%');
+  await expect(batchDetail.locator('a[href="https://hnx.vn/hbs"]')).toBeVisible();
+
+  await expect(approveBatchBtn).toBeEnabled();
+  await approveBatchBtn.click();
+  await expect(checkerProposals).toContainText(/approved/i);
+  await checkerContext.close();
+});
+
+test('desk_rehydrates_persisted_decisions_across_reload', async ({ page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+
+  await page.getByRole('button', { name: /Sign In as Maker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+
+  const proposalsPanel = page.locator('[data-panel-id="proposals"]');
+  await proposalsPanel.locator('tr', { hasText: 'AAA' }).getByRole('button', { name: /Override/i }).click();
+  await proposalsPanel.getByLabel(/Override Ratio/i).selectOption('30');
+  await proposalsPanel.getByLabel(/Override Reason/i).fill('liquidity cut');
+  await proposalsPanel.getByRole('button', { name: /Submit Override/i }).click();
+  await proposalsPanel.locator('tr', { hasText: 'HBS' }).getByRole('button', { name: /^Approve$/i }).click();
+
+  // Reload the page BEFORE creating a batch
+  await page.reload();
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+
+  const aaaRow = proposalsPanel.locator('tr', { hasText: 'AAA' });
+  const hbsRow = proposalsPanel.locator('tr', { hasText: 'HBS' });
+  await expect(aaaRow).toContainText('Override 30%');
+  await expect(aaaRow).toContainText('liquidity cut');
+  await expect(hbsRow).toContainText('Approved 0%');
+
+  const aaaCheck = proposalsPanel.getByLabel('Select AAA for batch');
+  const hbsCheck = proposalsPanel.getByLabel('Select HBS for batch');
+  await expect(aaaCheck).toBeEnabled();
+  await expect(hbsCheck).toBeEnabled();
+  await aaaCheck.check();
+  await hbsCheck.check();
+
+  await proposalsPanel.getByRole('button', { name: /Create Batch \(2\)/i }).click();
+  await expect(proposalsPanel).toContainText(/draft/i);
+  expect(state.createBatchPayloads.length).toBe(1);
+  expect([...state.createBatchPayloads[0].decision_ids].sort()).toEqual([DEC_HBS_ID, DEC_AAA_ID].sort());
+});
+
+test('desk_maximize_preserves_override_draft_selections_and_retry_key', async ({ page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+
+  await page.getByRole('button', { name: /Sign In as Maker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+
+  const proposalsPanel = page.locator('[data-panel-id="proposals"]');
+  // Approve HBS so it is selected in the table
+  await proposalsPanel.locator('tr', { hasText: 'HBS' }).getByRole('button', { name: /^Approve$/i }).click();
+  await expect(proposalsPanel.getByLabel('Select HBS for batch')).toBeChecked();
+
+  // Open AAA override draft and fail the first submit with 503 to establish an Idempotency-Key
+  await proposalsPanel.locator('tr', { hasText: 'AAA' }).getByRole('button', { name: /Override/i }).click();
+  await proposalsPanel.getByLabel(/Override Ratio/i).selectOption('30');
+  await proposalsPanel.getByLabel(/Override Reason/i).fill('draft survives maximize');
+  state.forceNextDecision503 = true;
+  const keysBefore = state.decisionIdempotencyKeys.length;
+  await proposalsPanel.getByRole('button', { name: /Submit Override/i }).click();
+  await expect(proposalsPanel).toContainText(/503/);
+  expect(state.decisionIdempotencyKeys.length).toBe(keysBefore + 1);
+  const firstRetryKey = state.decisionIdempotencyKeys[keysBefore];
+
+  // Maximize proposals panel: draft, selections, and single table remain intact inside dialog
+  await page.locator('[data-panel-id="proposals"] button[aria-label^="Maximize"]').click();
+  const dialog = page.locator('[role="dialog"]');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('[data-testid="proposals-table"]')).toHaveCount(1);
+  await expect(dialog.getByLabel(/Override Reason/i)).toHaveValue('draft survives maximize');
+  await expect(dialog.getByLabel(/Override Ratio/i)).toHaveValue('30');
+  await expect(dialog.getByLabel('Select HBS for batch')).toBeChecked();
+
+  // Restore with Escape: draft and selections still intact
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(proposalsPanel.getByLabel(/Override Reason/i)).toHaveValue('draft survives maximize');
+  await expect(proposalsPanel.getByLabel(/Override Ratio/i)).toHaveValue('30');
+  await expect(proposalsPanel.getByLabel('Select HBS for batch')).toBeChecked();
+
+  // Retry submit after restore: must reuse the EXACT same Idempotency-Key!
+  await proposalsPanel.getByRole('button', { name: /Submit Override/i }).click();
+  await expect(proposalsPanel.locator('tr', { hasText: 'AAA' })).toContainText('draft survives maximize');
+  expect(state.decisionIdempotencyKeys[keysBefore + 1]).toBe(firstRetryKey);
+});
+
+test('desk_sign_out_clears_auth_on_visitor_failure_and_signed_out_event', async ({ context, page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+
+  // Part A: Sign out while visitor metadata /api/desk/session fails with 503
+  await page.getByRole('button', { name: /Sign In as Maker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+
+  state.forceSessionVisitor503 = true;
+  state.observedAuthHeaders = [];
+  await page.getByRole('button', { name: /Sign Out/i }).click();
+
+  // Local and parent auth MUST clear immediately even though visitor metadata failed
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/VISITOR/i);
+  const proposalsPanel = page.locator('[data-panel-id="proposals"]');
+  await expect(proposalsPanel.getByText(/Read-only visitor/i)).toBeVisible();
+  await expect(proposalsPanel.getByRole('button', { name: /^Approve$/i })).toHaveCount(0);
+
+  // Subsequent panel refresh must NOT send the previous bearer token
+  state.observedAuthHeaders = [];
+  await proposalsPanel.getByRole('button', { name: /Refresh/i }).click();
+  await expect.poll(() => state.observedAuthHeaders.some((h) => h.path.endsWith('/proposals'))).toBe(true);
+  for (const req of state.observedAuthHeaders) {
+    expect(req.auth).toBe('');
+  }
+
+  // Recover visitor metadata and sign in again for Part B
+  state.forceSessionVisitor503 = false;
+  await page.locator('[data-testid="desk-login-bar"]').getByRole('button', { name: /Retry/i }).click();
+  await page.getByRole('button', { name: /Sign In as Maker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+
+  // Part B: External Supabase SIGNED_OUT event broadcast from a second tab in the same browser context
+  const secondTab = await context.newPage();
+  await installDeskMocks(secondTab, state);
+  await secondTab.goto('/');
+  await expect(secondTab.locator('.topbar')).toBeVisible();
+  await secondTab.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+  await expect(secondTab.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+  await secondTab.getByRole('button', { name: /Sign Out/i }).click();
+  await expect(secondTab.locator('[data-testid="desk-role-badge"]')).toContainText(/VISITOR/i);
+  await secondTab.close();
+
+  // First tab MUST react to SIGNED_OUT and clear both local and parent auth immediately
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/VISITOR/i);
+  await expect(proposalsPanel.getByText(/Read-only visitor/i)).toBeVisible();
+  await expect(proposalsPanel.getByRole('button', { name: /^Approve$/i })).toHaveCount(0);
+  state.observedAuthHeaders = [];
+  await proposalsPanel.getByRole('button', { name: /Refresh/i }).click();
+  await expect.poll(() => state.observedAuthHeaders.some((h) => h.path.endsWith('/proposals'))).toBe(true);
+  for (const req of state.observedAuthHeaders) {
+    expect(req.auth).toBe('');
+  }
+});
+
+test('desk_batches_pagination_accesses_older_pending_batch', async ({ page }) => {
+  const state = createInitialState();
+  // Seed 100 newer completed batches on page 1, plus 2 older pending batches on page 2
+  for (let i = 0; i < 100; i += 1) {
+    state.batches.push({
+      workspace_id: WS_GEN2_ID,
+      id: `99999999-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+      maker_id: MAKER_ID,
+      base_policy_id: POL_V1_ID,
+      run_id: RUN_ID,
+      revision: 3,
+      status: 'rejected',
+      checker_id: CHECKER_ID,
+      checker_reason: `Historical batch ${i + 1}`,
+      created_at: `2026-12-11T08:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`,
+    });
+  }
+  const olderDraftId = 'dddddddd-ffff-4000-8000-000000000101';
+  const olderSubmittedId = 'eeeeeeee-ffff-4000-8000-000000000102';
+  state.decisions.push({
+    workspace_id: WS_GEN2_ID,
+    id: DEC_AAA_ID,
+    proposal_id: PROP_AAA_ID,
+    proposal_revision: 1,
+    maker_id: MAKER_ID,
+    action: 'override',
+    ratio_pct: '30.00',
+    reason: 'older batch liquidity cut',
+    created_at: '2026-12-10T09:15:00Z',
+  });
+  state.batches.push(
+    {
+      workspace_id: WS_GEN2_ID,
+      id: olderDraftId,
+      maker_id: MAKER_ID,
+      base_policy_id: POL_V1_ID,
+      run_id: RUN_ID,
+      revision: 1,
+      status: 'draft',
+      checker_id: null,
+      checker_reason: null,
+      created_at: '2026-12-10T09:20:00Z',
+    },
+    {
+      workspace_id: WS_GEN2_ID,
+      id: olderSubmittedId,
+      maker_id: MAKER_ID,
+      base_policy_id: POL_V1_ID,
+      run_id: RUN_ID,
+      revision: 2,
+      status: 'submitted',
+      checker_id: null,
+      checker_reason: null,
+      created_at: '2026-12-10T09:21:00Z',
+    }
+  );
+  state.batchItemsByBatch[olderDraftId] = [{ proposal_id: PROP_AAA_ID, decision_id: DEC_AAA_ID }];
+  state.batchItemsByBatch[olderSubmittedId] = [{ proposal_id: PROP_AAA_ID, decision_id: DEC_AAA_ID }];
+
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+
+  await page.getByRole('button', { name: /Sign In as Maker/i }).click();
+  const batchesSection = page.getByTestId('desk-batches-section');
+  await expect(batchesSection.getByRole('button', { name: /Load More Batches/i })).toBeVisible();
+  await expect(batchesSection).not.toContainText(olderDraftId.slice(0, 8));
+
+  await batchesSection.getByRole('button', { name: /Load More Batches/i }).click();
+  const olderDraftRow = batchesSection.locator('tr', { hasText: olderDraftId.slice(0, 8) });
+  await expect(olderDraftRow).toBeVisible();
+  await olderDraftRow.getByRole('button', { name: /Submit Batch/i }).click();
+  await expect(olderDraftRow).toContainText(/submitted/i);
+
+  // Checker can also page to the older submitted batch, inspect its frozen evidence, and approve it
+  await page.getByRole('button', { name: /Sign Out/i }).click();
+  await page.getByRole('button', { name: /Sign In as Checker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/CHECKER/i);
+  await batchesSection.getByRole('button', { name: /Load More Batches/i }).click();
+  const olderSubmittedRow = batchesSection.locator('tr', { hasText: olderSubmittedId.slice(0, 8) });
+  await expect(olderSubmittedRow).toBeVisible();
+  const olderDetail = batchesSection.getByTestId(`batch-detail-${olderSubmittedId}`);
+  await expect(olderDetail).toContainText('older batch liquidity cut');
+  await olderSubmittedRow.getByRole('button', { name: /Approve Batch/i }).click();
+  await expect(olderSubmittedRow).toContainText(/approved/i);
+});
+
+test('desk_and_risk_reset_counters_are_isolated', async ({ page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+
+  const customRiskLayout = JSON.stringify({
+    lg: [{ i: 'indices', x: 1, y: 1, w: 6, h: 8 }],
+  });
+  const customDeskLayout = JSON.stringify({
+    lg: [
+      { i: 'proposals', x: 0, y: 0, w: 12, h: 10 },
+      { i: 'calls', x: 0, y: 10, w: 8, h: 10 },
+      { i: 'audit', x: 8, y: 10, w: 8, h: 10 },
+    ],
+  });
+
+  await page.addInitScript(
+    ({ riskVal, deskVal }) => {
+      if (!window.localStorage.getItem('__test_seeded_layouts')) {
+        window.localStorage.setItem('vn_risk_layout_v4', riskVal);
+        window.localStorage.setItem('vn_desk_layout_v1', deskVal);
+        window.localStorage.setItem('__test_seeded_layouts', '1');
+      }
+    },
+    { riskVal: customRiskLayout, deskVal: customDeskLayout }
+  );
+
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+
+  // Select a RISK preset and reset RISK grid — DESK saved layout MUST remain untouched when DESK next mounts
+  await page.locator('.sidebar').getByRole('button', { name: /Compact Monitor/i }).click();
+  const riskAfterPreset = await page.evaluate(() => localStorage.getItem('vn_risk_layout_v4'));
+  expect(riskAfterPreset).not.toBe(customRiskLayout);
+
+  await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
+  await expect(page.locator('[data-panel-id="proposals"]')).toBeVisible();
+  const deskAfterRiskPreset = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v1'));
+  expect(deskAfterRiskPreset).toBe(customDeskLayout);
+
+  // Now reset DESK grid — RISK saved layout MUST remain untouched when RISK next mounts
+  await page.locator('.topbar button[title="Reset dashboard layout to default"]').click();
+  const deskAfterDeskReset = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v1'));
+  expect(deskAfterDeskReset).not.toBe(customDeskLayout);
+
+  await page.locator('.sidebar button[title="Today\'s Risk [RISK]"]').click();
+  await expect(page.locator('[data-panel-id="proposals"]')).toHaveCount(0);
+  const riskAfterDeskReset = await page.evaluate(() => localStorage.getItem('vn_risk_layout_v4'));
+  expect(riskAfterDeskReset).toBe(riskAfterPreset);
 });

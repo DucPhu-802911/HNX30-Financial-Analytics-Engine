@@ -39,7 +39,8 @@ export const App: React.FC = () => {
   const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [gridLocked, setGridLocked] = useState<boolean>(true);
   const [workspacePreset, setWorkspacePreset] = useState<WorkspacePreset>('default');
-  const [resetSignal, setResetSignal] = useState<number>(0);
+  const [riskResetSignal, setRiskResetSignal] = useState<number>(0);
+  const [deskResetSignal, setDeskResetSignal] = useState<number>(0);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
@@ -132,14 +133,20 @@ export const App: React.FC = () => {
     setActiveFn('SCR');
   };
 
+  const isDeskView = activeFn === 'DESK' || activeFn === 'CALL' || activeFn === 'AUDIT';
+
   const handleSelectPreset = (preset: WorkspacePreset) => {
     setWorkspacePreset(preset);
-    setResetSignal((n) => n + 1);
+    setRiskResetSignal((n) => n + 1);
     setActiveFn('RISK');
   };
 
   const handleResetGrid = () => {
-    setResetSignal((n) => n + 1);
+    if (isDeskView) {
+      setDeskResetSignal((n) => n + 1);
+    } else {
+      setRiskResetSignal((n) => n + 1);
+    }
   };
 
   const handleToggleTheme = () => {
@@ -228,7 +235,7 @@ export const App: React.FC = () => {
               theme={theme}
               gridLocked={gridLocked}
               preset={workspacePreset}
-              resetSignal={resetSignal}
+              resetSignal={riskResetSignal}
               onNavigateFn={handleNavigateFn}
               onSelectTicker={handleSelectTicker}
               onFilterSectorInScorecard={handleFilterSectorInScorecard}
@@ -263,7 +270,7 @@ export const App: React.FC = () => {
             <DeskWorkspaceView
               activePanel={activeFn}
               gridLocked={gridLocked}
-              resetSignal={resetSignal}
+              resetSignal={deskResetSignal}
               onSelectTicker={handleSelectTicker}
             />
           )}

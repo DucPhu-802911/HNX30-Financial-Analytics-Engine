@@ -901,7 +901,23 @@ select {
 }
 
 /* Panels always fill their grid cell exactly — no clipping, no overflow past the cell. */
-.react-grid-item > .panel {
+.grid-panel-slot,
+.grid-panel-portal-host {
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.grid-panel-slot.is-maximized {
+  display: none;
+}
+
+.react-grid-item > .panel,
+.react-grid-item .grid-panel-portal-host > .panel {
   height: 100%;
   width: 100%;
 }
@@ -915,7 +931,8 @@ select {
 }
 
 /* Edit mode: hairline dashed outline so the editable grid is obvious but still neutral. */
-.risk-grid-root.is-editing .react-grid-item > .panel {
+.risk-grid-root.is-editing .react-grid-item > .panel,
+.risk-grid-root.is-editing .react-grid-item .grid-panel-portal-host > .panel {
   border-style: dashed;
   border-color: var(--ctrl-border);
 }
@@ -927,7 +944,9 @@ select {
 }
 
 .react-grid-item.react-draggable-dragging > .panel,
-.react-grid-item.resizing > .panel {
+.react-grid-item.resizing > .panel,
+.react-grid-item.react-draggable-dragging .grid-panel-portal-host > .panel,
+.react-grid-item.resizing .grid-panel-portal-host > .panel {
   box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18);
   border-style: solid;
 }
@@ -2723,4 +2742,24 @@ select {
 
 .desk-spin {
   animation: desk-spin 1.1s linear infinite;
+}
+
+.desk-batch-detail-row > td {
+  padding: 0 !important;
+  background: var(--panel-header-bg);
+}
+
+.desk-batch-detail-box {
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--panel-border-subtle);
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.desk-batch-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 10.5px;
 }

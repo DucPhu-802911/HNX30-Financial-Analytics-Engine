@@ -283,8 +283,15 @@ class DeskRepository:
                     raise ValueError(f"Invalid filter column: {key!r}")
                 if key == ws_col or key == "workspace_id":
                     raise ValueError("Cannot override workspace_id scope in filters")
-                serialized = _serialize_json_value(value)
-                params[key] = "is.null" if serialized is None else f"eq.{serialized}"
+                if isinstance(value, (list, tuple, set, frozenset)):
+                    serialized_items = [_serialize_json_value(item) for item in value]
+                    if not serialized_items:
+                        raise ValueError(f"Empty filter list for column: {key!r}")
+                    formatted = ",".join(_quote_postgrest_value(item) for item in serialized_items)
+                    params[key] = f"in.({formatted})"
+                else:
+                    serialized = _serialize_json_value(value)
+                    params[key] = "is.null" if serialized is None else f"eq.{serialized}"
 
         if cursor is not None:
             cursor_values = decode_cursor(cursor)

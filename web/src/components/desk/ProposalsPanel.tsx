@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronRight,
   Download,
   ExternalLink,
   Layers,
@@ -13,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type BatchDetailResponse,
   type BatchRow,
   type DecisionRow,
   type DeskSession,
@@ -27,7 +30,9 @@ import {
   DeskApiError,
   createBatch,
   decideProposal,
+  fetchBatchDetail,
   fetchBatches,
+  fetchDecisions,
   fetchProposals,
   generateIdempotencyKey,
   registerBatchExport,
@@ -38,6 +43,7 @@ import {
   canExportApprovedBatch,
   findCurrentProposal,
   formatProposalReasons,
+  rehydrateCurrentDecisions,
 } from '../../utils/deskState';
 
 export interface ProposalsPanelProps {
@@ -61,6 +67,9 @@ export interface ProposalsPanelProps {
 }
 
 const ALLOWED_RATIOS = ['0', '20', '30', '40', '50'];
+const MAX_BATCH_PAGES = 20;
+const MAX_DECISION_BACKFILL_LOOKUPS = 20;
+const MAX_AUTO_BATCH_DETAIL_LOADS = 20;
 
 export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   workspaceId,
@@ -80,6 +89,13 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   const [proposals, setProposals] = useState<ProposalRow[]>([]);
   const [nextProposalCursor, setNextProposalCursor] = useState<string | null>(null);
   const [batches, setBatches] = useState<BatchRow[]>([]);
+  const [nextBatchCursor, setNextBatchCursor] = useState<string | null>(null);
+  const [batchPagesLoaded, setBatchPagesLoaded] = useState<number>(1);
+  const [loadingMoreBatches, setLoadingMoreBatches] = useState<boolean>(false);
+  const [batchDetails, setBatchDetails] = useState<Record<string, BatchDetailResponse>>({});
+  const [batchDetailLoading, setBatchDetailLoading] = useState<Record<string, boolean>>({});
+  const [batchDetailErrors, setBatchDetailErrors] = useState<Record<string, string>>({});
+  const [expandedBatchIds, setExpandedBatchIds] = useState<Set<string>>(new Set());
   const [decisionsByProposal, setDecisionsByProposal] = useState<Record<string, DecisionRow>>({});
   const [selectedProposalIds, setSelectedProposalIds] = useState<Set<string>>(new Set());
 
@@ -105,6 +121,16 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   // Retain Idempotency-Key across retries of the exact same mutation payload
   const idemKeysRef = useRef<Map<string, string>>(new Map());
   const prevWorkspaceRef = useRef<string>(workspaceId);
+  const workspaceGenRef = useRef<string>(workspaceId);
+  const loadGenRef = useRef<number>(0);
+  const proposalsRef = useRef<ProposalRow[]>(proposals);
+  proposalsRef.current = proposals;
+  const decisionsRef = useRef<Record<string, DecisionRow>>(decisionsByProposal);
+  decisionsRef.current = decisionsByProposal;
+  const batchDetailsRef = useRef<Record<string, BatchDetailResponse>>(batchDetails);
+  batchDetailsRef.current = batchDetails;
+  const expandedBatchIdsRef = useRef<Set<string>>(expandedBatchIds);
+  expandedBatchIdsRef.current = expandedBatchIds;
 
   const getOrCreateIdemKey = (fingerprint: string): string => {
     const existing = idemKeysRef.current.get(fingerprint);
@@ -120,11 +146,20 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
 
   // Clear stale selections & draft state when workspace rotates to a new generation
   useEffect(() => {
+    workspaceGenRef.current = workspaceId;
     if (prevWorkspaceRef.current !== workspaceId) {
       prevWorkspaceRef.current = workspaceId;
+      loadGenRef.current += 1;
       setProposals([]);
       setNextProposalCursor(null);
       setBatches([]);
+      setNextBatchCursor(null);
+      setBatchPagesLoaded(1);
+      setLoadingMoreBatches(false);
+      setBatchDetails({});
+      setBatchDetailLoading({});
+      setBatchDetailErrors({});
+      setExpandedBatchIds(new Set());
       setSelectedProposalIds(new Set());
       setDecisionsByProposal({});
       setOverrideDraftProposal(null);
@@ -138,34 +173,168 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
     }
   }, [workspaceId]);
 
-  const loadData = useCallback(
-    async (opts?: { appendProposals?: boolean; cursor?: string | null }) => {
+  const loadBatchDetail = useCallback(
+    async (batchId: string, opts?: { force?: boolean }) => {
       if (!workspaceId) return;
+      if (!opts?.force && batchDetailsRef.current[batchId]) return;
+      const reqWorkspaceId = workspaceId;
+      setBatchDetailLoading((prev) => ({ ...prev, [batchId]: true }));
+      setBatchDetailErrors((prev) => {
+        if (!(batchId in prev)) return prev;
+        const next = { ...prev };
+        delete next[batchId];
+        return next;
+      });
+      try {
+        const detail = await fetchBatchDetail(reqWorkspaceId, batchId, session?.accessToken);
+        if (reqWorkspaceId !== workspaceGenRef.current) return;
+        setBatchDetails((prev) => ({ ...prev, [batchId]: detail }));
+      } catch (err) {
+        if (reqWorkspaceId !== workspaceGenRef.current) return;
+        const msg =
+          err instanceof DeskApiError
+            ? `Failed to load frozen batch decisions (${err.status}): ${err.message}`
+            : 'Unable to load frozen batch decisions.';
+        setBatchDetailErrors((prev) => ({ ...prev, [batchId]: msg }));
+        setBatchDetails((prev) => {
+          if (!(batchId in prev)) return prev;
+          const next = { ...prev };
+          delete next[batchId];
+          return next;
+        });
+      } finally {
+        if (reqWorkspaceId === workspaceGenRef.current) {
+          setBatchDetailLoading((prev) => ({ ...prev, [batchId]: false }));
+        }
+      }
+    },
+    [workspaceId, session?.accessToken]
+  );
+
+  const loadData = useCallback(
+    async (opts?: {
+      appendProposals?: boolean;
+      cursor?: string | null;
+      preserveLoadedBatches?: boolean;
+    }) => {
+      if (!workspaceId) return;
+      const reqGen = ++loadGenRef.current;
+      const reqWorkspaceId = workspaceId;
       if (!opts?.appendProposals) {
         setLoading(true);
       }
       try {
-        const [propPage, batchPage] = await Promise.all([
+        const [propPage, decisionsPage, batchPage] = await Promise.all([
           fetchProposals(
-            workspaceId,
+            reqWorkspaceId,
             { cursor: opts?.cursor ?? null, limit: 100 },
             session?.accessToken
           ),
           opts?.appendProposals
             ? Promise.resolve(null)
-            : fetchBatches(workspaceId, { limit: 100 }, session?.accessToken),
+            : fetchDecisions(reqWorkspaceId, { limit: 200 }, session?.accessToken),
+          opts?.appendProposals
+            ? Promise.resolve(null)
+            : fetchBatches(reqWorkspaceId, { limit: 100 }, session?.accessToken),
         ]);
+        if (reqGen !== loadGenRef.current || reqWorkspaceId !== workspaceGenRef.current) {
+          return;
+        }
 
-        setProposals((prev) =>
-          opts?.appendProposals ? [...prev, ...propPage.items] : propPage.items
+        const nextProposals = opts?.appendProposals
+          ? Array.from(
+              new Map(
+                [...proposalsRef.current, ...propPage.items].map((row) => [row.id, row])
+              ).values()
+            )
+          : propPage.items;
+
+        let hydrated = rehydrateCurrentDecisions(
+          nextProposals,
+          decisionsPage?.items ?? [],
+          decisionsRef.current
         );
+
+        // If any decided/submitted/approved proposal on this page still lacks a matching decision
+        // (e.g. >200 historical decisions in workspace or appended page), backfill boundedly by proposal_id.
+        const missingDecisionProps = nextProposals
+          .filter(
+            (p) =>
+              p.status !== 'proposed' &&
+              p.status !== 'superseded' &&
+              !hydrated[p.id]
+          )
+          .slice(0, MAX_DECISION_BACKFILL_LOOKUPS);
+
+        if (
+          missingDecisionProps.length > 0 &&
+          (opts?.appendProposals || Boolean(decisionsPage?.next_cursor))
+        ) {
+          const backfillPages = await Promise.all(
+            missingDecisionProps.map((p) =>
+              fetchDecisions(
+                reqWorkspaceId,
+                { proposalId: p.id, limit: 20 },
+                session?.accessToken
+              ).catch(() => null)
+            )
+          );
+          if (reqGen !== loadGenRef.current || reqWorkspaceId !== workspaceGenRef.current) {
+            return;
+          }
+          const extraDecisions = backfillPages.flatMap((pg) => pg?.items ?? []);
+          if (extraDecisions.length > 0) {
+            hydrated = rehydrateCurrentDecisions(nextProposals, extraDecisions, hydrated);
+          }
+        }
+
+        setProposals(nextProposals);
         setNextProposalCursor(propPage.next_cursor);
+        setDecisionsByProposal(hydrated);
+
         if (batchPage) {
-          setBatches(batchPage.items);
+          if (opts?.preserveLoadedBatches) {
+            setBatches((prev) => {
+              const merged = new Map<string, BatchRow>();
+              for (const b of batchPage.items) merged.set(b.id, b);
+              for (const b of prev) {
+                if (!merged.has(b.id)) merged.set(b.id, b);
+              }
+              return Array.from(merged.values());
+            });
+          } else {
+            setBatches(batchPage.items);
+            setNextBatchCursor(batchPage.next_cursor);
+            setBatchPagesLoaded(1);
+          }
+
+          // Load frozen members for submitted batches (for Checker review) and any currently expanded batches.
+          const currentRole = session?.role ?? 'visitor';
+          const batchIdsToRefresh = new Set<string>();
+          for (const b of batchPage.items) {
+            if (b.status === 'submitted' && currentRole === 'checker') {
+              batchIdsToRefresh.add(b.id);
+            } else if (expandedBatchIdsRef.current.has(b.id)) {
+              batchIdsToRefresh.add(b.id);
+            }
+          }
+          if (currentRole === 'checker' && batchIdsToRefresh.size > 0) {
+            setExpandedBatchIds((prev) => {
+              const next = new Set(prev);
+              for (const id of batchIdsToRefresh) next.add(id);
+              return next;
+            });
+          }
+          for (const id of Array.from(batchIdsToRefresh).slice(0, MAX_AUTO_BATCH_DETAIL_LOADS)) {
+            void loadBatchDetail(id, { force: true });
+          }
         }
         setIsStaleOffline(false);
         setErrorBanner(null);
       } catch (err) {
+        if (reqGen !== loadGenRef.current || reqWorkspaceId !== workspaceGenRef.current) {
+          return;
+        }
         const msg =
           err instanceof DeskApiError
             ? `Failed to load proposals (${err.status}): ${err.message}`
@@ -173,15 +342,82 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
         setErrorBanner(msg);
         setIsStaleOffline(true);
       } finally {
-        setLoading(false);
+        if (reqGen === loadGenRef.current && reqWorkspaceId === workspaceGenRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [workspaceId, session?.accessToken]
+    [workspaceId, session?.accessToken, session?.role, loadBatchDetail]
   );
 
   useEffect(() => {
     void loadData();
   }, [loadData, refreshToken]);
+
+  const handleLoadMoreBatches = async () => {
+    if (!workspaceId || !nextBatchCursor || loadingMoreBatches || batchPagesLoaded >= MAX_BATCH_PAGES) {
+      return;
+    }
+    const reqWorkspaceId = workspaceId;
+    setLoadingMoreBatches(true);
+    setErrorBanner(null);
+    try {
+      const nextPage = await fetchBatches(
+        reqWorkspaceId,
+        { cursor: nextBatchCursor, limit: 100 },
+        session?.accessToken
+      );
+      if (reqWorkspaceId !== workspaceGenRef.current) return;
+      setBatches((prev) =>
+        Array.from(new Map([...prev, ...nextPage.items].map((b) => [b.id, b])).values())
+      );
+      setNextBatchCursor(nextPage.next_cursor);
+      setBatchPagesLoaded((n) => n + 1);
+      setIsStaleOffline(false);
+
+      if ((session?.role ?? 'visitor') === 'checker') {
+        const submittedIds = nextPage.items
+          .filter((b) => b.status === 'submitted')
+          .map((b) => b.id)
+          .slice(0, MAX_AUTO_BATCH_DETAIL_LOADS);
+        if (submittedIds.length > 0) {
+          setExpandedBatchIds((prev) => {
+            const next = new Set(prev);
+            for (const id of submittedIds) next.add(id);
+            return next;
+          });
+          for (const id of submittedIds) {
+            void loadBatchDetail(id, { force: true });
+          }
+        }
+      }
+    } catch (err) {
+      if (reqWorkspaceId !== workspaceGenRef.current) return;
+      setErrorBanner(
+        err instanceof DeskApiError
+          ? `Failed to load more batches (${err.status}): ${err.message}`
+          : 'Desk API offline — unable to load additional batches.'
+      );
+      setIsStaleOffline(true);
+    } finally {
+      if (reqWorkspaceId === workspaceGenRef.current) {
+        setLoadingMoreBatches(false);
+      }
+    }
+  };
+
+  const toggleInspectBatch = (batchId: string) => {
+    const isExpanded = expandedBatchIds.has(batchId);
+    setExpandedBatchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(batchId)) next.delete(batchId);
+      else next.add(batchId);
+      return next;
+    });
+    if (!isExpanded) {
+      void loadBatchDetail(batchId, { force: Boolean(batchDetailErrors[batchId]) });
+    }
+  };
 
   const handleMutationError = (err: unknown, contextLabel: string) => {
     if (err instanceof DeskApiError) {
@@ -287,7 +523,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   };
 
   const handleSubmitOverride = async (proposal: ProposalRow) => {
-    if (!canMakerAct || !accessToken) return;
+    if (role !== 'maker' || !accessToken) return;
     const trimmedReason = overrideReason.trim();
     if (!trimmedReason) {
       setOverrideValidationErr('Override reason is required (non-whitespace text).');
@@ -321,6 +557,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
         idemKey
       );
       clearIdemKey(fp);
+      setIsStaleOffline(false);
       setDecisionsByProposal((prev) => ({ ...prev, [proposal.id]: decision }));
       setSelectedProposalIds((prev) => new Set(prev).add(proposal.id));
       setOverrideDraftProposal(null);
@@ -399,10 +636,17 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
     setConflictBanner(null);
     setStatusNotice(null);
     try {
-      await submitBatch(workspaceId, batch.id, { expected_revision: batch.revision }, accessToken, idemKey);
+      const updated = await submitBatch(
+        workspaceId,
+        batch.id,
+        { expected_revision: batch.revision },
+        accessToken,
+        idemKey
+      );
       clearIdemKey(fp);
+      setBatches((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setStatusNotice(`Submitted batch ${batch.id.slice(0, 8)} for Checker review.`);
-      await loadData();
+      await loadData({ preserveLoadedBatches: true });
       onDataChanged?.();
     } catch (err) {
       handleMutationError(err, 'submitting batch');
@@ -433,6 +677,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
         idemKey
       );
       clearIdemKey(fp);
+      setBatches((prev) => prev.map((item) => (item.id === reviewed.id ? reviewed : item)));
       if (action === 'approve') {
         onBatchApproved?.({
           batchId: batch.id,
@@ -445,8 +690,10 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
           ? `Batch ${batch.id.slice(0, 8)} approved${reviewed.policy_version ? ` → Policy v${reviewed.policy_version.version}` : ''}. Call snapshot recomputing.`
           : `Batch ${batch.id.slice(0, 8)} rejected.`
       );
-      await loadData();
-      onDataChanged?.();
+      await loadData({ preserveLoadedBatches: true });
+      if (action !== 'approve') {
+        onDataChanged?.();
+      }
     } catch (err) {
       handleMutationError(err, `${action}ing batch`);
     } finally {
@@ -571,7 +818,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
         </div>
       )}
 
-      {editingProposal && canMakerAct && (
+      {editingProposal && role === 'maker' && Boolean(accessToken) && (
         <div className="desk-override-box" data-testid="override-editor">
           <div className="desk-override-header">
             <span className="mono" style={{ fontWeight: 700 }}>
@@ -841,9 +1088,13 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
       {/* Batch Submission, Checker Review & Approved Policy Export */}
       <div className="desk-subpanel" data-testid="desk-batches-section">
         <div className="desk-subpanel-header">
-          <span className="panel-title">Policy Change Batches ({batches.length})</span>
+          <span className="panel-title">
+            Policy Change Batches ({batches.length}
+            {nextBatchCursor ? '+' : ''})
+          </span>
           <span className="panel-meta">
-            Only checker-approved batches can be exported as policy packages
+            Inspect frozen decisions &amp; evidence before Checker approval · only approved batches
+            can be exported
           </span>
         </div>
         {batches.length === 0 ? (
@@ -852,112 +1103,319 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
             approval.
           </div>
         ) : (
-          <table className="k-table k-table-dense">
-            <thead>
-              <tr>
-                <th>Batch</th>
-                <th>Status</th>
-                <th>Rev</th>
-                <th>Checker Note</th>
-                <th className="right">Workflow &amp; Policy Export</th>
-              </tr>
-            </thead>
-            <tbody>
-              {batches.map((b) => {
-                const isSelfBatch = Boolean(
-                  session?.actor.user_id && b.maker_id === session.actor.user_id
-                );
-                const batchPolicyId =
-                  b.policy_version?.id ?? policyIdByBatchId[b.id] ?? null;
-                const canExportThisBatch = canExportApprovedBatch({
-                  batch: b,
-                  role,
-                  isStaleOffline,
-                  callStatus: latestCallStatus,
-                  callSnapshotId: latestCallSnapshotId,
-                  callPolicyId: latestCallPolicyId,
-                  batchPolicyId,
-                });
-                return (
-                  <tr key={b.id}>
-                    <td className="mono">{b.id.slice(0, 8)}</td>
-                    <td>
-                      <span className={`desk-status-pill status-${b.status}`}>{b.status}</span>
-                    </td>
-                    <td className="mono">r{b.revision}</td>
-                    <td className="cell-wrap">
-                      {b.checker_reason ? b.checker_reason : <span className="num-flat">—</span>}
-                    </td>
-                    <td className="right">
-                      <div className="desk-row-actions">
-                        {canMakerAct && b.status === 'draft' && (
+          <>
+            <table className="k-table k-table-dense">
+              <thead>
+                <tr>
+                  <th>Batch</th>
+                  <th>Status</th>
+                  <th>Rev</th>
+                  <th>Checker Note</th>
+                  <th className="right">Workflow &amp; Policy Export</th>
+                </tr>
+              </thead>
+              <tbody>
+                {batches.map((b) => {
+                  const isSelfBatch = Boolean(
+                    session?.actor.user_id && b.maker_id === session.actor.user_id
+                  );
+                  const batchPolicyId =
+                    b.policy_version?.id ?? policyIdByBatchId[b.id] ?? null;
+                  const canExportThisBatch = canExportApprovedBatch({
+                    batch: b,
+                    role,
+                    isStaleOffline,
+                    callStatus: latestCallStatus,
+                    callSnapshotId: latestCallSnapshotId,
+                    callPolicyId: latestCallPolicyId,
+                    batchPolicyId,
+                  });
+                  const isExpanded = expandedBatchIds.has(b.id);
+                  const detail = batchDetails[b.id];
+                  const detailLoading = Boolean(batchDetailLoading[b.id]);
+                  const detailError = batchDetailErrors[b.id] ?? null;
+                  const hasLoadedFrozenDetail = Boolean(detail && !detailLoading && !detailError);
+                  return (
+                    <React.Fragment key={b.id}>
+                      <tr>
+                        <td className="mono">
                           <button
                             type="button"
-                            className="btn btn-xs active"
-                            disabled={inFlight}
-                            onClick={() => void handleSubmitBatch(b)}
+                            className="btn-link mono"
+                            style={{ padding: 0, display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                            onClick={() => toggleInspectBatch(b.id)}
+                            aria-expanded={isExpanded}
+                            aria-label={
+                              isExpanded
+                                ? `Hide details for batch ${b.id.slice(0, 8)}`
+                                : `Inspect batch ${b.id.slice(0, 8)}`
+                            }
                           >
-                            <Send size={10} /> Submit Batch
+                            {isExpanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                            <span>{b.id.slice(0, 8)}</span>
                           </button>
-                        )}
-
-                        {canCheckerAct && b.status === 'submitted' && !isSelfBatch && (
-                          <>
-                            <input
-                              type="text"
-                              className="k-input"
-                              style={{ width: 150, height: 21, fontSize: 10.5 }}
-                              placeholder="Checker note (optional)"
-                              aria-label="Checker review reason"
-                              value={reviewReasons[b.id] ?? ''}
-                              onChange={(e) =>
-                                setReviewReasons((prev) => ({ ...prev, [b.id]: e.target.value }))
-                              }
-                              disabled={inFlight}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-xs active"
-                              disabled={inFlight}
-                              onClick={() => void handleReviewBatch(b, 'approve')}
-                            >
-                              <Check size={10} /> Approve Batch
-                            </button>
+                        </td>
+                        <td>
+                          <span className={`desk-status-pill status-${b.status}`}>{b.status}</span>
+                        </td>
+                        <td className="mono">r{b.revision}</td>
+                        <td className="cell-wrap">
+                          {b.checker_reason ? b.checker_reason : <span className="num-flat">—</span>}
+                        </td>
+                        <td className="right">
+                          <div className="desk-row-actions">
                             <button
                               type="button"
                               className="btn btn-xs"
-                              disabled={inFlight}
-                              onClick={() => void handleReviewBatch(b, 'reject')}
+                              onClick={() => toggleInspectBatch(b.id)}
                             >
-                              <X size={10} /> Reject Batch
+                              {isExpanded ? 'Hide Members' : 'Inspect'}
                             </button>
-                          </>
-                        )}
 
-                        {(role === 'maker' || role === 'checker') && (
-                          <button
-                            type="button"
-                            className="btn btn-xs"
-                            disabled={inFlight || !canExportThisBatch}
-                            title={
-                              b.status !== 'approved' && b.status !== 'exported'
-                                ? 'Policy export requires Checker approval'
-                                : !latestCallSnapshotId
-                                  ? 'Waiting for matching call snapshot to finish recomputing'
-                                  : 'Export approved policy + calls + SHA-256 manifest'
-                            }
-                            onClick={() => void handleExportBatch(b)}
-                          >
-                            <Download size={10} /> Export Policy
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                            {canMakerAct && b.status === 'draft' && (
+                              <button
+                                type="button"
+                                className="btn btn-xs active"
+                                disabled={inFlight}
+                                onClick={() => void handleSubmitBatch(b)}
+                              >
+                                <Send size={10} /> Submit Batch
+                              </button>
+                            )}
+
+                            {canCheckerAct && b.status === 'submitted' && !isSelfBatch && (
+                              <>
+                                <input
+                                  type="text"
+                                  className="k-input"
+                                  style={{ width: 150, height: 21, fontSize: 10.5 }}
+                                  placeholder="Checker note (optional)"
+                                  aria-label="Checker review reason"
+                                  value={reviewReasons[b.id] ?? ''}
+                                  onChange={(e) =>
+                                    setReviewReasons((prev) => ({
+                                      ...prev,
+                                      [b.id]: e.target.value,
+                                    }))
+                                  }
+                                  disabled={inFlight}
+                                />
+                                <button
+                                  type="button"
+                                  className="btn btn-xs active"
+                                  disabled={inFlight || !hasLoadedFrozenDetail}
+                                  title={
+                                    hasLoadedFrozenDetail
+                                      ? 'Approve frozen batch decisions into a new policy version'
+                                      : 'Frozen batch decisions and evidence must load before approval'
+                                  }
+                                  onClick={() => void handleReviewBatch(b, 'approve')}
+                                >
+                                  <Check size={10} /> Approve Batch
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-xs"
+                                  disabled={inFlight}
+                                  onClick={() => void handleReviewBatch(b, 'reject')}
+                                >
+                                  <X size={10} /> Reject Batch
+                                </button>
+                              </>
+                            )}
+
+                            {(role === 'maker' || role === 'checker') && (
+                              <button
+                                type="button"
+                                className="btn btn-xs"
+                                disabled={inFlight || !canExportThisBatch}
+                                title={
+                                  b.status !== 'approved' && b.status !== 'exported'
+                                    ? 'Policy export requires Checker approval'
+                                    : !latestCallSnapshotId
+                                      ? 'Waiting for matching call snapshot to finish recomputing'
+                                      : 'Export approved policy + calls + SHA-256 manifest'
+                                }
+                                onClick={() => void handleExportBatch(b)}
+                              >
+                                <Download size={10} /> Export Policy
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr className="desk-batch-detail-row">
+                          <td colSpan={5}>
+                            <div
+                              className="desk-batch-detail-box"
+                              data-testid={`batch-detail-${b.id}`}
+                            >
+                              <div className="desk-batch-detail-head">
+                                <span className="mono" style={{ fontWeight: 700 }}>
+                                  Frozen Batch Members ({detail?.items.length ?? '…'}) · Base Policy{' '}
+                                  {b.base_policy_id.slice(0, 8)} · Rev {b.revision}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="btn-link"
+                                  disabled={detailLoading}
+                                  onClick={() => void loadBatchDetail(b.id, { force: true })}
+                                >
+                                  <RefreshCw size={10} /> Reload Evidence
+                                </button>
+                              </div>
+                              {detailLoading && !detail ? (
+                                <div className="desk-empty-inline">
+                                  Loading frozen batch decisions and proposal evidence…
+                                </div>
+                              ) : detailError ? (
+                                <div className="desk-alert-banner desk-alert-error" role="alert">
+                                  <ShieldAlert size={12} />
+                                  <span>{detailError}</span>
+                                  <button
+                                    type="button"
+                                    className="btn-link"
+                                    onClick={() => void loadBatchDetail(b.id, { force: true })}
+                                  >
+                                    Retry
+                                  </button>
+                                </div>
+                              ) : !detail || detail.items.length === 0 ? (
+                                <div className="desk-empty-inline">
+                                  No frozen batch members recorded for this batch.
+                                </div>
+                              ) : (
+                                <table className="k-table k-table-dense">
+                                  <thead>
+                                    <tr>
+                                      <th>Ticker</th>
+                                      <th className="right">Current → Proposed → Decided</th>
+                                      <th>Maker Decision &amp; Reason</th>
+                                      <th>Evidence Date</th>
+                                      <th>Evidence &amp; Sources</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {detail.items.map((item) => {
+                                      const prop = item.proposal;
+                                      const dec = item.decision;
+                                      const itemRegLocked = isRegulatoryProposal(prop);
+                                      const itemReasons = formatProposalReasons(prop.reasons);
+                                      return (
+                                        <tr key={item.decision_id}>
+                                          <td>
+                                            <button
+                                              type="button"
+                                              className="btn-link mono"
+                                              style={{ padding: 0, fontWeight: 700 }}
+                                              onClick={() => onSelectTicker?.(prop.ticker)}
+                                            >
+                                              {prop.ticker}
+                                            </button>{' '}
+                                            <span className="tag-pill mono">{prop.exchange}</span>
+                                            {itemRegLocked && (
+                                              <span
+                                                className="sev-badge sev-CRITICAL"
+                                                style={{ marginLeft: 4 }}
+                                              >
+                                                REG 0%
+                                              </span>
+                                            )}
+                                          </td>
+                                          <td className="right mono">
+                                            <span>{formatRatioPct(prop.current_ratio_pct)}</span>
+                                            <span style={{ color: 'var(--text-muted)', margin: '0 3px' }}>
+                                              →
+                                            </span>
+                                            <span>{formatRatioPct(prop.proposed_ratio_pct)}</span>
+                                            <span style={{ color: 'var(--text-muted)', margin: '0 3px' }}>
+                                              →
+                                            </span>
+                                            <strong
+                                              className={
+                                                dec.action === 'override' ? 'num-neg' : ''
+                                              }
+                                            >
+                                              {formatRatioPct(dec.ratio_pct)}
+                                            </strong>
+                                          </td>
+                                          <td className="cell-wrap">
+                                            <span
+                                              className={`desk-status-pill status-${
+                                                dec.action === 'override' ? 'cut_ratio' : 'approved'
+                                              }`}
+                                            >
+                                              {dec.action === 'override' ? 'Override' : 'Approve'}
+                                            </span>{' '}
+                                            <span className="mono">
+                                              {dec.reason ? dec.reason : 'Accepted proposal'}
+                                            </span>
+                                          </td>
+                                          <td className="mono">
+                                            <span>{prop.as_of}</span>{' '}
+                                            <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>
+                                              r{dec.proposal_revision}
+                                            </span>
+                                          </td>
+                                          <td className="cell-wrap">
+                                            <div className="desk-reasons-list">
+                                              {itemReasons.map((reason, idx) => (
+                                                <div key={idx} className="desk-reason-item">
+                                                  <span>{reason.text}</span>
+                                                  {reason.date && (
+                                                    <span
+                                                      className="mono"
+                                                      style={{
+                                                        color: 'var(--text-muted)',
+                                                        fontSize: 10,
+                                                      }}
+                                                    >
+                                                      ({reason.date})
+                                                    </span>
+                                                  )}
+                                                  {reason.sourceUrl && (
+                                                    <a
+                                                      href={reason.sourceUrl}
+                                                      target="_blank"
+                                                      rel="noopener noreferrer"
+                                                      className="desk-source-link"
+                                                    >
+                                                      Source <ExternalLink size={10} />
+                                                    </a>
+                                                  )}
+                                                </div>
+                                              ))}
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+            {nextBatchCursor && batchPagesLoaded < MAX_BATCH_PAGES && (
+              <div className="desk-pagination-bar">
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  disabled={loading || loadingMoreBatches || inFlight}
+                  onClick={() => void handleLoadMoreBatches()}
+                >
+                  {loadingMoreBatches ? 'Loading Batches…' : 'Load More Batches'}
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
