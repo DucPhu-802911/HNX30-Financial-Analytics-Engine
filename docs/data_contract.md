@@ -468,3 +468,72 @@ All Phase 1 datasets enforce strict provenance (`source_url` / `source` non-null
 | `ratio_or_amount` | `string` | Non-empty normalized ratio or VND/share amount (e.g. `1000 VND/share`, `100:15`, `1:1 @ 10000 VND`) |
 | `source_url` | `string` | Non-null HTTP(S) CafeF event URL |
 | `fetched_at` | `string` (ISO UTC `YYYY-MM-DDTHH:MM:SSZ`) | Non-null |
+
+---
+
+## Phase 3 Risk Desk Export Contract (`desk-export/1`)
+
+- **Producer & verifier:** `risk/desk/export.py` (`build_export`, `verify_export_artifact`); registered atomically in PostgreSQL via `desk_register_export` and downloaded from `/api/desk/workspaces/{workspace_id}/exports/{export_id}/files/{filename}` without recomputation.
+- **No vendor compatibility claim:** `desk-export/1` is our own documented, self-contained CSV + JSON + SHA-256 manifest schema designed for auditability and reproducible desk workflows. It makes **no claim of compatibility with any third-party brokerage core system or vendor file format**.
+
+### Package kinds & approval gates
+
+| `package_kind` | Files included | Gate & access rules |
+|---|---|---|
+| `approved_batch` | `policy.csv`, `policy.json`, `calls.csv`, `calls.json`, `manifest.json` | Authenticated `maker` or `checker` only. Requires a checker-approved (`approved` or `exported`) non-bootstrap batch, matching `policy_id` and `as_of` on `call_snapshot_id`, and passing current regulatory exclusion re-validation. `draft`/`submitted`/`rejected`/`bootstrap` exports and mismatched snapshots return HTTP `409`. If `workspace.current_policy_id` has since advanced, historical exports are offered only when regulatory validation still passes **and** a distinct immutable historical artifact built with `historical_policy: true` exists (so downloaded `manifest.json`, `policy.json`, and `calls.json` accurately declare `historical_policy: true` without rewriting retained current-era artifacts; otherwise registration returns HTTP `409`). |
+| `call_only` | `calls.csv`, `calls.json`, `manifest.json` (policy files omitted) | Operational call list under the workspace's latest approved policy (`current_policy_id`). Needs **no checker batch approval**; available to authenticated roles and read-only visitors (server assigns the visitor audit actor; `Idempotency-Key` UUID required; cannot mutate policy state). |
+
+### Encoding, units, ordering, and CSV safety
+
+- **Encoding & line endings:** UTF-8 **without BOM**, LF (`\n`) line endings only, standard RFC-4180 minimal CSV quoting.
+- **JSON canonicalization:** Sorted keys, compact deterministic formatting, trailing LF, **finite numbers only** (`NaN`/`Infinity` prohibited).
+- **Units & nulls:**
+  - `ratio_pct`: margin ratio in percentage points `[0, 50]` (`50` stays `50`, not `0.5`).
+  - Monetary columns (`*_vnd`): exact integer VND (`25000000` stays `25000000`, never floats).
+  - Nullable LTV (`ltv_now`, `ltv_stress` when `zero_capacity=true` or `data_quality=DATA_MISSING`): empty string `""` in CSV, `null` in JSON.
+  - `zero_capacity`: `"true"` / `"false"` in CSV, JSON boolean in JSON.
+- **Deterministic row order:**
+  - `policy.csv` / `policy.json`: `(exchange, ticker)` ascending.
+  - `calls.csv` / `calls.json`: warnings first (`shortfall_vnd` descending, `FORCE_SELL` before `MARGIN_CALL`, `account_id` ascending), followed by `DATA_MISSING` (`account_id` ascending), followed by `OK` (`account_id` ascending).
+- **Formula-injection defense:** Every string cell and metadata string is checked via `risk.book_analyzer.validate_no_formula_injection`; strings starting with `=`, `+`, `-`, `@`, `\t`, or `\r` (even after leading whitespace, e.g. `=1+1` or ` @SUM(A1)`) are rejected.
+- **Immutability & idempotency:** Exact payload bytes are stored in `export_artifacts` (immutable; never rewritten even if a subsequent official exclusion blocks new exports). Retrying a registration with the same `Idempotency-Key` returns HTTP `200` (`replayed: true`), byte-identical payloads, and creates no duplicate audit event; reusing a key with different parameters returns HTTP `409`.
+
+### 1. `policy.csv` (`approved_batch` only)
+
+| Column | Type | Notes |
+|---|---|---|
+| `schema_version` | `string` | `desk-export/1` |
+| `workspace_id` | `string` (UUID) | Workspace scope |
+| `batch_id` | `string` (UUID) | Approved batch ID |
+| `policy_id` | `string` (UUID) | Immutable policy version ID |
+| `policy_version` | `integer` | Monotonic workspace policy version (`>= 2` for approved batches) |
+| `as_of` | `string` (`YYYY-MM-DD`) | Asia/Ho_Chi_Minh business date |
+| `exchange` | `string` | `HOSE \| HNX \| UPCoM` |
+| `ticker` | `string` | Uppercase symbol |
+| `ratio_pct` | `number` | Percentage points in `[0, 50]` (`50` stays `50`) |
+
+### 2. `calls.csv` (`approved_batch` and `call_only`)
+
+| Column | Type | Notes |
+|---|---|---|
+| `schema_version` | `string` | `desk-export/1` |
+| `workspace_id` | `string` (UUID) | Workspace scope |
+| `snapshot_id` | `string` (UUID) | `call_snapshots.id` |
+| `policy_id` | `string` (UUID) | Approved policy version ID used to compute warnings |
+| `as_of` | `string` (`YYYY-MM-DD`) | Asia/Ho_Chi_Minh business date |
+| `account_id` | `string` | Synthetic account identifier (formula-injection validated) |
+| `loan_vnd` | `integer` | Exact integer VND |
+| `approved_collateral_now_vnd` | `integer` | Exact integer VND under approved ratios |
+| `approved_collateral_stress_vnd` | `integer` | Exact integer VND after 1-session exchange-band stress |
+| `ltv_now` | `number \| ""` | Finite desk LTV (`approved_collateral` basis) or empty when null |
+| `ltv_stress` | `number \| ""` | Finite stressed desk LTV or empty when null |
+| `status_now` | `string` | `OK \| MARGIN_CALL \| FORCE_SELL \| DATA_MISSING` |
+| `status_stress` | `string` | `OK \| MARGIN_CALL \| FORCE_SELL \| DATA_MISSING` |
+| `shortfall_vnd` | `integer` | Cash repayment amount in exact integer VND (`25000000` stays `25000000`) |
+| `zero_capacity` | `string` | `true \| false` |
+| `data_quality` | `string` | `OK \| DATA_MISSING` |
+
+### 3. JSON envelopes (`policy.json`, `calls.json`) and `manifest.json`
+
+- `policy.json` and `calls.json` wrap `records` (matching the exact CSV record fields with native JSON types) together with provenance metadata: `schema_version`, `package_kind`, `workspace_id`, `batch_id`, `policy_id`, `policy_version`, `snapshot_id`, `as_of`, `book_id`, `run_id`, `data_mode`, `synthetic`, `ltv_basis`, `config_hash`, `model_version`, `historical_policy`, and fixed UTC `snapshot_timestamp`.
+- `manifest.json` records `schema_version`, `package_kind`, `workspace_id`, `batch_id`, `policy_id`, `policy_version`, `call_snapshot_id`, `snapshot_id`, `as_of`, `historical_policy`, `snapshot_timestamp`, and `files`: a sorted list of `{filename, byte_count, sha256}` (64-character lowercase hexadecimal SHA-256 of final payload bytes). **`manifest.json` is excluded from its own `files` hash list.** Downloading any file verifies its exact stored bytes against `manifest.json` before serving.

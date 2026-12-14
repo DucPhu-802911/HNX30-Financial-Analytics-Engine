@@ -16,11 +16,12 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from functools import lru_cache
+import hashlib
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Body, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -30,10 +31,17 @@ from api.desk_auth import get_demo_login_info, resolve_actor
 from risk.desk.contracts import (
     CallPage,
     DeskActor,
+    ExportReceipt,
     ProposalStatus,
     TransitionCommand,
     TransitionKind,
+    VISITOR_ACTOR_ID,
     validate_ratio_pct,
+)
+from risk.desk.export import (
+    ALLOWED_EXPORT_FILENAMES,
+    ExportVerificationError,
+    decode_and_verify_artifact_file,
 )
 from risk.desk.repository import (
     DEFAULT_PAGE_LIMIT,
@@ -124,6 +132,16 @@ class ReviewBatchRequest(BaseModel):
     action: Literal["approve", "reject"]
     reason: str | None = None
     expected_revision: int = Field(ge=1)
+
+
+class BatchExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    call_snapshot_id: UUID
+
+
+class CallExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
 # ---------------------------------------------------------------------------
@@ -623,3 +641,166 @@ def review_batch(
     if result.job_id is not None:
         payload["job_id"] = str(result.job_id)
     return _json_response(payload, status_code=200)
+
+
+# ---------------------------------------------------------------------------
+# Export registration & immutable artifact download endpoints (Task 5)
+# ---------------------------------------------------------------------------
+def _register_export_or_http(
+    repo: Any,
+    *,
+    workspace_id: UUID,
+    actor_id: UUID,
+    batch_id: UUID | None,
+    call_snapshot_id: UUID,
+    idempotency_key: UUID,
+) -> JSONResponse:
+    try:
+        raw = repo.rpc(
+            "desk_register_export",
+            {
+                "p_workspace_id": workspace_id,
+                "p_actor_id": actor_id,
+                "p_batch_id": batch_id,
+                "p_call_snapshot_id": call_snapshot_id,
+                "p_idempotency_key": idempotency_key,
+            },
+        )
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    if not isinstance(raw, dict):
+        raise HTTPException(
+            status_code=503,
+            detail="Unexpected response payload from desk_register_export RPC.",
+            headers=_NO_STORE_HEADERS,
+        )
+    receipt = ExportReceipt.model_validate(raw)
+    status_code = 200 if receipt.replayed else 201
+    return _json_response(receipt.model_dump(mode="json"), status_code=status_code)
+
+
+@desk_router.post("/workspaces/{workspace_id}/batches/{batch_id}/exports")
+def export_approved_batch(
+    request: Request,
+    workspace_id: UUID,
+    batch_id: UUID,
+    body: BatchExportRequest,
+    authorization: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JSONResponse:
+    """Register an approved-batch export (policy + matching calls + manifest); maker/checker only."""
+    repo, actor, idem_uuid = _require_mutation_context(request, workspace_id, authorization, idempotency_key)
+    assert actor.user_id is not None
+    return _register_export_or_http(
+        repo,
+        workspace_id=workspace_id,
+        actor_id=actor.user_id,
+        batch_id=batch_id,
+        call_snapshot_id=body.call_snapshot_id,
+        idempotency_key=idem_uuid,
+    )
+
+
+@desk_router.post("/workspaces/{workspace_id}/calls/{snapshot_id}/exports")
+def export_call_snapshot(
+    request: Request,
+    workspace_id: UUID,
+    snapshot_id: UUID,
+    _body: CallExportRequest = Body(default_factory=CallExportRequest),
+    authorization: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JSONResponse:
+    """Register an operational call-only export under the latest approved policy (visitor allowed)."""
+    _reject_query_tokens(request)
+    repo = get_desk_repository()
+    ws = _load_accessible_workspace(repo, workspace_id, for_write=False)
+    actor = _resolve_actor_or_http(authorization, workspace_id, repo)
+    if ws.get("retired_at") is not None:
+        active = repo.get_active_demo_workspace()
+        active_id = str(active["id"]) if active and active.get("id") else None
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "This demo workspace generation has been retired and is read-only.",
+                "code": "workspace_retired",
+                "active_workspace_id": active_id,
+            },
+            headers=_NO_STORE_HEADERS,
+        )
+    idem_uuid = _parse_idempotency_key(idempotency_key)
+    # Server always assigns the audit actor (visitor constant for anonymous downloads).
+    audit_actor_id = actor.user_id if actor.user_id is not None else VISITOR_ACTOR_ID
+    return _register_export_or_http(
+        repo,
+        workspace_id=workspace_id,
+        actor_id=audit_actor_id,
+        batch_id=None,
+        call_snapshot_id=snapshot_id,
+        idempotency_key=idem_uuid,
+    )
+
+
+@desk_router.get("/workspaces/{workspace_id}/exports/{export_id}/files/{filename}")
+def download_export_file(
+    request: Request,
+    workspace_id: UUID,
+    export_id: UUID,
+    filename: str,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    """Download one allowlisted immutable file from a registered export without recomputation."""
+    _reject_query_tokens(request)
+    repo = get_desk_repository()
+    _load_accessible_workspace(repo, workspace_id, for_write=False)
+    if authorization is not None:
+        _resolve_actor_or_http(authorization, workspace_id, repo)
+
+    if filename not in ALLOWED_EXPORT_FILENAMES:
+        raise HTTPException(status_code=404, detail="Export file not found.", headers=_NO_STORE_HEADERS)
+
+    try:
+        exp_page = repo.page("exports", workspace_id, cursor=None, limit=1, filters={"id": export_id})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    exp_items = exp_page.get("items") or []
+    if not exp_items:
+        raise HTTPException(status_code=404, detail="Export registration not found.", headers=_NO_STORE_HEADERS)
+
+    artifact_id = UUID(str(exp_items[0]["artifact_id"]))
+    try:
+        art_page = repo.page("export_artifacts", workspace_id, cursor=None, limit=1, filters={"id": artifact_id})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    art_items = art_page.get("items") or []
+    if not art_items:
+        raise HTTPException(status_code=404, detail="Export artifact not found.", headers=_NO_STORE_HEADERS)
+
+    artifact = art_items[0]
+    try:
+        raw_bytes, content_type = decode_and_verify_artifact_file(
+            artifact.get("files") or {},
+            artifact.get("manifest") or {},
+            filename,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="File not found in export manifest.", headers=_NO_STORE_HEADERS) from exc
+    except ExportVerificationError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Export artifact integrity verification failed.",
+            headers=_NO_STORE_HEADERS,
+        ) from exc
+
+    manifest = artifact.get("manifest") or {}
+    historical_flag = "true" if manifest.get("historical_policy") is True else "false"
+    return Response(
+        content=raw_bytes,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "X-Export-Sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "X-Export-Historical-Policy": historical_flag,
+        },
+    )

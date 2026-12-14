@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 import math
+import re
 from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -30,6 +31,10 @@ MIN_RATIO_PCT = Decimal("0")
 MAX_RATIO_PCT = Decimal("50")
 ALLOWED_EXCHANGES: tuple[str, ...] = ("HOSE", "HNX", "UPCoM")
 ExchangeCode = Literal["HOSE", "HNX", "UPCoM"]
+EXPORT_SCHEMA_VERSION = "desk-export/1"
+SYSTEM_ACTOR_ID = UUID("00000000-0000-0000-0000-000000000001")
+VISITOR_ACTOR_ID = UUID("00000000-0000-0000-0000-000000000002")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 # ---------------------------------------------------------------------------
@@ -738,6 +743,66 @@ class ExportRegistration(DeskModel):
     @classmethod
     def _utc_created(cls, v: datetime) -> datetime:
         return ensure_utc(v)
+
+
+class ExportManifestFile(DeskModel):
+    filename: str
+    byte_count: int = Field(ge=0)
+    sha256: str
+
+    @field_validator("filename")
+    @classmethod
+    def _non_empty_filename(cls, v: str) -> str:
+        return _non_empty_text(v, "filename")
+
+    @field_validator("sha256")
+    @classmethod
+    def _valid_sha256(cls, v: str) -> str:
+        if not isinstance(v, str) or not _SHA256_HEX_RE.fullmatch(v):
+            raise ValueError("sha256 must be a 64-character lowercase hexadecimal digest")
+        return v
+
+
+class ExportReceipt(DeskModel):
+    export_id: UUID
+    artifact_id: UUID
+    workspace_id: UUID
+    package_kind: ExportPackageKind
+    batch_id: UUID | None = None
+    policy_id: UUID
+    policy_version: int | None = Field(default=None, ge=1)
+    call_snapshot_id: UUID
+    as_of: date | None = None
+    schema_version: str = EXPORT_SCHEMA_VERSION
+    historical_policy: bool = False
+    current_policy_id: UUID | None = None
+    actor_id: UUID
+    actor_role: AuditActorRole
+    idempotency_key: UUID
+    replayed: bool = False
+    status_code: int = Field(default=201, ge=200, le=299)
+    files: list[str]
+    manifest: dict[str, Any]
+    audit_event_ids: list[UUID] = Field(default_factory=list)
+    created_at: datetime
+
+    @field_validator("schema_version")
+    @classmethod
+    def _non_empty_schema(cls, v: str) -> str:
+        return _non_empty_text(v, "schema_version")
+
+    @field_validator("created_at")
+    @classmethod
+    def _utc_created(cls, v: datetime) -> datetime:
+        return ensure_utc(v)
+
+    @model_validator(mode="after")
+    def _package_kind_batch_match(self) -> ExportReceipt:
+        if self.package_kind == ExportPackageKind.APPROVED_BATCH and self.batch_id is None:
+            raise ValueError("approved_batch export receipt requires batch_id")
+        if self.package_kind == ExportPackageKind.CALL_ONLY and self.batch_id is not None:
+            raise ValueError("call_only export receipt must not carry batch_id")
+        return self
 
 
 class DeskJob(DeskModel):
