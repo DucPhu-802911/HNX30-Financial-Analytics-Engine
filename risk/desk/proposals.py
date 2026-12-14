@@ -877,6 +877,9 @@ def build_proposals(
         top_reasons: list[dict[str, Any]] = score_entry["top_reasons"] if score_entry is not None else []
 
         reg_info = inelig_map.get((ex.upper(), tk))
+        has_model_score = p_val is not None
+        has_tier_data = tier_ratio is not None
+        has_official_list = ex.upper() in covered_exchanges
 
         reasons: list[dict[str, Any]] = []
         action: ProposalAction
@@ -948,8 +951,8 @@ def build_proposals(
 
         # Precedence 4: Restoration from 0% (eligible, non-null p < restore_probability_below, positive tier_ratio)
         else:
-            if (ex.upper() in covered_exchanges and p_val is not None and p_val < restore_prob_below
-                    and tier_ratio is not None and tier_ratio > Decimal("0")):
+            if (has_official_list and has_model_score and p_val < restore_prob_below
+                    and has_tier_data and tier_ratio > Decimal("0")):
                 model_cap = cut_cap_ratio if p_val >= cut_prob else None
                 proposed_ratio = min(tier_ratio, model_cap) if model_cap is not None else tier_ratio
                 if proposed_ratio > Decimal("0"):
@@ -971,22 +974,51 @@ def build_proposals(
             else:
                 action = ProposalAction.NO_CHANGE
                 proposed_ratio = Decimal("0")
-                if ex.upper() not in covered_exchanges:
+                if not has_official_list:
                     reasons.append(_missing_official_list_reason(ex))
-                if p_val is None:
+                if not has_model_score:
                     reasons.append(
                         {
                             "code": "missing_model_score",
                             "message": "Model score unavailable; restoration blocked.",
                         }
                     )
-                if tier_ratio is None:
+                if not has_tier_data:
                     reasons.append(
                         {
                             "code": "missing_tier_coverage",
                             "message": "Tier data unavailable; restoration blocked.",
                         }
                     )
+
+        # Record any missing evidence dimensions explicitly even when a downward cut/remove fired,
+        # and always emit an explicit evidence_coverage summary so DB guards can fail closed.
+        existing_codes = {r.get("code") for r in reasons}
+        if reg_info is None and not has_official_list and "missing_official_list_coverage" not in existing_codes:
+            reasons.append(_missing_official_list_reason(ex))
+        if reg_info is None and not has_model_score and "missing_model_score" not in existing_codes:
+            reasons.append(
+                {
+                    "code": "missing_model_score",
+                    "message": "Model score unavailable; risk increase blocked.",
+                }
+            )
+        if not has_tier_data and "missing_tier_coverage" not in existing_codes:
+            reasons.append(
+                {
+                    "code": "missing_tier_coverage",
+                    "message": "Tier data unavailable; risk increase blocked.",
+                }
+            )
+        reasons.append(
+            {
+                "code": "evidence_coverage",
+                "model_score": has_model_score,
+                "tier_data": has_tier_data,
+                "official_list": has_official_list,
+                "complete": has_model_score and has_tier_data and has_official_list,
+            }
+        )
 
         # Attach model factor contributions & semantics when model score is present
         if p_val is not None or top_reasons:

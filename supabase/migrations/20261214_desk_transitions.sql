@@ -137,6 +137,71 @@ begin
 end;
 $$;
 
+-- Fail-closed evidence completeness check: risk increases require non-null model score,
+-- no missing_* coverage reasons, and an explicit complete=true evidence_coverage record.
+create or replace function public.desk_has_complete_evidence(
+  p_p_ineligible_next numeric,
+  p_reasons jsonb
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if p_p_ineligible_next is null then
+    return false;
+  end if;
+
+  if p_reasons is null or jsonb_typeof(p_reasons) <> 'array' then
+    return false;
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_reasons) as r(elem)
+    where jsonb_typeof(elem) = 'object'
+      and elem->>'code' in (
+        'missing_model_score',
+        'missing_tier_coverage',
+        'missing_official_list_coverage'
+      )
+  ) then
+    return false;
+  end if;
+
+  if not exists (
+    select 1
+    from jsonb_array_elements(p_reasons) as r(elem)
+    where jsonb_typeof(elem) = 'object'
+      and elem->>'code' = 'evidence_coverage'
+      and elem->'model_score' = 'true'::jsonb
+      and elem->'tier_data' = 'true'::jsonb
+      and elem->'official_list' = 'true'::jsonb
+      and elem->'complete' = 'true'::jsonb
+  ) then
+    return false;
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_reasons) as r(elem)
+    where jsonb_typeof(elem) = 'object'
+      and elem->>'code' = 'evidence_coverage'
+      and (
+        elem->'model_score' is distinct from 'true'::jsonb
+        or elem->'tier_data' is distinct from 'true'::jsonb
+        or elem->'official_list' is distinct from 'true'::jsonb
+        or elem->'complete' is distinct from 'true'::jsonb
+      )
+  ) then
+    return false;
+  end if;
+
+  return true;
+end;
+$$;
+
 create or replace function public.desk_transition(
   p_workspace_id uuid,
   p_actor_id uuid,
@@ -412,13 +477,9 @@ begin
       v_ratio_pct := v_prop.proposed_ratio_pct;
     end if;
 
-    if v_ratio_pct > v_prop.current_ratio_pct and (
-      v_prop.p_ineligible_next is null or exists (
-        select 1 from jsonb_array_elements(v_prop.reasons) r
-        where r->>'code' in ('missing_model_score', 'missing_tier_coverage', 'missing_official_list_coverage')
-      )
-    ) then
-      raise exception '[DESK_VALIDATION] Missing evidence blocks risk-increasing decisions'
+    if v_ratio_pct > v_prop.current_ratio_pct
+       and not public.desk_has_complete_evidence(v_prop.p_ineligible_next, v_prop.reasons) then
+      raise exception '[DESK_VALIDATION] Incomplete evidence blocks risk-increasing decisions'
         using errcode = '22023';
     end if;
 
@@ -581,6 +642,8 @@ begin
         p.status as proposal_status,
         p.base_policy_id as proposal_base_policy_id,
         p.run_id as proposal_run_id,
+        p.current_ratio_pct as proposal_current_ratio_pct,
+        p.p_ineligible_next as proposal_p_ineligible_next,
         p.reasons as proposal_reasons
       from public.decisions d
       join public.proposals p
@@ -619,6 +682,11 @@ begin
       if v_item.proposal_run_id <> v_run_id then
         raise exception '[DESK_CONFLICT] Proposal % run_id does not match batch run_id', v_item.proposal_id
           using errcode = '55000';
+      end if;
+      if v_item.decision_ratio_pct > v_item.proposal_current_ratio_pct
+         and not public.desk_has_complete_evidence(v_item.proposal_p_ineligible_next, v_item.proposal_reasons) then
+        raise exception '[DESK_VALIDATION] Incomplete evidence blocks risk-increasing decisions for %', v_item.ticker
+          using errcode = '22023';
       end if;
       if v_item.decision_ratio_pct > 0
          and public.desk_is_regulatory_ineligible(p_workspace_id, v_item.ticker, v_item.proposal_reasons, v_item.proposal_run_id) then
@@ -755,6 +823,8 @@ begin
         p.status as proposal_status,
         p.base_policy_id as proposal_base_policy_id,
         p.run_id as proposal_run_id,
+        p.current_ratio_pct as proposal_current_ratio_pct,
+        p.p_ineligible_next as proposal_p_ineligible_next,
         p.reasons as proposal_reasons
       from public.batch_items bi
       join public.decisions d
@@ -796,6 +866,11 @@ begin
       if v_item.proposal_base_policy_id <> v_batch.base_policy_id then
         raise exception '[DESK_CONFLICT] Proposal % evidence changed since batch creation', v_item.proposal_id
           using errcode = '55000';
+      end if;
+      if v_item.decision_ratio_pct > v_item.proposal_current_ratio_pct
+         and not public.desk_has_complete_evidence(v_item.proposal_p_ineligible_next, v_item.proposal_reasons) then
+        raise exception '[DESK_VALIDATION] Incomplete evidence blocks risk-increasing decisions for %', v_item.ticker
+          using errcode = '22023';
       end if;
       if v_item.decision_ratio_pct > 0
          and public.desk_is_regulatory_ineligible(p_workspace_id, v_item.ticker, v_item.proposal_reasons, v_item.proposal_run_id) then
@@ -951,6 +1026,8 @@ begin
         p.status as proposal_status,
         p.base_policy_id as proposal_base_policy_id,
         p.run_id as proposal_run_id,
+        p.current_ratio_pct as proposal_current_ratio_pct,
+        p.p_ineligible_next as proposal_p_ineligible_next,
         p.reasons as proposal_reasons
       from public.batch_items bi
       join public.decisions d
@@ -980,6 +1057,11 @@ begin
         if v_item.proposal_base_policy_id <> v_batch.base_policy_id then
           raise exception '[DESK_CONFLICT] Proposal % evidence changed since submission', v_item.proposal_id
             using errcode = '55000';
+        end if;
+        if v_item.decision_ratio_pct > v_item.proposal_current_ratio_pct
+           and not public.desk_has_complete_evidence(v_item.proposal_p_ineligible_next, v_item.proposal_reasons) then
+          raise exception '[DESK_VALIDATION] Incomplete evidence blocks risk-increasing decisions for %', v_item.ticker
+            using errcode = '22023';
         end if;
         if v_item.decision_ratio_pct > 0
            and public.desk_is_regulatory_ineligible(p_workspace_id, v_item.ticker, v_item.proposal_reasons, v_item.proposal_run_id) then
@@ -1269,8 +1351,10 @@ begin
 end;
 $$;
 alter function public.desk_is_regulatory_ineligible(uuid, text, jsonb, uuid) owner to desk_owner;
+alter function public.desk_has_complete_evidence(numeric, jsonb) owner to desk_owner;
 alter function public.desk_transition(uuid, uuid, jsonb, uuid) owner to desk_owner;
 revoke all on function public.desk_is_regulatory_ineligible(uuid, text, jsonb, uuid) from public, anon, authenticated, service_role;
+revoke all on function public.desk_has_complete_evidence(numeric, jsonb) from public, anon, authenticated, service_role;
 revoke all on function public.desk_transition(uuid, uuid, jsonb, uuid) from public, anon, authenticated;
 grant execute on function public.desk_transition(uuid, uuid, jsonb, uuid) to service_role;
 

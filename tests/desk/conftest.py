@@ -20,8 +20,15 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-MIGRATION_SQL_PATH = REPO_ROOT / "supabase" / "migrations" / "20261213_desk_workflow.sql"
+MIGRATIONS_DIR = REPO_ROOT / "supabase" / "migrations"
+MIGRATION_SQL_PATH = MIGRATIONS_DIR / "20261213_desk_workflow.sql"
+TRANSITIONS_MIGRATION_SQL_PATH = MIGRATIONS_DIR / "20261214_desk_transitions.sql"
 SCHEMA_SQL_PATH = REPO_ROOT / "supabase" / "schema.sql"
+
+
+def desk_migration_paths() -> list[Path]:
+    """Return the complete ordered desk migration chain."""
+    return sorted(MIGRATIONS_DIR.glob("*.sql"))
 
 _FORBIDDEN_HOST_SUFFIXES = (
     ".supabase.co",
@@ -137,11 +144,11 @@ def desk_pg_db(desk_pg_admin_url: str) -> Iterator[str]:
 
     db_name, db_url = create_disposable_database(desk_pg_admin_url)
     try:
-        assert MIGRATION_SQL_PATH.is_file(), f"Missing migration file: {MIGRATION_SQL_PATH}"
-        migration_sql = MIGRATION_SQL_PATH.read_text(encoding="utf-8")
+        migration_paths = desk_migration_paths()
+        assert migration_paths, f"Missing migration files in: {MIGRATIONS_DIR}"
         with psycopg.connect(db_url, autocommit=True) as conn:
-            conn.execute(migration_sql)
-            conn.execute((MIGRATION_SQL_PATH.parent / "20261214_desk_transitions.sql").read_text(encoding="utf-8"))
+            for path in migration_paths:
+                conn.execute(path.read_text(encoding="utf-8"))
         yield db_url
     finally:
         drop_disposable_database(desk_pg_admin_url, db_name)

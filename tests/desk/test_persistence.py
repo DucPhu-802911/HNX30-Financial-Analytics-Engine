@@ -55,6 +55,7 @@ from tests.desk.conftest import (
     MIGRATION_SQL_PATH,
     SCHEMA_SQL_PATH,
     create_disposable_database,
+    desk_migration_paths,
     drop_disposable_database,
 )
 
@@ -868,9 +869,10 @@ def test_workspace_fk_and_open_proposal_unique(desk_pg_db: str) -> None:
 
 
 def test_migration_and_schema_bootstrap_postgres_parity(desk_pg_admin_url: str) -> None:
-    """Apply migration twice on DB1 and schema.sql twice on DB2; assert identical desk metadata."""
+    """Apply complete migration chain twice on DB1 and schema.sql twice on DB2; assert identical desk metadata."""
     import psycopg
 
+    all_desk_tables = list(DESK_TABLES) + ["desk_transition_idempotency"]
     db1_name, db1_url = create_disposable_database(desk_pg_admin_url)
     db2_name, db2_url = create_disposable_database(desk_pg_admin_url)
 
@@ -884,7 +886,7 @@ def test_migration_and_schema_bootstrap_postgres_parity(desk_pg_admin_url: str) 
                     WHERE table_schema = 'public' AND table_name = ANY(%s)
                     ORDER BY table_name, ordinal_position
                     """,
-                    (list(DESK_TABLES),),
+                    (all_desk_tables,),
                 )
                 columns = cur.fetchall()
 
@@ -896,7 +898,7 @@ def test_migration_and_schema_bootstrap_postgres_parity(desk_pg_admin_url: str) 
                     WHERE n.nspname = 'public' AND c.relname = ANY(%s)
                     ORDER BY c.relname
                     """,
-                    (list(DESK_TABLES),),
+                    (all_desk_tables,),
                 )
                 tables = cur.fetchall()
 
@@ -907,7 +909,7 @@ def test_migration_and_schema_bootstrap_postgres_parity(desk_pg_admin_url: str) 
                     FROM pg_proc p
                     JOIN pg_namespace n ON n.oid = p.pronamespace
                     WHERE n.nspname = 'public' AND p.proname LIKE 'desk_%'
-                    ORDER BY p.proname
+                    ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)
                     """
                 )
                 functions = cur.fetchall()
@@ -921,18 +923,19 @@ def test_migration_and_schema_bootstrap_postgres_parity(desk_pg_admin_url: str) 
                     WHERE n.nspname = 'public' AND c.relname = ANY(%s) AND NOT t.tgisinternal
                     ORDER BY c.relname, t.tgname
                     """,
-                    (list(DESK_TABLES),),
+                    (all_desk_tables,),
                 )
                 triggers = cur.fetchall()
         return {"columns": columns, "tables": tables, "functions": functions, "triggers": triggers}
 
     try:
-        migration_sql = MIGRATION_SQL_PATH.read_text(encoding="utf-8")
+        migration_paths = desk_migration_paths()
         schema_sql = SCHEMA_SQL_PATH.read_text(encoding="utf-8")
 
         with psycopg.connect(db1_url, autocommit=True) as c1:
-            c1.execute(migration_sql)
-            c1.execute(migration_sql)  # idempotent re-run
+            for _ in range(2):
+                for path in migration_paths:
+                    c1.execute(path.read_text(encoding="utf-8"))
 
         with psycopg.connect(db2_url, autocommit=True) as c2:
             c2.execute(schema_sql)
@@ -943,7 +946,7 @@ def test_migration_and_schema_bootstrap_postgres_parity(desk_pg_admin_url: str) 
         assert meta1 == meta2
 
         # Every desk table has RLS enabled and is owned by non-login desk_owner.
-        assert len(meta1["tables"]) == len(DESK_TABLES)
+        assert len(meta1["tables"]) == len(all_desk_tables)
         for relname, rls_enabled, owner in meta1["tables"]:
             assert rls_enabled is True, f"RLS disabled on {relname}"
             assert owner == "desk_owner", f"Unexpected owner {owner} on {relname}"

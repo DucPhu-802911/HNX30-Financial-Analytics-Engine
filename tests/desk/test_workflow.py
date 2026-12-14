@@ -1,6 +1,7 @@
 """Task 4 tests: maker/checker state machine, regulatory DB lock, races, atomicity, and idempotency."""
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -10,6 +11,8 @@ import threading
 from typing import Any
 import uuid
 
+import numpy as np
+import pandas as pd
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -18,9 +21,15 @@ if str(REPO_ROOT) not in sys.path:
 
 from risk.desk.contracts import (
     DeskActor,
+    PolicyItem,
+    PolicySnapshot,
+    PolicySourceKind,
+    PolicyVersion,
+    ProposalAction,
     TransitionCommand,
     TransitionKind,
 )
+from risk.desk.proposals import build_proposals, load_desk_workflow_config
 from risk.desk.repository import DeskRepositoryError
 from risk.desk.workflow import (
     DeskConflictError,
@@ -30,7 +39,14 @@ from risk.desk.workflow import (
     DeskValidationError,
     DeskWorkflow,
 )
-from tests.desk.conftest import MIGRATION_SQL_PATH, SCHEMA_SQL_PATH
+from tests.desk.conftest import (
+    MIGRATION_SQL_PATH,
+    SCHEMA_SQL_PATH,
+    TRANSITIONS_MIGRATION_SQL_PATH,
+    create_disposable_database,
+    desk_migration_paths,
+    drop_disposable_database,
+)
 
 
 def test_task4_has_an_additive_migration():
@@ -166,23 +182,198 @@ def test_workflow_local_role_validation_and_error_mapping() -> None:
 
 
 def test_desk_transition_sql_parity_and_security() -> None:
-    migration = MIGRATION_SQL_PATH.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
     schema = SCHEMA_SQL_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
-    assert migration in schema
+    migration_paths = desk_migration_paths()
+    assert TRANSITIONS_MIGRATION_SQL_PATH in migration_paths
+    for path in migration_paths:
+        migration_text = path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+        assert migration_text in schema, f"supabase/schema.sql is missing verbatim DDL from {path.name}"
 
-    transition_sql = (MIGRATION_SQL_PATH.parent / "20261214_desk_transitions.sql").read_text(encoding="utf-8")
-    lower = re.sub(r"\s+", " ", transition_sql.lower())
-    assert "create table if not exists public.desk_transition_idempotency" in lower
-    assert "alter table public.desk_transition_idempotency owner to desk_owner" in lower
-    assert "alter table public.desk_transition_idempotency enable row level security" in lower
-    assert "create or replace function public.desk_transition(" in lower
-    assert "alter function public.desk_transition(uuid, uuid, jsonb, uuid) owner to desk_owner" in lower
-    assert "revoke all on function public.desk_transition(uuid, uuid, jsonb, uuid) from public, anon, authenticated" in lower
-    assert "grant execute on function public.desk_transition(uuid, uuid, jsonb, uuid) to service_role" in lower
-    assert "create or replace function public.desk_is_regulatory_ineligible(" in lower
-    assert "alter function public.desk_is_regulatory_ineligible(uuid, text, jsonb, uuid) owner to desk_owner" in lower
-    assert "current_setting(" not in lower
-    assert "session_replication_role" not in lower
+    transition_sql = TRANSITIONS_MIGRATION_SQL_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
+    for label, sql_text in (("20261214_desk_transitions.sql", transition_sql), ("schema.sql", schema)):
+        lower = re.sub(r"\s+", " ", sql_text.lower())
+        assert "create table if not exists public.desk_transition_idempotency" in lower, label
+        assert "alter table public.desk_transition_idempotency owner to desk_owner" in lower, label
+        assert "alter table public.desk_transition_idempotency enable row level security" in lower, label
+        assert "revoke all on table public.desk_transition_idempotency from public, anon, authenticated, service_role" in lower, label
+        assert "create trigger trg_desk_immutable_update before update or delete on public.desk_transition_idempotency" in lower, label
+        assert "create or replace function public.desk_has_complete_evidence(" in lower, label
+        assert "alter function public.desk_has_complete_evidence(numeric, jsonb) owner to desk_owner" in lower, label
+        assert "revoke all on function public.desk_has_complete_evidence(numeric, jsonb) from public, anon, authenticated, service_role" in lower, label
+        assert "not public.desk_has_complete_evidence(" in lower, label
+        assert "create or replace function public.desk_transition(" in lower, label
+        assert "alter function public.desk_transition(uuid, uuid, jsonb, uuid) owner to desk_owner" in lower, label
+        assert "revoke all on function public.desk_transition(uuid, uuid, jsonb, uuid) from public, anon, authenticated" in lower, label
+        assert "grant execute on function public.desk_transition(uuid, uuid, jsonb, uuid) to service_role" in lower, label
+        assert "create or replace function public.desk_is_regulatory_ineligible(" in lower, label
+        assert "alter function public.desk_is_regulatory_ineligible(uuid, text, jsonb, uuid) owner to desk_owner" in lower, label
+        assert "create or replace function public.desk_read_calls(" in lower, label
+        assert "alter function public.desk_read_calls(uuid, date, jsonb, integer) owner to desk_owner" in lower, label
+        assert "revoke all on function public.desk_read_calls(uuid, date, jsonb, integer) from public, anon, authenticated" in lower, label
+        assert "grant execute on function public.desk_read_calls(uuid, date, jsonb, integer) to service_role" in lower, label
+        assert "create or replace function public.desk_audit_bootstrap()" in lower, label
+        assert "alter function public.desk_audit_bootstrap() owner to desk_owner" in lower, label
+        assert "revoke all on function public.desk_audit_bootstrap() from public, anon, authenticated, service_role" in lower, label
+        assert "create trigger trg_desk_audit_bootstrap after insert on public.policy_versions" in lower, label
+        assert "current_setting(" not in lower, label
+        assert "session_replication_role" not in lower
+
+
+def _build_evidence_regression_drafts(ws_id: uuid.UUID, pol_id: uuid.UUID):
+    as_of = date(2026, 12, 10)
+    tiers = pd.DataFrame(
+        [
+            {
+                "as_of": as_of,
+                "exchange": "HNX",
+                "ticker": "MRE",
+                "risk_score": np.nan,
+                "adtv_20d_bn_vnd": np.nan,
+                "risk_tier": None,
+                "suggested_margin_ratio": np.nan,
+                "tier_data_available": False,
+            },
+            {
+                "as_of": as_of,
+                "exchange": "HOSE",
+                "ticker": "NOL",
+                "risk_score": 45.0,
+                "adtv_20d_bn_vnd": 20.0,
+                "risk_tier": "B",
+                "suggested_margin_ratio": 40,
+                "tier_data_available": True,
+            },
+            {
+                "as_of": as_of,
+                "exchange": "HNX",
+                "ticker": "NMS",
+                "risk_score": 68.0,
+                "adtv_20d_bn_vnd": 20.0,
+                "risk_tier": "C",
+                "suggested_margin_ratio": 30,
+                "tier_data_available": True,
+            },
+            {
+                "as_of": as_of,
+                "exchange": "HNX",
+                "ticker": "OKT",
+                "risk_score": 45.0,
+                "adtv_20d_bn_vnd": 20.0,
+                "risk_tier": "B",
+                "suggested_margin_ratio": 40,
+                "tier_data_available": True,
+            },
+        ]
+    )
+    scores = pd.DataFrame(
+        [
+            {"ticker": "MRE", "exchange": "HNX", "p_ineligible_next": 0.65, "top_reasons": []},
+            {"ticker": "NOL", "exchange": "HOSE", "p_ineligible_next": 0.65, "top_reasons": []},
+            {"ticker": "OKT", "exchange": "HNX", "p_ineligible_next": 0.65, "top_reasons": []},
+        ]
+    )
+    # Only HNX has verified full-list coverage; HOSE lacks full-list coverage.
+    lists = pd.DataFrame(
+        [
+            {
+                "announce_date": "2026-12-10",
+                "effective_date": "2026-12-10",
+                "exchange": "HNX",
+                "ticker": "ZZZ",
+                "list_type": "full_list",
+                "reason_code": "loss_after_tax",
+                "reason_text": "fixture",
+                "source_url": "https://hnx.vn/list",
+                "fetched_at": "2026-12-10T09:00:00Z",
+                "parse_method": "xlsx",
+            }
+        ]
+    )
+    version = PolicyVersion(
+        workspace_id=ws_id,
+        id=pol_id,
+        version=1,
+        as_of=as_of,
+        approved_by=None,
+        approved_at=datetime(2026, 12, 10, 12, 0, 0, tzinfo=timezone.utc),
+        source_kind=PolicySourceKind.BOOTSTRAP,
+    )
+    policy = PolicySnapshot(
+        version=version,
+        items=(
+            PolicyItem(workspace_id=ws_id, policy_id=pol_id, exchange="HNX", ticker="MRE", ratio_pct=Decimal("40")),
+            PolicyItem(workspace_id=ws_id, policy_id=pol_id, exchange="HOSE", ticker="NOL", ratio_pct=Decimal("40")),
+            PolicyItem(workspace_id=ws_id, policy_id=pol_id, exchange="HNX", ticker="NMS", ratio_pct=Decimal("40")),
+            PolicyItem(workspace_id=ws_id, policy_id=pol_id, exchange="HNX", ticker="OKT", ratio_pct=Decimal("40")),
+        ),
+    )
+    drafts = build_proposals(as_of, tiers, scores, lists, pd.DataFrame(), policy, load_desk_workflow_config())
+    return {d.ticker: d for d in drafts}
+
+
+def test_proposal_builder_emits_explicit_evidence_completeness() -> None:
+    """Actual proposals with missing tier/list/model data must mark incomplete evidence explicitly."""
+    by_tk = _build_evidence_regression_drafts(uuid.uuid4(), uuid.uuid4())
+
+    # Exact review scenario: unavailable tier data, current ratio 40%, p=0.65 -> cut to 20%, incomplete evidence.
+    mre = by_tk["MRE"]
+    assert mre.action == ProposalAction.CUT_RATIO
+    assert mre.current_ratio_pct == Decimal("40")
+    assert mre.proposed_ratio_pct == Decimal("20")
+    assert mre.p_ineligible_next == Decimal("0.65")
+    mre_codes = {r.get("code") for r in mre.reasons}
+    assert "model_cut_cap" in mre_codes
+    assert "missing_tier_coverage" in mre_codes
+    mre_cov = [r for r in mre.reasons if r.get("code") == "evidence_coverage"]
+    assert mre_cov == [
+        {
+            "code": "evidence_coverage",
+            "model_score": True,
+            "tier_data": False,
+            "official_list": True,
+            "complete": False,
+        }
+    ]
+
+    # Missing official list coverage on current ratio 40%, p=0.65.
+    nol = by_tk["NOL"]
+    assert any(r.get("code") == "missing_official_list_coverage" for r in nol.reasons)
+    assert [r for r in nol.reasons if r.get("code") == "evidence_coverage"] == [
+        {
+            "code": "evidence_coverage",
+            "model_score": True,
+            "tier_data": True,
+            "official_list": False,
+            "complete": False,
+        }
+    ]
+
+    # Missing model score on current ratio 40%, tier 30%.
+    nms = by_tk["NMS"]
+    assert nms.p_ineligible_next is None
+    assert any(r.get("code") == "missing_model_score" for r in nms.reasons)
+    assert [r for r in nms.reasons if r.get("code") == "evidence_coverage"] == [
+        {
+            "code": "evidence_coverage",
+            "model_score": False,
+            "tier_data": True,
+            "official_list": True,
+            "complete": False,
+        }
+    ]
+
+    # Complete evidence explicitly marked complete=True with no missing_* codes.
+    okt = by_tk["OKT"]
+    assert not any(str(r.get("code", "")).startswith("missing_") for r in okt.reasons)
+    assert [r for r in okt.reasons if r.get("code") == "evidence_coverage"] == [
+        {
+            "code": "evidence_coverage",
+            "model_score": True,
+            "tier_data": True,
+            "official_list": True,
+            "complete": True,
+        }
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1238,3 +1429,353 @@ def test_bootstrap_is_audited_as_system_not_human_approval(desk_pg_db):
         assert row is not None
         assert row[0] == "system"
         assert row[1]["source_kind"] == "bootstrap"
+
+
+def test_builder_to_rpc_missing_evidence_blocks_risk_increase(desk_pg_db: str) -> None:
+    """Builder-to-RPC regression: missing tier/list/legacy evidence fails closed on risk increases."""
+    import psycopg
+    from psycopg import errors
+
+    ws_id = uuid.uuid4()
+    pol_v1 = uuid.uuid4()
+    run_id = uuid.uuid4()
+    maker_id = uuid.uuid4()
+
+    by_tk = _build_evidence_regression_drafts(ws_id, pol_v1)
+    rpc_rows = [draft.to_rpc_row() for draft in by_tk.values()]
+    # Also seed a raw/legacy proposal row containing only model_cut_cap + model_factors (no evidence_coverage).
+    rpc_rows.append(
+        {
+            "ticker": "LEG",
+            "exchange": "HNX",
+            "as_of": "2026-12-10",
+            "base_policy_id": str(pol_v1),
+            "action": "cut_ratio",
+            "current_ratio_pct": "40.00",
+            "proposed_ratio_pct": "20.00",
+            "p_ineligible_next": "0.65000000",
+            "reasons": [
+                {"code": "model_cut_cap", "p_ineligible_next": "0.65"},
+                {"code": "model_factors", "p_ineligible_next": "0.65", "top_reasons": []},
+            ],
+        }
+    )
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'demo', 1)", (ws_id,))
+            cur.execute(
+                "INSERT INTO public.workspace_members (workspace_id, user_id, role) VALUES (%s, %s, 'maker')",
+                (ws_id, maker_id),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.policy_versions (workspace_id, id, version, as_of, source_kind)
+                VALUES (%s, %s, 1, '2026-12-10', 'bootstrap')
+                """,
+                (ws_id, pol_v1),
+            )
+            cur.execute("UPDATE public.workspaces SET current_policy_id = %s WHERE id = %s", (pol_v1, ws_id))
+            cur.execute(
+                """
+                INSERT INTO public.policy_items (workspace_id, policy_id, exchange, ticker, ratio_pct)
+                VALUES
+                    (%s, %s, 'HNX',  'MRE', 40.00),
+                    (%s, %s, 'HOSE', 'NOL', 40.00),
+                    (%s, %s, 'HNX',  'NMS', 40.00),
+                    (%s, %s, 'HNX',  'OKT', 40.00),
+                    (%s, %s, 'HNX',  'LEG', 40.00)
+                """,
+                (ws_id, pol_v1, ws_id, pol_v1, ws_id, pol_v1, ws_id, pol_v1, ws_id, pol_v1),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.desk_runs
+                    (workspace_id, id, as_of, input_hash, evidence, data_mode, model_version, config_hash)
+                VALUES
+                    (%s, %s, '2026-12-10', 'hash-builder-rpc', '{}'::jsonb, 'full_market_live', '0.1.0', 'cfg-1')
+                """,
+                (ws_id, run_id),
+            )
+        conn.commit()
+
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL ROLE service_role")
+                cur.execute(
+                    "SELECT public.desk_refresh_proposals(%s, %s, %s::jsonb)",
+                    (ws_id, run_id, json.dumps(rpc_rows)),
+                )
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT ticker, id, revision FROM public.proposals WHERE workspace_id = %s AND status = 'proposed'",
+                (ws_id,),
+            )
+            props = {row[0]: {"id": row[1], "revision": row[2]} for row in cur.fetchall()}
+
+        # Risk increases (40% -> 50%) MUST fail closed for missing tier (MRE), missing list (NOL),
+        # missing model score (NMS), and legacy rows omitting explicit evidence_coverage (LEG).
+        for blocked_ticker in ("MRE", "NOL", "NMS", "LEG"):
+            with pytest.raises(errors.InvalidParameterValue):
+                _call_transition(
+                    conn,
+                    ws_id,
+                    maker_id,
+                    _command(
+                        "decide_proposal",
+                        entity_id=props[blocked_ticker]["id"],
+                        revision=props[blocked_ticker]["revision"],
+                        action="override",
+                        ratio_pct="50.00",
+                        reason="attempt increase without complete evidence",
+                    ),
+                )
+
+        # Risk-decreasing override on MRE (40% -> 30%) remains allowed despite missing tier coverage.
+        cut_res = _call_transition(
+            conn,
+            ws_id,
+            maker_id,
+            _command(
+                "decide_proposal",
+                entity_id=props["MRE"]["id"],
+                revision=props["MRE"]["revision"],
+                action="override",
+                ratio_pct="30.00",
+                reason="conservative partial cut",
+            ),
+        )
+        assert cut_res["status_code"] == 201
+        assert Decimal(str(cut_res["entity"]["ratio_pct"])) == Decimal("30.00")
+
+        # Complete evidence (OKT) allows a documented risk-increasing override (40% -> 50%).
+        ok_res = _call_transition(
+            conn,
+            ws_id,
+            maker_id,
+            _command(
+                "decide_proposal",
+                entity_id=props["OKT"]["id"],
+                revision=props["OKT"]["revision"],
+                action="override",
+                ratio_pct="50.00",
+                reason="complete evidence supports desk increase",
+            ),
+        )
+        assert ok_res["status_code"] == 201
+        assert Decimal(str(ok_res["entity"]["ratio_pct"])) == Decimal("50.00")
+
+
+def test_complete_migration_chain_and_schema_bootstrap_parity(desk_pg_admin_url: str) -> None:
+    """Compare full migration chain vs fresh schema.sql bootstrap: tables, functions, grants, triggers, and workflow."""
+    import psycopg
+
+    all_desk_tables = (
+        "workspaces",
+        "workspace_members",
+        "desk_runs",
+        "policy_versions",
+        "policy_items",
+        "proposals",
+        "decisions",
+        "batches",
+        "batch_items",
+        "loan_books",
+        "call_snapshots",
+        "export_artifacts",
+        "exports",
+        "desk_jobs",
+        "audit_log",
+        "desk_transition_idempotency",
+    )
+    roles = ("public", "anon", "authenticated", "service_role")
+    privs = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE")
+
+    db_mig_name, db_mig_url = create_disposable_database(desk_pg_admin_url)
+    db_boot_name, db_boot_url = create_disposable_database(desk_pg_admin_url)
+
+    def _introspect(db_url: str) -> dict[str, Any]:
+        with psycopg.connect(db_url, autocommit=True) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT table_name, column_name, data_type, is_nullable
+                    FROM information_schema.columns
+                    WHERE table_schema = 'public' AND table_name = ANY(%s)
+                    ORDER BY table_name, ordinal_position
+                    """,
+                    (list(all_desk_tables),),
+                )
+                columns = cur.fetchall()
+
+                cur.execute(
+                    """
+                    SELECT c.relname, c.relrowsecurity, pg_get_userbyid(c.relowner)
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'public' AND c.relname = ANY(%s)
+                    ORDER BY c.relname
+                    """,
+                    (list(all_desk_tables),),
+                )
+                tables = cur.fetchall()
+
+                cur.execute(
+                    """
+                    SELECT p.proname, pg_get_function_identity_arguments(p.oid),
+                           p.prosecdef, pg_get_userbyid(p.proowner), p.proconfig,
+                           pg_get_functiondef(p.oid)
+                    FROM pg_proc p
+                    JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE n.nspname = 'public' AND p.proname LIKE 'desk_%'
+                    ORDER BY p.proname, pg_get_function_identity_arguments(p.oid)
+                    """
+                )
+                functions = cur.fetchall()
+
+                cur.execute(
+                    """
+                    SELECT p.proname, pg_get_function_identity_arguments(p.oid), r.role_name,
+                           has_function_privilege(r.role_name, p.oid, 'EXECUTE')
+                    FROM pg_proc p
+                    JOIN pg_namespace n ON n.oid = p.pronamespace
+                    CROSS JOIN unnest(%s::text[]) AS r(role_name)
+                    WHERE n.nspname = 'public' AND p.proname LIKE 'desk_%'
+                    ORDER BY p.proname, pg_get_function_identity_arguments(p.oid), r.role_name
+                    """,
+                    (list(roles),),
+                )
+                func_grants = cur.fetchall()
+
+                cur.execute(
+                    """
+                    SELECT t.tbl_name, r.role_name, pr.priv_name,
+                           has_table_privilege(r.role_name, format('public.%I', t.tbl_name), pr.priv_name)
+                    FROM unnest(%s::text[]) AS t(tbl_name)
+                    CROSS JOIN unnest(%s::text[]) AS r(role_name)
+                    CROSS JOIN unnest(%s::text[]) AS pr(priv_name)
+                    ORDER BY t.tbl_name, r.role_name, pr.priv_name
+                    """,
+                    (list(all_desk_tables), list(roles), list(privs)),
+                )
+                table_grants = cur.fetchall()
+
+                cur.execute(
+                    """
+                    SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid)
+                    FROM pg_trigger t
+                    JOIN pg_class c ON c.oid = t.tgrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'public' AND c.relname = ANY(%s) AND NOT t.tgisinternal
+                    ORDER BY c.relname, t.tgname
+                    """,
+                    (list(all_desk_tables),),
+                )
+                triggers = cur.fetchall()
+        return {
+            "columns": columns,
+            "tables": tables,
+            "functions": functions,
+            "func_grants": func_grants,
+            "table_grants": table_grants,
+            "triggers": triggers,
+        }
+
+    try:
+        migration_paths = desk_migration_paths()
+        schema_sql = SCHEMA_SQL_PATH.read_text(encoding="utf-8")
+
+        with psycopg.connect(db_mig_url, autocommit=True) as c_mig:
+            for _ in range(2):
+                for path in migration_paths:
+                    c_mig.execute(path.read_text(encoding="utf-8"))
+
+        with psycopg.connect(db_boot_url, autocommit=True) as c_boot:
+            c_boot.execute(schema_sql)
+            c_boot.execute(schema_sql)
+
+        meta_mig = _introspect(db_mig_url)
+        meta_boot = _introspect(db_boot_url)
+        assert meta_mig == meta_boot
+
+        func_names = {row[0] for row in meta_boot["functions"]}
+        assert {
+            "desk_transition",
+            "desk_is_regulatory_ineligible",
+            "desk_has_complete_evidence",
+            "desk_read_calls",
+            "desk_audit_bootstrap",
+            "desk_refresh_proposals",
+        }.issubset(func_names)
+
+        trigger_pairs = {(row[0], row[1]) for row in meta_boot["triggers"]}
+        assert ("policy_versions", "trg_desk_audit_bootstrap") in trigger_pairs
+        assert ("desk_transition_idempotency", "trg_desk_immutable_update") in trigger_pairs
+
+        # Verify service_role execute grants match allowlist; browser/public roles have zero execute grants.
+        allowed_service_rpcs = {"desk_refresh_proposals", "desk_transition", "desk_read_calls"}
+        for fname, _args, role, can_exec in meta_boot["func_grants"]:
+            if role == "service_role":
+                assert can_exec == (fname in allowed_service_rpcs), (fname, role, can_exec)
+            else:
+                assert can_exec is False, (fname, role, can_exec)
+
+        # Fresh bootstrap deployment runs the full Task 4 workflow (bootstrap trigger, transition, idempotency, CALL RPC).
+        with psycopg.connect(db_boot_url, autocommit=False) as conn:
+            env = _seed_demo_workspace(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT actor_role FROM public.audit_log WHERE workspace_id = %s AND entity_id = %s AND action = 'policy_bootstrapped'",
+                    (env["ws_id"], env["pol_v1"]),
+                )
+                assert cur.fetchone() == ("system",)
+
+            dec_cmd = _command(
+                "decide_proposal",
+                entity_id=env["proposals"]["AAA"]["id"],
+                revision=1,
+                action="override",
+                ratio_pct="30.00",
+                reason="bootstrap parity check",
+            )
+            dec1 = _call_transition(conn, env["ws_id"], env["maker_id"], dec_cmd)
+            dec_replay = _call_transition(conn, env["ws_id"], env["maker_id"], dec_cmd)
+            assert dec_replay["replayed"] is True
+            assert dec_replay["entity"]["id"] == dec1["entity"]["id"]
+
+            batch = _call_transition(
+                conn,
+                env["ws_id"],
+                env["maker_id"],
+                _command(
+                    "create_batch",
+                    decision_ids=[dec1["entity"]["id"]],
+                    base_policy_id=str(env["pol_v1"]),
+                    run_id=str(env["run_dec10"]),
+                ),
+            )
+            _call_transition(
+                conn,
+                env["ws_id"],
+                env["maker_id"],
+                _command("submit_batch", entity_id=batch["entity"]["id"], revision=1),
+            )
+            approved = _call_transition(
+                conn,
+                env["ws_id"],
+                env["checker1_id"],
+                _command("review_batch", entity_id=batch["entity"]["id"], revision=2, action="approve"),
+            )
+            assert approved["policy_version"]["version"] == 2
+
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute("SET LOCAL ROLE service_role")
+                    cur.execute("SELECT public.desk_read_calls(%s, NULL, NULL, 10)", (env["ws_id"],))
+                    calls_page = cur.fetchone()[0]
+            assert calls_page["status"] == "recomputing"
+            assert calls_page["policy_version"] == 2
+    finally:
+        drop_disposable_database(desk_pg_admin_url, db_mig_name)
+        drop_disposable_database(desk_pg_admin_url, db_boot_name)
