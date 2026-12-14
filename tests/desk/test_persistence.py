@@ -75,6 +75,8 @@ DESK_TABLES = (
     "exports",
     "desk_jobs",
     "audit_log",
+    "memos",
+    "memo_revisions",
 )
 
 IMMUTABLE_TABLES = (
@@ -87,6 +89,7 @@ IMMUTABLE_TABLES = (
     "call_snapshots",
     "export_artifacts",
     "exports",
+    "memo_revisions",
 )
 
 
@@ -503,13 +506,17 @@ def test_repository_allowlists_headers_and_pagination() -> None:
 # ---------------------------------------------------------------------------
 def test_migration_file_matches_schema_bootstrap_and_has_no_bypass() -> None:
     assert MIGRATION_SQL_PATH.is_file(), f"Missing {MIGRATION_SQL_PATH}"
-    migration = MIGRATION_SQL_PATH.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+    migration_paths = desk_migration_paths()
     schema = SCHEMA_SQL_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
 
-    # Exact DDL parity: the full idempotent migration must be embedded verbatim in supabase/schema.sql.
-    assert migration in schema, "supabase/schema.sql must contain the exact desk migration DDL"
+    # Exact DDL parity: every idempotent migration must be embedded verbatim in supabase/schema.sql.
+    combined_migrations: list[str] = []
+    for path in migration_paths:
+        migration = path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+        assert migration in schema, f"supabase/schema.sql must contain exact DDL from {path.name}"
+        combined_migrations.append(migration)
 
-    lower = re.sub(r"\s+", " ", migration.lower())
+    lower = re.sub(r"\s+", " ", "\n".join(combined_migrations).lower())
     for table in DESK_TABLES:
         assert f"create table if not exists public.{table}" in lower, table
         assert f"alter table public.{table} enable row level security" in lower, table
