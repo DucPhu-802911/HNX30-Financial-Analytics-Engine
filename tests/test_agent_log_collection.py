@@ -1,4 +1,5 @@
 """Verification scratch directories must not become pytest collection targets."""
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -40,6 +41,8 @@ raise SystemExit(pytest.main(['--collect-only', '-q', '-p', 'no:cacheprovider', 
     result = subprocess.run(
         [sys.executable, "-c", code],
         cwd=tmp_path,
+        # The nested run lives under the outer basetemp; an inherited --basetemp would be its parent.
+        env={k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"},
         capture_output=True,
         text=True,
         timeout=60,

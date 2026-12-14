@@ -1,5 +1,6 @@
 """Repository collection must not descend into generated pytest scratch trees."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 
@@ -27,7 +28,9 @@ def test_generated_scratch_is_excluded_from_collection(tmp_path, scratch_name):
     result = subprocess.run(
         [sys.executable, "-B", "-m", "pytest", "--collect-only", "-q",
          "-p", "no:cacheprovider", f"--confcutdir={tmp_path}"],
-        cwd=tmp_path, capture_output=True, text=True, timeout=30,
+        cwd=tmp_path,
+        # The nested run lives under the outer basetemp; an inherited --basetemp would be its parent.
+        env={k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}, capture_output=True, text=True, timeout=30,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
