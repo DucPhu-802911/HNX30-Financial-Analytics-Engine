@@ -483,9 +483,6 @@ b) Thực hiện nghĩa vụ công bố thông tin áp dụng cho người nội
 6. Công ty quản lý quỹ đầu tư chứng khoán, chi nhánh công ty quản lý quỹ nước ngoài tại Việt Nam phải thực hiện nghĩa vụ báo cáo, công bố thông tin liên quan đến giao dịch chứng khoán thay cho khách hàng của mình khi đứng tên sở hữu tài sản ủy thác của khách hàng trong trường hợp khách hàng của mình thuộc đối tượng công bố thông tin. Trường hợp khách hàng đầu tư đứng tên sở hữu tài sản ủy thác, khách hàng có trách nhiệm thực hiện nghĩa vụ báo cáo sở hữu, công bố thông tin theo quy định pháp luật.
 
 7. Ngoài các quy định nêu tại khoản 1, 2, 3, 4, 5 và 6 Điều này, công ty chứng khoán, công ty quản lý quỹ đầu tư chứng khoán phải tuân thủ các nghĩa vụ công bố thông tin khác theo quy định tại Điều 13 Thông tư này và quy định pháp luật về thành lập và hoạt động của công ty chứng khoán, công ty quản lý quỹ đầu tư chứng khoán.
-Bổ sung
-
-Khoản 8 Điều 25 được bổ sung bởi khoản 2 Điều 4 Thông tư số 68/2024/TT-BTC. Tuy nhiên, khoản 2 Điều 4 bị bãi bỏ bởi điểm a khoản 3 Điều 3 Thông tư số 18/2025/TT-BTC
 
 Chương VI CÔNG BỐ THÔNG TIN CỦA QUỸ ĐẠI CHÚNG, CÔNG TY ĐẦU TƯ CHỨNG KHOÁN ĐẠI CHÚNG
 
@@ -649,8 +646,6 @@ Ví dụ: Nhà đầu tư A sở hữu 5,2% số lượng cổ phiếu có quy�
 
 a) Trước ngày dự kiến thực hiện giao dịch tối thiểu 03 ngày làm việc, người nội bộ và người có liên quan phải công bố thông tin về việc dự kiến giao dịch theo mẫu quy định tại Phụ lục XIII hoặc Phụ lục XIV ban hành kèm theo Thông tư này;
 
-Điểm a Khoản 1 Điều 33 được sửa đổi, bổ sung bởi khoản 3 Điều 4 Thông tư số 68/2024/TT-BTC. Tuy nhiên, khoản 3 Điều 4 bị bãi bỏ bởi điểm a khoản 3 Điều 3 Thông tư số 18/2025/TT-BTC
-
 b) Thời hạn thực hiện giao dịch không được quá 30 ngày, kể từ ngày đăng ký thực hiện giao dịch. Người nội bộ và người có liên quan phải thực hiện theo thời gian, khối lượng, giá trị do Sở giao dịch chứng khoán đã công bố thông tin và chỉ được thực hiện giao dịch đầu tiên vào ngày giao dịch liền sau ngày có thông tin công bố từ Sở giao dịch chứng khoán;
 
 c) Trường hợp thực hiện giao dịch mua trong các đợt phát hành cổ phiếu, chứng chỉ quỹ hoặc giao dịch chào mua công khai, đối tượng phải công bố thông tin theo quy định tại Điều này được miễn trừ nghĩa vụ quy định tại điểm b khoản này và thực hiện theo quy định pháp luật về hoạt động chào bán, phát hành, chào mua công khai;
@@ -672,10 +667,6 @@ e) Người nội bộ và người có liên quan là đối tượng phải th
 6. Trường hợp công ty mẹ, các tổ chức chính trị, tổ chức chính trị - xã hội (công đoàn, đoàn thanh niên,...), cá nhân giữ chức danh quản lý khác theo quy định tại Điều lệ công ty của công ty đại chúng, công ty đầu tư chứng khoán đại chúng thực hiện giao dịch chứng khoán của công ty đại chúng, công ty đầu tư chứng khoán đại chúng phải thực hiện nghĩa vụ công bố thông tin áp dụng đối với người nội bộ và người có liên quan.
 
 7. Trong thời hạn 03 ngày làm việc sau khi nhận được các báo cáo liên quan đến giao dịch chứng khoán của người nội bộ và người có liên quan theo quy định tại Điều này, công ty đại chúng, công ty quản lý quỹ đầu tư chứng khoán phải công bố trên trang thông tin điện tử của công ty.
-
-Bổ sung
-
-Khoản 8 Điều 33 được bổ sung bởi khoản 4 Điều 4 Thông tư số 68/2024/TT-BTC. Tuy nhiên, khoản 4 Điều 4 bị bãi bỏ bởi điểm a khoản 3 Điều 3 Thông tư số 18/2025/TT-BTC
 
 Điều 34. Công bố thông tin về quỹ hoán đổi danh mục
 
@@ -3225,8 +3216,3 @@ REPORTING ORGANISATION /INDIVIDUAL/PERSONS AUTHORIZED TO DISCLOSE INFORMATION
 
 (Ký, ghi rõ họ tên, đóng dấu - nếu có)
 (Signature, full name and seal -if any)
-
-Phụ lục XVII được bổ sung bởi Phụ lục XVII ban hành kèm theo Thông tư 68/2024/TT-BTC theo quy định tại khoản 5 Điều 4. Tuy nhiên, Phụ lục XVII được sửa đổi lần 01 bởi Phụ lục XVII ban hành kèm theo Thông tư số 18/2025/TT-BTC theo quy định tại khoản 5 Điều 2, được thay thế lần 02 bởi Phụ lục XVII ban hành kèm theo Thông tư 08/2026/TT-BTC theo quy định tại Điều 3
-
-Phụ lục XVIII được bổ sung bởi Phụ lục XVIII ban hành kèm theo Thông tư 68/2024/TT-BTC theo quy định tại khoản 5 Điều 4.
-Bổ sung

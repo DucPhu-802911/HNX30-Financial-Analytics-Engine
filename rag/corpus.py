@@ -18,6 +18,12 @@ TEXT_DIR = RAG_DIR / "text"
 SOURCES_JSON = RAG_DIR / "sources.json"
 
 _ARTICLE_LINE = re.compile(r"(?m)^\s*Điều\s+\d+[a-zđ]?\s*\.")
+_EDITORIAL_BADGE_LINE = re.compile(r"(?m)^\s*(?:Bổ sung|Sửa đổi|Bãi bỏ|Hết hiệu lực|Thay thế)\s*$")
+_EDITORIAL_AMENDMENT_NOTE = re.compile(
+    r"(?im)^(?:Điều|Khoản|Điểm|Phụ lục)\b[^\n]*?\bđược\s+"
+    r"(?:sửa đổi|bổ sung|thay thế|bãi bỏ)(?:\s*,\s*(?:sửa đổi|bổ sung|thay thế|bãi bỏ))?"
+    r"\s+(?:lần\s+\d+\s+)?bởi\b[^\n]*$"
+)
 
 
 @dataclass
@@ -142,6 +148,14 @@ def extract_pdf(path: Path) -> str:
     return normalize_text("\n".join((page.extract_text() or "") for page in reader.pages))
 
 
+def strip_editorial_notes(text: str) -> str:
+    """Remove aggregator-injected post-promulgation amendment tooltips/badges from original legal snapshots."""
+    text = _EDITORIAL_BADGE_LINE.sub("", text)
+    text = _EDITORIAL_AMENDMENT_NOTE.sub("", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
 def extract_html(path: Path) -> str:
     """Pick the DOM block that contains the most `Điều N.` lines (the legal body), not the site chrome."""
     from bs4 import BeautifulSoup
@@ -162,7 +176,7 @@ def extract_html(path: Path) -> str:
             best, best_n, best_len = el, n, len(txt)
     if best is None or best_n <= 0:
         raise ValueError(f"No legal body (Điều N.) found in {path.name}")
-    return normalize_text(best.get_text("\n"))
+    return strip_editorial_notes(normalize_text(best.get_text("\n")))
 
 
 def extract_source(src: SourceDoc, raw_dir: Optional[Path]) -> str:

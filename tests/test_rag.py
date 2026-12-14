@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from rag.bm25 import BM25, fold, tokenize  # noqa: E402
 from rag.chunking import MAX_CHARS, chunk_legal  # noqa: E402
-from rag.corpus import REGULATIONS, extract_html, load_sources  # noqa: E402
+from rag.corpus import REGULATIONS, extract_html, load_sources, load_text  # noqa: E402
 from rag.evaluation import QUERY_VECTORS_FILE, evaluate, is_relevant, load_questions  # noqa: E402
 from rag.index import RagIndex, build_chunks, corpus_hash, load_index  # noqa: E402
 from rag.retriever import HybridRetriever  # noqa: E402
@@ -144,6 +144,102 @@ def test_extract_html_strips_ui_noise_and_unwraps_inline(tmp_path: Path) -> None
     assert "Điều 2. Hiệu lực thi hành." in extracted
     assert "Theo dõi văn bản" not in extracted
     assert "Tải về" not in extracted
+
+
+def test_amending_article_chunking_preserves_nested_context_and_clause_citations() -> None:
+    chunks = build_chunks()
+    tt68 = [c for c in chunks if c.doc_id == "tt68_2024"]
+    assert tt68
+
+    # Điều 3 of 68/2024/TT-BTC only has clauses 1..3; inserted clause 10 of Điều 16 TT121 must NOT be cited as Điều 3, khoản 10.
+    assert not any(c.citation == "68/2024/TT-BTC, Điều 3, khoản 10" for c in tt68)
+    limit_chunks = [c for c in tt68 if "2 lần vốn chủ sở hữu" in c.text]
+    assert len(limit_chunks) == 1
+    limit_chunk = limit_chunks[0]
+    assert limit_chunk.citation == "68/2024/TT-BTC, Điều 3, khoản 2"
+    assert "2. Bổ sung khoản 9, khoản 10 vào sau khoản 8 Điều 16 như sau:" in limit_chunk.text
+    assert "10. Công ty chứng khoán phải xác định hạn mức" in limit_chunk.text
+
+    # Inserted Điều 9a (Điều 1, khoản 2) continuation chunks must keep the amending clause and Điều 9a header.
+    art1_k2 = [c for c in tt68 if c.article == "Điều 1" and c.clauses == "khoản 2"]
+    assert len(art1_k2) >= 2
+    for c in art1_k2:
+        assert "2. Bổ sung Điều 9a vào sau Điều 9 như sau:" in c.text
+        assert "Điều 9a." in c.text
+
+    # No fake high clause numbers leaked from quoted articles or annexes in 68/2024/TT-BTC.
+    max_clause_by_art = {"Điều 1": 2, "Điều 2": 2, "Điều 3": 3, "Điều 4": 5, "Điều 5": 3}
+    for c in tt68:
+        if c.article in max_clause_by_art and c.clauses:
+            nums = [int(tok) for tok in c.clauses.replace("khoản ", "").split("–") if tok.isdigit()]
+            assert all(1 <= n <= max_clause_by_art[c.article] for n in nums), f"bad citation {c.citation}"
+
+    bm25_retriever = HybridRetriever(RagIndex([c.to_dict() for c in chunks], None, {}, load_sources()))
+    hits = bm25_retriever.search(
+        "hạn mức nhận lệnh mua cổ phiếu không yêu cầu có đủ tiền 2 lần vốn chủ sở hữu",
+        k=3,
+        mode="bm25",
+    )["hits"]
+    assert any(h.chunk["citation"] == "68/2024/TT-BTC, Điều 3, khoản 2" for h in hits)
+    assert not any(h.chunk["citation"] == "68/2024/TT-BTC, Điều 3, khoản 10" for h in hits)
+
+
+def test_original_regulation_snapshots_exclude_later_editorial_amendment_notes(tmp_path: Path) -> None:
+    html = """<html><body>
+    <div class="doc-body">
+      <p>Điều 1. Phạm vi điều chỉnh.</p>
+      <p>Điều 2. Nghĩa vụ công bố thông tin.</p>
+      <p>Bổ sung</p>
+      <p>Khoản 8 Điều 25 được bổ sung bởi khoản 2 Điều 4 Thông tư số 68/2024/TT-BTC. Tuy nhiên, khoản 2 Điều 4 bị bãi bỏ bởi điểm a khoản 3 Điều 3 Thông tư số 18/2025/TT-BTC</p>
+      <p>Điều 3. Hiệu lực thi hành.</p>
+      <p>Phụ lục XVII được bổ sung bởi Phụ lục XVII ban hành kèm theo Thông tư 68/2024/TT-BTC theo quy định tại khoản 5 Điều 4.</p>
+    </div></body></html>"""
+    p = tmp_path / "tt96_sample.html"
+    p.write_text(html, encoding="utf-8")
+    extracted = extract_html(p)
+    assert "18/2025/TT-BTC" not in extracted
+    assert "68/2024/TT-BTC" not in extracted
+    assert "\nBổ sung\n" not in f"\n{extracted}\n"
+    assert "Điều 2. Nghĩa vụ công bố thông tin." in extracted
+
+    # Committed original snapshot of 96/2020/TT-BTC (2020-11-16) must not carry 2024/2025/2026 editorial commentary.
+    tt96_text = load_text("tt96_2020")
+    for forbidden in (
+        "18/2025/TT-BTC",
+        "08/2026/TT-BTC",
+        "Phụ lục XVII được bổ sung bởi",
+        "Phụ lục XVIII được bổ sung bởi",
+        "Khoản 8 Điều 25 được bổ sung bởi",
+        "Điểm a Khoản 1 Điều 33 được sửa đổi, bổ sung bởi",
+        "Khoản 8 Điều 33 được bổ sung bởi",
+    ):
+        assert forbidden not in tt96_text, f"editorial note leaked into tt96_2020.txt: {forbidden}"
+    assert not any(line.strip() == "Bổ sung" for line in tt96_text.splitlines())
+
+
+def test_eval_rag_preserves_live_agent_evaluation_section(tmp_path: Path) -> None:
+    from scripts.eval_rag import write_report_markdown
+
+    report_path = tmp_path / "rag_eval_report.md"
+    live_tail = (
+        "## Live agent evaluation (Gemini, free tier)\n\n"
+        "10 questions mixing data tools and regulation search.\n\n"
+        "| Metric | Value |\n|---|---:|\n"
+        "| Numeric-guard pass rate (final answers) | 100% |\n"
+    )
+    report_path.write_text("# RAG Retrieval Evaluation\n\nOld body\n\n" + live_tail, encoding="utf-8")
+    write_report_markdown(report_path, "# RAG Retrieval Evaluation\n\nNew retrieval table\n")
+    updated = report_path.read_text(encoding="utf-8")
+    assert "New retrieval table" in updated
+    assert "Old body" not in updated
+    assert "## Live agent evaluation (Gemini, free tier)" in updated
+    assert "| Numeric-guard pass rate (final answers) | 100% |" in updated
+
+    committed = (REPO_ROOT / "docs" / "rag_eval_report.md").read_text(encoding="utf-8")
+    assert "## Live agent evaluation (Gemini, free tier)" in committed
+    assert "Numeric-guard pass rate (final answers)" in committed
+    assert "Tool-selection accuracy" in committed
+    assert "Citation rate when a regulation was needed" in committed
 
 
 # --------------------------------------------------------------------------- BM25 / tokens

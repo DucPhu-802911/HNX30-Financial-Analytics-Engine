@@ -21,6 +21,10 @@ MIN_CHARS = 120       # fragments shorter than this are merged into the previous
 _ARTICLE = re.compile(r"^\s*Điều\s+(\d+)([a-zđ]?)\s*\.\s*(.*)$")
 _CHAPTER = re.compile(r"^\s*(Chương\s+[IVXLCDM\d]+)\b[\s.:-]*(.*)$", re.IGNORECASE)
 _CLAUSE = re.compile(r"^\s*(\d{1,2})\.\s+\S")
+_AMEND_CLAUSE = re.compile(r"^\s*(\d{1,2})\.\s+(?:Sửa đổi|Bổ sung|Bãi bỏ|Thay thế)\b")
+_QUOTED_ARTICLE = re.compile(r'^\s*[“"]\s*Điều\s+\d+[a-zđ]?\s*\.')
+_SUB_CLAUSE = re.compile(r'^\s*[“"]?\s*(\d{1,2})\.\s+\S')
+_ANNEX_START = re.compile(r"^\s*(?:Nơi nhận:|Phụ lục\s+[IVXLCDM\d]+|PHỤ LỤC\b)")
 _SECTION = re.compile(r"^\s*(\d{1,2})\.\s+(\S.*)$")
 _MD_HEADING = re.compile(r"^(#{1,3})\s+(.*)$")
 _PART_TITLE = re.compile(r"^\s*(QUY CHẾ|QUY ĐỊNH|ĐIỀU LỆ|PHỤ LỤC)\b")
@@ -117,17 +121,53 @@ def _split_long(text: str, budget: int) -> List[str]:
     return out
 
 
+def _split_nested_amendment(lines: List[str], budget: int) -> List[str]:
+    """Split a long amending clause on nested quoted-clause boundaries while repeating its lead-in."""
+    full = "\n".join(lines).strip()
+    if len(full) <= budget or not _AMEND_CLAUSE.match(lines[0]):
+        return _split_long(full, budget)
+    prefix_n = 2 if len(lines) > 1 and _QUOTED_ARTICLE.match(lines[1]) else 1
+    prefix = "\n".join(lines[:prefix_n]).strip()
+    body_lines = lines[prefix_n:]
+    sub_budget = budget - len(prefix) - 1
+    if not body_lines or sub_budget < 200:
+        return _split_long(full, budget)
+    sub_blocks: List[List[str]] = []
+    for line in body_lines:
+        if _SUB_CLAUSE.match(line) or not sub_blocks:
+            sub_blocks.append([line])
+        else:
+            sub_blocks[-1].append(line)
+    pieces: List[Tuple[str, str]] = []
+    for block_lines in sub_blocks:
+        for piece in _split_long("\n".join(block_lines).strip(), sub_budget):
+            pieces.append(("", piece))
+    return [f"{prefix}\n{packed}" for _, packed in _group(pieces, sub_budget)]
+
+
 def _clause_parts(body: List[str], budget: int) -> List[Tuple[str, str]]:
     parts: List[Tuple[str, List[str]]] = []
+    expected = 1
+    quote_depth = 0
+    in_annex = False
     for line in body:
+        if parts and _ANNEX_START.match(line):
+            in_annex = True
         m = _CLAUSE.match(line)
-        if m or not parts:
-            parts.append((m.group(1) if m else "0", [line]))
+        is_amend = bool(_AMEND_CLAUSE.match(line))
+        if not in_annex and m and int(m.group(1)) == expected and (quote_depth == 0 or is_amend):
+            parts.append((m.group(1), [line]))
+            expected += 1
+            if is_amend:
+                quote_depth = 0
+        elif not parts:
+            parts.append(("0", [line]))
         else:
             parts[-1][1].append(line)
+        quote_depth = max(0, quote_depth + line.count("“") - line.count("”"))
     out: List[Tuple[str, str]] = []
     for label, lines in parts:
-        for piece in _split_long("\n".join(lines).strip(), budget):
+        for piece in _split_nested_amendment(lines, budget):
             out.append((label, piece))
     return out
 

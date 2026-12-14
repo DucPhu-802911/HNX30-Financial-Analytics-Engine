@@ -50,3 +50,31 @@ Latency excludes the query-embedding API call (cached vectors); it measures loca
 | q33 | disclosure | Thời hạn công bố báo cáo tài chính năm đã kiểm toán và báo cáo tài chính bán niên đã soát xét của tổ chức niêm yết là bao lâu? | 1 | 1 | 1 |
 | q34 | disclosure | Tổ chức niêm yết phải công bố thông tin bất thường trong thời hạn 24 giờ khi xảy ra những sự kiện nào? | 1 | 1 | 1 |
 | q35 | trading | Thông tư 68/2024/TT-BTC sửa đổi quy định về giao dịch mua cổ phiếu không yêu cầu có đủ tiền khi đặt lệnh của nhà đầu tư tổ chức nước ngoài như thế nào? | 1 | 1 | 1 |
+
+## Live agent evaluation (Gemini, free tier)
+
+10 questions mixing data tools and regulation search (`scripts/eval_agent_live.py`, run 2026-12-06 06:42, models: gemini-flash-lite-latest).
+
+| Metric | Value |
+|---|---:|
+| Numeric-guard pass rate (final answers) | 100% |
+| Answers fixed by the one repair turn | 1 |
+| Answers replaced by the deterministic fallback | 0 |
+| Tool-selection accuracy (all required tools called) | 100% |
+| Citation rate when a regulation was needed | 100% |
+| Median / max end-to-end latency | 2.875 s / 3.43 s |
+| Median tokens per answer (prompt + output) | 3873.5 |
+| API errors | 0 |
+
+| Question | Tools called | Guard | Citations | Latency |
+|---|---|---|---:|---:|
+| Hạn mức cho vay giao dịch ký quỹ của công ty chứng khoán được quy định thế nào? | search_regulations | PASS | 4 | 3.29 s |
+| Biên độ dao động giá trên HNX là bao nhiêu và văn bản nào quy định? | search_regulations | PASS | 4 | 2.83 s |
+| Nhà đầu tư nước ngoài có được giao dịch ký quỹ không? | search_regulations | PASS | 4 | 2.91 s |
+| Top 5 mã rủi ro cao nhất trên sàn HNX hôm nay và tỷ lệ ký quỹ đề xuất? | top_risk | PASS | 0 | 2.62 s |
+| Điểm rủi ro và hạng của HPG là bao nhiêu, yếu tố nào chi phối? | get_scorecard | PASS | 0 | 2.46 s |
+| Nếu thị trường giảm 15% kèm 3 phiên khóa sàn thì bao nhiêu tài khoản bị call margin? | run_stress_test | PASS | 0 | 3.35 s |
+| Hôm nay có những cảnh báo rủi ro mức HIGH nào? | get_alerts | PASS | 0 | 2.84 s |
+| SHS đang ở hạng nào, và theo quy định chứng khoán nào được phép giao dịch ký quỹ? | get_scorecard, search_regulations | PASS | 4 | 3.43 s |
+| What is the daily price limit on HOSE, and how many accounts are force-sold in a 10% market drop? | search_regulations, run_stress_test | PASS | 4 | 3.09 s |
+| Tỷ lệ ký quỹ ban đầu tối thiểu là bao nhiêu? | search_regulations | PASS | 4 | 2.84 s |
