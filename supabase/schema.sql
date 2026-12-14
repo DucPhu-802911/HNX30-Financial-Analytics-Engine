@@ -5588,13 +5588,13 @@ create table if not exists public.memos (
   revision          integer     not null default 1 check (revision >= 1),
   status            text        not null check (status in ('draft', 'submitted', 'approved', 'rejected', 'superseded')),
   source_kind       text        not null check (source_kind in ('deterministic_template', 'gemini', 'maker_edit')),
-  title             text        not null check (length(btrim(title)) > 0),
+  title             text        not null check (length(btrim(title)) > 0 and title !~ '^[[:space:]]*$'),
   sections          jsonb       not null default '[]'::jsonb check (jsonb_typeof(sections) = 'array'),
-  rendered_markdown text        not null check (length(btrim(rendered_markdown)) > 0),
+  rendered_markdown text        not null check (length(btrim(rendered_markdown)) > 0 and rendered_markdown !~ '^[[:space:]]*$'),
   citations         jsonb       not null default '[]'::jsonb check (jsonb_typeof(citations) = 'array'),
   allowed_numbers   jsonb       not null default '[]'::jsonb check (jsonb_typeof(allowed_numbers) = 'array'),
   guard_meta        jsonb       not null default '{}'::jsonb check (jsonb_typeof(guard_meta) = 'object'),
-  prompt_hash       text        not null check (length(btrim(prompt_hash)) > 0),
+  prompt_hash       text        not null check (length(btrim(prompt_hash)) > 0 and prompt_hash !~ '^[[:space:]]*$'),
   maker_id          uuid,
   checker_id        uuid,
   checker_reason    text,
@@ -5607,7 +5607,11 @@ create table if not exists public.memos (
   foreign key (workspace_id, policy_id) references public.policy_versions (workspace_id, id),
   constraint chk_memos_no_self_check check (checker_id is null or checker_id <> maker_id),
   constraint chk_memos_reject_requires_reason check (
-    status <> 'rejected' or (checker_reason is not null and length(btrim(checker_reason)) > 0)
+    status <> 'rejected' or (
+      checker_reason is not null
+      and length(btrim(checker_reason)) > 0
+      and checker_reason !~ '^[[:space:]]*$'
+    )
   )
 );
 
@@ -5627,7 +5631,7 @@ create table if not exists public.memo_revisions (
   editor_role       text        not null check (editor_role in ('maker', 'checker', 'visitor', 'system', 'maintenance')),
   source_kind       text        not null check (source_kind in ('deterministic_template', 'gemini', 'maker_edit')),
   sections          jsonb       not null default '[]'::jsonb check (jsonb_typeof(sections) = 'array'),
-  rendered_markdown text        not null check (length(btrim(rendered_markdown)) > 0),
+  rendered_markdown text        not null check (length(btrim(rendered_markdown)) > 0 and rendered_markdown !~ '^[[:space:]]*$'),
   citations         jsonb       not null default '[]'::jsonb check (jsonb_typeof(citations) = 'array'),
   guard_meta        jsonb       not null default '{}'::jsonb check (jsonb_typeof(guard_meta) = 'object'),
   edit_note         text,
@@ -5708,8 +5712,54 @@ end
 $$;
 
 -- -----------------------------------------------------------------------------
--- 2b. MemoGuardMeta-compatible guard_meta validator (owner-only internal helper)
+-- 2b. Memo contract validators (owner-only internal helpers)
 -- -----------------------------------------------------------------------------
+-- Strip leading/trailing whitespace consistently with Python str.strip()
+-- (ASCII spaces, tabs, CR/LF/FF/VT, POSIX [[:space:]], and Unicode whitespace).
+create or replace function public.desk_strip_ws(p_text text)
+returns text
+language sql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select case
+    when p_text is null then null
+    else pg_catalog.regexp_replace(
+      pg_catalog.btrim(
+        p_text,
+        E' \t\n\r\f\v'
+          || pg_catalog.chr(28)
+          || pg_catalog.chr(29)
+          || pg_catalog.chr(30)
+          || pg_catalog.chr(31)
+          || pg_catalog.chr(133)
+          || pg_catalog.chr(160)
+          || pg_catalog.chr(5760)
+          || pg_catalog.chr(8192)
+          || pg_catalog.chr(8193)
+          || pg_catalog.chr(8194)
+          || pg_catalog.chr(8195)
+          || pg_catalog.chr(8196)
+          || pg_catalog.chr(8197)
+          || pg_catalog.chr(8198)
+          || pg_catalog.chr(8199)
+          || pg_catalog.chr(8200)
+          || pg_catalog.chr(8201)
+          || pg_catalog.chr(8202)
+          || pg_catalog.chr(8232)
+          || pg_catalog.chr(8233)
+          || pg_catalog.chr(8239)
+          || pg_catalog.chr(8287)
+          || pg_catalog.chr(12288)
+      ),
+      '^[[:space:]]+|[[:space:]]+$',
+      '',
+      'g'
+    )
+  end;
+$$;
+
 create or replace function public.desk_validate_memo_guard_meta(
   p_guard_meta jsonb
 )
@@ -5754,11 +5804,11 @@ begin
 
   if not (p_guard_meta ? 'source')
      or jsonb_typeof(p_guard_meta->'source') <> 'string'
-     or nullif(btrim(p_guard_meta->>'source'), '') is null then
+     or nullif(public.desk_strip_ws(p_guard_meta->>'source'), '') is null then
     raise exception '[DESK_VALIDATION] guard_meta.source must be a non-empty string'
       using errcode = '22023';
   end if;
-  v_source := btrim(p_guard_meta->>'source');
+  v_source := public.desk_strip_ws(p_guard_meta->>'source');
 
   if p_guard_meta ? 'guard_passed' then
     if jsonb_typeof(p_guard_meta->'guard_passed') <> 'boolean' then
@@ -5801,11 +5851,11 @@ begin
 
   if p_guard_meta ? 'mode_used' then
     if jsonb_typeof(p_guard_meta->'mode_used') <> 'string'
-       or nullif(btrim(p_guard_meta->>'mode_used'), '') is null then
+       or nullif(public.desk_strip_ws(p_guard_meta->>'mode_used'), '') is null then
       raise exception '[DESK_VALIDATION] guard_meta.mode_used must be a non-empty string'
         using errcode = '22023';
     end if;
-    v_mode_used := btrim(p_guard_meta->>'mode_used');
+    v_mode_used := public.desk_strip_ws(p_guard_meta->>'mode_used');
   end if;
 
   return jsonb_build_object(
@@ -5852,11 +5902,11 @@ begin
     end loop;
 
     if not (v_elem.elem ? 'id') or jsonb_typeof(v_elem.elem->'id') <> 'string'
-       or nullif(btrim(v_elem.elem->>'id'), '') is null
+       or nullif(public.desk_strip_ws(v_elem.elem->>'id'), '') is null
        or not (v_elem.elem ? 'title') or jsonb_typeof(v_elem.elem->'title') <> 'string'
-       or nullif(btrim(v_elem.elem->>'title'), '') is null
+       or nullif(public.desk_strip_ws(v_elem.elem->>'title'), '') is null
        or not (v_elem.elem ? 'body') or jsonb_typeof(v_elem.elem->'body') <> 'string'
-       or nullif(btrim(v_elem.elem->>'body'), '') is null then
+       or nullif(public.desk_strip_ws(v_elem.elem->>'body'), '') is null then
       raise exception '[DESK_VALIDATION] Each memo section requires non-empty string id, title, and body'
         using errcode = '22023';
     end if;
@@ -5931,9 +5981,9 @@ begin
     end;
 
     if not (v_elem.elem ? 'chunk_id') or jsonb_typeof(v_elem.elem->'chunk_id') <> 'string'
-       or nullif(btrim(v_elem.elem->>'chunk_id'), '') is null
+       or nullif(public.desk_strip_ws(v_elem.elem->>'chunk_id'), '') is null
        or not (v_elem.elem ? 'citation') or jsonb_typeof(v_elem.elem->'citation') <> 'string'
-       or nullif(btrim(v_elem.elem->>'citation'), '') is null then
+       or nullif(public.desk_strip_ws(v_elem.elem->>'citation'), '') is null then
       raise exception '[DESK_VALIDATION] Each memo citation requires non-empty string chunk_id and citation'
         using errcode = '22023';
     end if;
@@ -6170,15 +6220,15 @@ begin
       using errcode = '22023';
   end if;
 
-  v_source_kind := coalesce(nullif(btrim(coalesce(p_payload->>'source_kind', '')), ''), 'deterministic_template');
+  v_source_kind := coalesce(nullif(public.desk_strip_ws(coalesce(p_payload->>'source_kind', '')), ''), 'deterministic_template');
   if v_source_kind not in ('deterministic_template', 'gemini') then
     raise exception '[DESK_VALIDATION] desk_publish_memo source_kind must be deterministic_template or gemini'
       using errcode = '22023';
   end if;
 
-  v_title := nullif(btrim(coalesce(p_payload->>'title', '')), '');
+  v_title := nullif(public.desk_strip_ws(coalesce(p_payload->>'title', '')), '');
   v_sections := coalesce(p_payload->'sections', '[]'::jsonb);
-  v_rendered_markdown := nullif(btrim(coalesce(p_payload->>'rendered_markdown', '')), '');
+  v_rendered_markdown := nullif(public.desk_strip_ws(coalesce(p_payload->>'rendered_markdown', '')), '');
   v_citations := coalesce(p_payload->'citations', '[]'::jsonb);
   v_allowed_numbers := coalesce(p_payload->'allowed_numbers', '[]'::jsonb);
   if p_payload ? 'guard_meta' then
@@ -6186,8 +6236,8 @@ begin
   else
     v_guard_meta := public.desk_validate_memo_guard_meta(jsonb_build_object('source', v_source_kind));
   end if;
-  v_prompt_hash := nullif(btrim(coalesce(p_payload->>'prompt_hash', '')), '');
-  v_edit_note := nullif(btrim(coalesce(p_payload->>'edit_note', '')), '');
+  v_prompt_hash := nullif(public.desk_strip_ws(coalesce(p_payload->>'prompt_hash', '')), '');
+  v_edit_note := nullif(public.desk_strip_ws(coalesce(p_payload->>'edit_note', '')), '');
 
   if v_title is null or v_rendered_markdown is null or v_prompt_hash is null then
     raise exception '[DESK_VALIDATION] desk_publish_memo requires non-empty title, rendered_markdown, and prompt_hash'
@@ -6198,7 +6248,7 @@ begin
   v_citations := public.desk_validate_memo_citations(v_citations);
   v_allowed_numbers := public.desk_validate_memo_allowed_numbers(v_allowed_numbers);
 
-  v_actor_role := coalesce(nullif(btrim(coalesce(p_payload->>'actor_role', '')), ''), 'system');
+  v_actor_role := coalesce(nullif(public.desk_strip_ws(coalesce(p_payload->>'actor_role', '')), ''), 'system');
   if v_actor_role not in ('system', 'maker', 'checker', 'maintenance') then
     raise exception '[DESK_VALIDATION] Unsupported actor_role for desk_publish_memo: %', v_actor_role
       using errcode = '22023';
@@ -6779,13 +6829,16 @@ begin
     v_sections := public.desk_validate_memo_sections(v_payload->'sections');
 
     if v_payload ? 'rendered_markdown' and v_payload->'rendered_markdown' <> 'null'::jsonb then
-      v_rendered_markdown := nullif(btrim(coalesce(v_payload->>'rendered_markdown', '')), '');
+      v_rendered_markdown := nullif(public.desk_strip_ws(coalesce(v_payload->>'rendered_markdown', '')), '');
       if v_rendered_markdown is null then
         raise exception '[DESK_VALIDATION] rendered_markdown must be non-empty when provided'
           using errcode = '22023';
       end if;
     else
-      select string_agg('## ' || btrim(elem->>'title') || E'\n\n' || btrim(elem->>'body'), E'\n\n' order by ord)
+      select string_agg(
+        '## ' || public.desk_strip_ws(elem->>'title') || E'\n\n' || public.desk_strip_ws(elem->>'body'),
+        E'\n\n' order by ord
+      )
       into v_rendered_markdown
       from jsonb_array_elements(v_sections) with ordinality as t(elem, ord);
     end if;
@@ -6800,7 +6853,7 @@ begin
 
     v_edit_note := case
       when v_payload ? 'edit_note' and v_payload->'edit_note' <> 'null'::jsonb
-        then nullif(btrim(v_payload->>'edit_note'), '')
+        then nullif(public.desk_strip_ws(v_payload->>'edit_note'), '')
       else null
     end;
 
@@ -6924,9 +6977,9 @@ begin
 
     v_edit_note := case
       when v_payload ? 'edit_note' and v_payload->'edit_note' <> 'null'::jsonb
-        then nullif(btrim(v_payload->>'edit_note'), '')
+        then nullif(public.desk_strip_ws(v_payload->>'edit_note'), '')
       when v_payload ? 'note' and v_payload->'note' <> 'null'::jsonb
-        then nullif(btrim(v_payload->>'note'), '')
+        then nullif(public.desk_strip_ws(v_payload->>'note'), '')
       else null
     end;
 
@@ -7020,7 +7073,7 @@ begin
   -- 3. review_memo (checker approves or rejects a submitted memo atomically)
   -- ---------------------------------------------------------------------------
   if v_kind = 'review_memo' then
-    v_action := lower(nullif(btrim(coalesce(v_payload->>'action', '')), ''));
+    v_action := lower(nullif(public.desk_strip_ws(coalesce(v_payload->>'action', '')), ''));
     if v_action is null or v_action not in ('approve', 'reject') then
       raise exception '[DESK_VALIDATION] Review action must be approve or reject'
         using errcode = '22023';
@@ -7028,7 +7081,7 @@ begin
 
     v_reason := case
       when v_payload ? 'reason' and v_payload->'reason' <> 'null'::jsonb
-        then nullif(btrim(v_payload->>'reason'), '')
+        then nullif(public.desk_strip_ws(v_payload->>'reason'), '')
       else null
     end;
 
@@ -7829,6 +7882,7 @@ revoke all on table public.memos, public.memo_revisions
 grant select on table public.memos, public.memo_revisions to service_role;
 
 alter function public.desk_reject_memo_revision_mutation() owner to desk_owner;
+alter function public.desk_strip_ws(text) owner to desk_owner;
 alter function public.desk_validate_memo_guard_meta(jsonb) owner to desk_owner;
 alter function public.desk_validate_memo_sections(jsonb) owner to desk_owner;
 alter function public.desk_validate_memo_citations(jsonb) owner to desk_owner;
@@ -7839,6 +7893,8 @@ alter function public.desk_rotate_demo(timestamptz) owner to desk_owner;
 alter function public.desk_purge_retired_demo(timestamptz) owner to desk_owner;
 
 revoke all on function public.desk_reject_memo_revision_mutation()
+  from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_strip_ws(text)
   from public, anon, authenticated, service_role, desk_maintenance;
 revoke all on function public.desk_validate_memo_guard_meta(jsonb)
   from public, anon, authenticated, service_role, desk_maintenance;

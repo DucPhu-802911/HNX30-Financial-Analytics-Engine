@@ -654,6 +654,26 @@ def test_memo_migration_sql_parity_and_security() -> None:
     assert "title is immutable" in edit_block
     assert "title = v_title" not in edit_block
 
+    # Review finding (impl_8): whitespace-only (\n, \t, Unicode whitespace) required strings rejected consistently with Python strip().
+    assert "create or replace function public.desk_strip_ws(p_text text)" in lower
+    assert "alter function public.desk_strip_ws(text) owner to desk_owner" in lower
+    assert "revoke all on function public.desk_strip_ws(text)" in lower
+    assert "!~ '^[[:space:]]*$'" in lower
+    for fn_body in (
+        lower.split("create or replace function public.desk_validate_memo_guard_meta(")[1].split(
+            "create or replace function public.desk_validate_memo_sections("
+        )[0],
+        lower.split("create or replace function public.desk_validate_memo_sections(")[1].split(
+            "create or replace function public.desk_validate_memo_citations("
+        )[0],
+        lower.split("create or replace function public.desk_validate_memo_citations(")[1].split(
+            "create or replace function public.desk_validate_memo_allowed_numbers("
+        )[0],
+        publish_fn,
+        transition_fn,
+    ):
+        assert "public.desk_strip_ws(" in fn_body
+
 
 # ---------------------------------------------------------------------------
 # 2. PostgreSQL-backed helpers & lifecycle tests (CI with postgres:16)
@@ -1453,9 +1473,19 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
             ("citations", [{}]),
             ("citations", [{"ref": 0, "chunk_id": "c1", "citation": "87/QĐ-UBCK"}]),
             ("citations", [{"ref": 1, "chunk_id": "c1", "citation": "87/QĐ-UBCK", "unknown_col": "x"}]),
+            ("citations", [{"ref": 1, "chunk_id": "\n\t", "citation": "87/QĐ-UBCK"}]),
+            ("citations", [{"ref": 1, "chunk_id": "c1", "citation": "\r\n\t"}]),
             ("allowed_numbers", [40]),
             ("allowed_numbers", ["40", None]),
             ("sections", [{"id": "s1", "title": "T1", "body": "B1", "unexpected": True}]),
+            ("sections", [{"id": "s1", "title": "T1", "body": "\n\t"}]),
+            ("sections", [{"id": "s1", "title": "\t\n", "body": "B1"}]),
+            ("sections", [{"id": "\n\t", "title": "T1", "body": "B1"}]),
+            ("title", "\n\t"),
+            ("rendered_markdown", "\n\t"),
+            ("prompt_hash", "\n\t"),
+            ("guard_meta", {"source": "\n\t"}),
+            ("guard_meta", {"source": "deterministic_template", "mode_used": "\n\t"}),
         ):
             bad_arr_pub = _publish_memo_payload(run_id=demo_env["run_id"], policy_id=demo_env["pol_id"])
             bad_arr_pub[field_name] = bad_value
@@ -1548,6 +1578,27 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
                     "payload": {"sections": _sample_sections(), "title": "Tiêu đề đã sửa"},
                 },
             )
+
+        # Whitespace-only (\n\t) section body or rendered_markdown is rejected at SQL boundary (22023).
+        ws_sections = _sample_sections()
+        ws_sections[0]["body"] = "\n\t"
+        for bad_edit_payload in (
+            {"sections": ws_sections},
+            {"sections": _sample_sections(), "rendered_markdown": "\n\t"},
+        ):
+            with pytest.raises(errors.InvalidParameterValue):
+                _call_memo_transition(
+                    conn,
+                    demo_ws,
+                    maker_a,
+                    {
+                        "kind": "edit_memo",
+                        "entity_id": memo_id,
+                        "expected_revision": 1,
+                        "idempotency_key": str(uuid.uuid4()),
+                        "payload": bad_edit_payload,
+                    },
+                )
 
         with conn.cursor() as cur:
             cur.execute(
