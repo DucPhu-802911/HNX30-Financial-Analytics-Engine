@@ -4141,6 +4141,9 @@ as $$
 declare
   v_system_actor_id constant uuid := '00000000-0000-0000-0000-000000000001'::uuid;
   v_max_attempts    constant integer := 3;
+  v_workspace_id    uuid;
+  v_ws              public.workspaces%rowtype;
+  v_active_demo_id  uuid;
   v_job             public.desk_jobs%rowtype;
   v_target_status   text;
   v_err             text;
@@ -4151,10 +4154,52 @@ begin
       using errcode = '22023';
   end if;
 
+  select workspace_id
+  into v_workspace_id
+  from public.desk_jobs
+  where id = p_job_id
+  limit 1;
+
+  if not found then
+    raise exception '[DESK_NOT_FOUND] Unknown desk_job: %', p_job_id
+      using errcode = 'P0002';
+  end if;
+
+  -- Lock the workspace before desk_jobs to serialize with desk_rotate_demo and enforce retired read-only invariant.
+  select *
+  into v_ws
+  from public.workspaces
+  where id = v_workspace_id
+  for update;
+
+  if not found then
+    raise exception '[DESK_NOT_FOUND] Unknown workspace_id: %', v_workspace_id
+      using errcode = 'P0002';
+  end if;
+
+  if v_ws.retired_at is not null then
+    select id
+    into v_active_demo_id
+    from public.workspaces
+    where kind = 'demo'
+      and retired_at is null
+    order by generation desc, id asc
+    limit 1;
+
+    raise exception '[DESK_CONFLICT] Workspace % is retired and read-only; cannot update desk_job %',
+      v_ws.id, p_job_id
+      using errcode = '55000',
+            hint = case
+              when v_active_demo_id is not null then 'active_workspace_id=' || v_active_demo_id::text
+              else ''
+            end;
+  end if;
+
   select *
   into v_job
   from public.desk_jobs
-  where id = p_job_id
+  where workspace_id = v_ws.id
+    and id = p_job_id
   for update;
 
   if not found then

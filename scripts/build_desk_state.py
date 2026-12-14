@@ -57,7 +57,7 @@ def check_pending_jobs_stdlib(
     service_key: str | None = None,
     timeout: float = 10.0,
 ) -> dict[str, Any]:
-    """Cheaply check if any queued desk jobs (< 3 attempts) exist using Python stdlib only."""
+    """Cheaply check if any queued (<3 attempts) or stale-running (>30 min) desk jobs exist using Python stdlib only."""
     paused = os.getenv("DESK_REFRESH_PAUSED", "").strip().lower() in {"1", "true", "yes"}
     if paused:
         return {"has_pending": False, "pending_count": 0, "paused": True, "configured": True}
@@ -70,8 +70,7 @@ def check_pending_jobs_stdlib(
     stale_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
     query = urllib.parse.urlencode(
         {
-            "or": f"(status.eq.queued,and(status.eq.running,updated_at.lt.{stale_cutoff}))",
-            "attempts": "lt.3",
+            "or": f"(and(status.eq.queued,attempts.lt.3),and(status.eq.running,updated_at.lt.{stale_cutoff}))",
             "select": "id,workspace_id,workspaces!inner(retired_at)",
             "workspaces.retired_at": "is.null",
             "limit": "20",
@@ -301,8 +300,10 @@ def build_desk_state(
     )
     from risk.desk.export import build_export, encode_artifact_files
     from risk.desk.proposals import (
+        TIER_SNAPSHOT_COLUMNS,
         _index_causal_disclosures,
         _normalize_model_top_reasons,
+        _official_list_coverage_at,
         build_initial_policy,
         build_proposals,
         build_tier_snapshot,
@@ -494,22 +495,33 @@ def build_desk_state(
             "announce_date": info["announce_date"],
             "effective_date": info["effective_date"],
             "list_type": info["list_type"],
+            "reason_code": info["reason_code"],
+            "reason_text": info["reason_text"],
             "source_url": info["source_url"],
         }
         for (ex, tk), info in sorted(inelig_details.items())
     ]
+    official_list_coverage = sorted(_official_list_coverage_at(lists, effective_as_of))
 
     import math
+    import numpy as np
 
     tier_records: list[dict[str, Any]] = []
     if not tiers.empty:
-        tier_cols = [c for c in ("exchange", "ticker", "risk_tier", "suggested_margin_ratio", "close") if c in tiers.columns]
+        tier_cols = [c for c in TIER_SNAPSHOT_COLUMNS if c != "as_of" and c in tiers.columns]
         sorted_tiers = tiers.sort_values([c for c in ("exchange", "ticker") if c in tiers.columns], kind="mergesort")
         for _, row in sorted_tiers[tier_cols].iterrows():
             rec: dict[str, Any] = {}
             for col in tier_cols:
                 val = row[col]
-                if val is None or (isinstance(val, float) and not math.isfinite(val)) or pd.isna(val):
+                if val is None or isinstance(val, (bool, np.bool_)):
+                    rec[col] = "" if val is None else bool(val)
+                elif isinstance(val, (int, np.integer)):
+                    rec[col] = int(val)
+                elif isinstance(val, (float, np.floating)):
+                    fval = float(val)
+                    rec[col] = fval if math.isfinite(fval) else ""
+                elif pd.isna(val):
                     rec[col] = ""
                 else:
                     rec[col] = val
@@ -552,32 +564,6 @@ def build_desk_state(
     )
     disclosure_digest = _canonical_sha256(causal_disclosures)
 
-    hash_payload: dict[str, Any] = {
-        "effective_as_of": effective_as_of.isoformat(),
-        "config_hash": config_hash,
-        "model_version": model_version,
-        "data_mode": data_mode,
-        "tier_digest": tier_digest,
-        "score_digest": score_digest,
-        "disclosure_digest": disclosure_digest,
-        "official_ineligible": inelig_records,
-    }
-    if job_uuid is None:
-        hash_payload["base_policy_id"] = str(policy_snapshot.version.id)
-    input_hash = _canonical_sha256(hash_payload)
-    run_id = uuid5(NAMESPACE_URL, f"desk:run:{ws_uuid}:{effective_as_of.isoformat()}:{input_hash}")
-    if active_repo is not None:
-        existing_run_page = active_repo.page(
-            "desk_runs",
-            ws_uuid,
-            cursor=None,
-            limit=1,
-            filters={"as_of": effective_as_of, "input_hash": input_hash},
-        )
-        existing_runs = existing_run_page.get("items") or []
-        if existing_runs and existing_runs[0].get("id"):
-            run_id = UUID(str(existing_runs[0]["id"]))
-
     # Build proposals on daily publish (job_id is None); skip proposal refresh on approval call-recompute jobs.
     proposal_drafts = None
     proposal_rows: list[dict[str, Any]] | None = None
@@ -593,6 +579,34 @@ def build_desk_state(
             risk_cfg=r_cfg,
         )
         proposal_rows = [draft.to_rpc_row() for draft in proposal_drafts]
+
+    hash_payload: dict[str, Any] = {
+        "effective_as_of": effective_as_of.isoformat(),
+        "config_hash": config_hash,
+        "model_version": model_version,
+        "data_mode": data_mode,
+        "tier_digest": tier_digest,
+        "score_digest": score_digest,
+        "disclosure_digest": disclosure_digest,
+        "official_ineligible": inelig_records,
+        "official_list_coverage": official_list_coverage,
+    }
+    if job_uuid is None:
+        hash_payload["base_policy_id"] = str(policy_snapshot.version.id)
+        hash_payload["proposal_digest"] = _canonical_sha256(proposal_rows)
+    input_hash = _canonical_sha256(hash_payload)
+    run_id = uuid5(NAMESPACE_URL, f"desk:run:{ws_uuid}:{effective_as_of.isoformat()}:{input_hash}")
+    if active_repo is not None:
+        existing_run_page = active_repo.page(
+            "desk_runs",
+            ws_uuid,
+            cursor=None,
+            limit=1,
+            filters={"as_of": effective_as_of, "input_hash": input_hash},
+        )
+        existing_runs = existing_run_page.get("items") or []
+        if existing_runs and existing_runs[0].get("id"):
+            run_id = UUID(str(existing_runs[0]["id"]))
 
     # Reuse existing workspace call_snapshot ID/timestamp (e.g., cloned demo snapshot) so
     # prebuilt export manifests always bind to the persisted snapshot ID.
@@ -670,27 +684,29 @@ def build_desk_state(
         and policy_snapshot.version.batch_id is not None
         and policy_snapshot.version.as_of == call_snapshot.as_of
     ):
-        batch_artifact = build_export(
-            policy_snapshot,
-            call_snapshot,
-            batch_id=policy_snapshot.version.batch_id,
-            schema_version=EXPORT_SCHEMA_VERSION,
-            config_hash=config_hash,
-            model_version=model_version,
-            created_at=snapshot_created_at,
-        )
-        export_artifacts_payload.append(
-            {
-                "id": str(batch_artifact.id),
-                "package_kind": batch_artifact.package_kind.value,
-                "batch_id": str(batch_artifact.batch_id),
-                "policy_id": str(batch_artifact.policy_id),
-                "call_snapshot_id": str(batch_artifact.call_snapshot_id),
-                "schema_version": batch_artifact.schema_version,
-                "files": encode_artifact_files(batch_artifact.files),
-                "manifest": batch_artifact.manifest,
-            }
-        )
+        for historical_flag in (False, True):
+            batch_artifact = build_export(
+                policy_snapshot,
+                call_snapshot,
+                batch_id=policy_snapshot.version.batch_id,
+                schema_version=EXPORT_SCHEMA_VERSION,
+                config_hash=config_hash,
+                model_version=model_version,
+                historical_policy=historical_flag,
+                created_at=snapshot_created_at,
+            )
+            export_artifacts_payload.append(
+                {
+                    "id": str(batch_artifact.id),
+                    "package_kind": batch_artifact.package_kind.value,
+                    "batch_id": str(batch_artifact.batch_id),
+                    "policy_id": str(batch_artifact.policy_id),
+                    "call_snapshot_id": str(batch_artifact.call_snapshot_id),
+                    "schema_version": batch_artifact.schema_version,
+                    "files": encode_artifact_files(batch_artifact.files),
+                    "manifest": batch_artifact.manifest,
+                }
+            )
 
     evidence = {
         "requested_as_of": requested_as_of.isoformat(),

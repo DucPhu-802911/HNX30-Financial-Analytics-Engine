@@ -365,3 +365,112 @@ def test_rotation_retains_seven_days_and_never_purges_system(desk_pg_db: str) ->
         assert ret_exc.value.sqlstate == "55000"
         assert f"active_workspace_id={new_ws_id}" in (ret_exc.value.diag.message_hint or "")
         conn.commit()
+
+
+def test_rotation_completion_race_rejects_retired_workspace_writes(desk_pg_db: str) -> None:
+    """Finding 2 PG regression: worker calling desk_complete_job after rotation cannot mutate retired workspace."""
+    import psycopg
+    from psycopg import errors
+
+    rot_time = datetime(2026, 12, 13, 17, 17, 0, tzinfo=timezone.utc)
+    sys_ws = uuid.uuid4()
+    demo_ws = uuid.uuid4()
+    sys_run_id, demo_run_id = uuid.uuid4(), uuid.uuid4()
+    sys_pol_id, demo_pol_id = uuid.uuid4(), uuid.uuid4()
+    job_id = uuid.uuid4()
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'system', 1)", (sys_ws,))
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'demo', 1)", (demo_ws,))
+            for ws_id, run_id, pol_id in ((sys_ws, sys_run_id, sys_pol_id), (demo_ws, demo_run_id, demo_pol_id)):
+                cur.execute(
+                    """
+                    INSERT INTO public.desk_runs
+                        (workspace_id, id, as_of, input_hash, evidence, data_mode, model_version, config_hash)
+                    VALUES (%s, %s, '2026-12-11', %s, '{}'::jsonb, 'full_market_live', 'v1', 'cfg-1')
+                    """,
+                    (ws_id, run_id, f"hash-{ws_id.hex[:8]}"),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO public.policy_versions
+                        (workspace_id, id, version, as_of, approved_at, source_kind)
+                    VALUES (%s, %s, 1, '2026-12-11', '2026-12-11T00:00:00Z'::timestamptz, 'bootstrap')
+                    """,
+                    (ws_id, pol_id),
+                )
+                cur.execute(
+                    "INSERT INTO public.policy_items (workspace_id, policy_id, exchange, ticker, ratio_pct) "
+                    "VALUES (%s, %s, 'HOSE', 'AAA', 40.00)",
+                    (ws_id, pol_id),
+                )
+                cur.execute(
+                    "UPDATE public.workspaces SET current_policy_id = %s, source_run_id = %s WHERE id = %s",
+                    (pol_id, run_id, ws_id),
+                )
+            cur.execute(
+                """
+                INSERT INTO public.desk_jobs
+                    (workspace_id, id, kind, input_hash, status, attempts, payload)
+                VALUES (%s, %s, 'recompute_calls', 'job-race-1', 'queued', 0, %s::jsonb)
+                """,
+                (demo_ws, job_id, json.dumps({"policy_id": str(demo_pol_id), "as_of": "2026-12-11"})),
+            )
+        conn.commit()
+
+        # 1. Worker claims the job on active demo_ws (attempts=1, status='running').
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL ROLE service_role")
+                cur.execute("SELECT public.desk_claim_job(%s)", (job_id,))
+                claim = cur.fetchone()[0]
+                assert claim["claimed"] is True
+                assert claim["job"]["status"] == "running"
+                assert claim["job"]["attempts"] == 1
+
+        # 2. Nightly sandbox rotation runs while worker is in flight -> retires demo_ws and fails its open job.
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("SELECT public.desk_rotate_demo(%s)", (rot_time,))
+                new_ws_id = cur.fetchone()[0]
+                assert new_ws_id != demo_ws
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT status, last_error, attempts, updated_at FROM public.desk_jobs WHERE workspace_id = %s AND id = %s",
+                (demo_ws, job_id),
+            )
+            before_job = cur.fetchone()
+            assert before_job[0] == "failed"
+            assert "retired" in (before_job[1] or "").lower()
+            cur.execute("SELECT count(*) FROM public.audit_log WHERE workspace_id = %s", (demo_ws,))
+            audit_count_before = cur.fetchone()[0]
+
+        # 3. Late worker finishes and calls desk_complete_job (failed/succeeded/queued) -> MUST be rejected with 55000!
+        for target_status, err_msg in (
+            ("failed", "RuntimeError: desk refresh failed"),
+            ("succeeded", None),
+            ("queued", "retry"),
+        ):
+            with pytest.raises(errors.ObjectNotInPrerequisiteState) as exc_info:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute("SET LOCAL ROLE service_role")
+                        cur.execute(
+                            "SELECT public.desk_complete_job(%s, %s, %s)",
+                            (job_id, target_status, err_msg),
+                        )
+            assert exc_info.value.sqlstate == "55000"
+            assert f"active_workspace_id={new_ws_id}" in (exc_info.value.diag.message_hint or "")
+
+        # 4. Retired workspace remains strictly read-only: job stays failed and zero audit events were appended.
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT status, last_error, attempts, updated_at FROM public.desk_jobs WHERE workspace_id = %s AND id = %s",
+                (demo_ws, job_id),
+            )
+            assert cur.fetchone() == before_job
+            cur.execute("SELECT count(*) FROM public.audit_log WHERE workspace_id = %s", (demo_ws,))
+            assert cur.fetchone()[0] == audit_count_before
+        conn.commit()

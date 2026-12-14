@@ -353,13 +353,12 @@ class DeskRepository:
         return rows[0] if rows else None
 
     def list_pending_jobs(self, *, limit: int = 20) -> list[dict[str, Any]]:
-        """Read queued or stale-running (>30 min) desk jobs under the attempt cap."""
+        """Read queued (<3 attempts) or stale-running (>30 min, including abandoned 3rd attempts) desk jobs."""
         if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= MAX_PAGE_LIMIT):
             raise ValueError(f"limit must be an integer between 1 and {MAX_PAGE_LIMIT}, got {limit!r}")
         stale_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
         params = {
-            "or": f"(status.eq.queued,and(status.eq.running,updated_at.lt.{stale_cutoff}))",
-            "attempts": "lt.3",
+            "or": f"(and(status.eq.queued,attempts.lt.3),and(status.eq.running,updated_at.lt.{stale_cutoff}))",
             "select": "*,workspaces!inner(retired_at)",
             "workspaces.retired_at": "is.null",
             "order": "created_at.asc,id.asc",
