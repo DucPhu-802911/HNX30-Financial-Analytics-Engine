@@ -22,6 +22,7 @@ from risk.config import load_risk_config
 from risk.desk.calls import (
     VND_PER_MILLION,
     VND_PER_QUOTED_CLOSE,
+    _detect_call_data_mode,
     build_call_list,
     freeze_synthetic_loan_book,
 )
@@ -950,3 +951,351 @@ def test_appending_future_prices_with_duplicate_indices_preserves_historical_sna
     assert actual.data_mode == expected.data_mode == "eod_close_proxy"
     assert actual.content_hash == expected.content_hash
     assert actual.id == expected.id
+
+
+# ---------------------------------------------------------------------------
+# 9. Review regressions: VN timezone price cutoff & used-observation data_mode
+# ---------------------------------------------------------------------------
+def test_aware_timestamps_use_vn_business_date_cutoff_for_prices_and_data_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Aware timestamps must convert to Asia/Ho_Chi_Minh before applying date <= as_of."""
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    policy = _make_policy([("HNX", "SHS", Decimal("50"))], as_of=as_of)
+    accounts = [
+        {
+            "account_id": "ACC-TZ",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 300_000_000,  # 300M / 500M = 0.60 now (OK), 300M / 450M = 0.6667 stress (OK)
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        }
+    ]
+
+    # Case 1: All-aware UTC timestamps (DatetimeTZDtype) where 2026-12-11T18:00:00Z is
+    # 2026-12-12 01:00:00+07:00 (next VN business day) and must not turn OK into FORCE_SELL
+    # or flip close-only data_mode into full_market_live.
+    base_utc_prices = _prices_df(
+        [
+            {"date": "2026-12-11T08:00:00Z", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+        ]
+    )
+    appended_next_vn_day = _prices_df(
+        [
+            {"date": "2026-12-11T08:00:00Z", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+            {
+                "date": "2026-12-11T17:00:00Z",  # 2026-12-12 00:00:00+07:00 (exact VN midnight next day)
+                "ticker": "SHS",
+                "exchange": "HNX",
+                "close": 5.0,
+                "volume": 1_000_000,
+            },
+            {
+                "date": "2026-12-11T18:00:00Z",  # 2026-12-12 01:00:00+07:00 (next VN day crash)
+                "ticker": "SHS",
+                "exchange": "HNX",
+                "close": 5.0,
+                "volume": 1_000_000,
+            },
+        ]
+    )
+
+    expected = build_call_list(as_of, accounts, base_utc_prices, policy, risk_cfg, desk_cfg)
+    actual = build_call_list(as_of, accounts, appended_next_vn_day, policy, risk_cfg, desk_cfg)
+
+    assert expected.rows[0].status_now == CallStatus.OK
+    assert expected.rows[0].status_stress == CallStatus.OK
+    assert actual.rows == expected.rows
+    assert actual.data_mode == expected.data_mode == "eod_close_proxy"
+    assert actual.content_hash == expected.content_hash
+    assert actual.id == expected.id
+
+    # Case 2: Mixed naive date strings + aware ISO strings (UTC and non-UTC offsets) + pd.Timestamp
+    mixed_prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+            {"date": "2026-12-11T18:00:00Z", "ticker": "SHS", "exchange": "HNX", "close": 5.0, "volume": 900_000},
+            {"date": "2026-12-11T13:00:00-05:00", "ticker": "SHS", "exchange": "HNX", "close": 4.0, "volume": 900_000},
+            {
+                "date": pd.Timestamp("2026-12-11T18:00:00Z"),
+                "ticker": "SHS",
+                "exchange": "HNX",
+                "close": 3.0,
+                "volume": 900_000,
+            },
+        ]
+    )
+    mixed_snap = build_call_list(as_of, accounts, mixed_prices, policy, risk_cfg, desk_cfg)
+    assert mixed_snap.rows == expected.rows
+    assert mixed_snap.data_mode == "eod_close_proxy"
+    assert mixed_snap.content_hash == expected.content_hash
+
+    # Case 3: Exact same-VN-day boundary 2026-12-11T16:59:59Z (2026-12-11 23:59:59+07:00) IS included.
+    same_day_boundary_prices = _prices_df(
+        [
+            {"date": "2026-12-11T16:59:59Z", "ticker": "SHS", "exchange": "HNX", "close": 20.0, "volume": 500_000},
+            {"date": "2026-12-11T17:00:00Z", "ticker": "SHS", "exchange": "HNX", "close": 5.0},
+        ]
+    )
+    boundary_snap = build_call_list(as_of, accounts, same_day_boundary_prices, policy, risk_cfg, desk_cfg)
+    assert boundary_snap.rows[0].status_now == CallStatus.OK
+    assert boundary_snap.rows[0].status_stress == CallStatus.OK
+    assert boundary_snap.data_mode == "full_market_live"
+
+    # Case 4: freeze_synthetic_loan_book also honors the Asia/Ho_Chi_Minh cutoff.
+    raw_accounts = [
+        {
+            "account_id": "ACC-TZ-FREEZE",
+            "loan_mn_vnd": 300.0,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "market_value_mn_vnd": 1000.0}],
+        }
+    ]
+    monkeypatch.setattr(
+        "risk.desk.calls.generate_synthetic_loan_book",
+        lambda *args, **kwargs: {"accounts": raw_accounts, "book_summary": {"seed": 42}},
+    )
+    frozen = freeze_synthetic_loan_book([], base_as_of=as_of, base_prices=appended_next_vn_day, risk_cfg=risk_cfg)
+    assert frozen.accounts[0]["positions"][0]["quantity"] == 50_000
+
+    # Case 5: Direct _detect_call_data_mode honors Asia/Ho_Chi_Minh cutoff for DatetimeTZDtype
+    # (including non-UTC tz and NaT) and rejects contradictory overrides.
+    tz_series = pd.to_datetime(
+        ["2026-12-11T08:00:00Z", "2026-12-11T18:00:00Z", None], utc=True
+    ).tz_convert("America/New_York")
+    tz_prices = pd.DataFrame(
+        {
+            "date": tz_series,
+            "ticker": ["SHS", "SHS", "SHS"],
+            "exchange": ["HNX", "HNX", "HNX"],
+            "close": [20.0, 5.0, 1.0],
+            "volume": [None, 1_000_000, 999_999],
+        }
+    )
+    assert _detect_call_data_mode(tz_prices, as_of) == "eod_close_proxy"
+    with pytest.raises(ValueError, match="data_mode"):
+        _detect_call_data_mode(tz_prices, as_of, explicit_mode="full_market_live")
+
+
+def test_data_mode_resolves_from_used_observations_and_preserves_proxy() -> None:
+    """Provenance must reflect only the observations actually used and preserve proxy labels."""
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    policy = _make_policy(
+        [
+            ("HNX", "SHS", Decimal("50")),
+            ("HOSE", "HPG", Decimal("50")),
+        ],
+        as_of=as_of,
+    )
+    shs_only_accounts = [
+        {
+            "account_id": "ACC-SHS",
+            "loan_vnd": 300_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        }
+    ]
+    hpg_only_accounts = [
+        {
+            "account_id": "ACC-HPG",
+            "loan_vnd": 300_000_000,
+            "positions": [{"ticker": "HPG", "exchange": "HOSE", "quantity": 40_000}],
+        }
+    ]
+    mixed_accounts = shs_only_accounts + hpg_only_accounts
+
+    # 1. Close-only SHS holding + unrelated HPG volume row -> must remain eod_close_proxy.
+    unrelated_volume_prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+            {"date": "2026-12-11", "ticker": "HPG", "exchange": "HOSE", "close": 25.0, "volume": 1_000_000},
+        ]
+    )
+    snap_shs_only = build_call_list(as_of, shs_only_accounts, unrelated_volume_prices, policy, risk_cfg, desk_cfg)
+    assert snap_shs_only.data_mode == "eod_close_proxy"
+
+    # Conversely, when only HPG (with live volume) is held, unrelated close-only SHS does not downgrade it.
+    snap_hpg_only = build_call_list(as_of, hpg_only_accounts, unrelated_volume_prices, policy, risk_cfg, desk_cfg)
+    assert snap_hpg_only.data_mode == "full_market_live"
+
+    # 2. Mixed-source holdings (HPG live + SHS close-only) -> preserve eod_close_proxy.
+    snap_mixed_volume = build_call_list(as_of, mixed_accounts, unrelated_volume_prices, policy, risk_cfg, desk_cfg)
+    assert snap_mixed_volume.data_mode == "eod_close_proxy"
+
+    # 3. Historical prior-date volume for SHS does not label a close-only as_of observation as live.
+    stale_volume_prices = _prices_df(
+        [
+            {"date": "2026-12-10", "ticker": "SHS", "exchange": "HNX", "close": 19.0, "volume": 500_000},
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0, "volume": None},
+        ]
+    )
+    snap_stale_vol = build_call_list(as_of, shs_only_accounts, stale_volume_prices, policy, risk_cfg, desk_cfg)
+    assert snap_stale_vol.data_mode == "eod_close_proxy"
+
+    # 4. Row explicitly labelled eod_close_proxy preserves proxy label even with positive volume
+    #    and in a mixed-source book alongside full_market_live HPG.
+    explicit_proxy_prices = _prices_df(
+        [
+            {
+                "date": "2026-12-11",
+                "ticker": "SHS",
+                "exchange": "HNX",
+                "close": 20.0,
+                "volume": 500_000,
+                "data_mode": "eod_close_proxy",
+            },
+            {
+                "date": "2026-12-11",
+                "ticker": "HPG",
+                "exchange": "HOSE",
+                "close": 25.0,
+                "volume": 1_000_000,
+                "data_mode": "full_market_live",
+            },
+        ]
+    )
+    assert build_call_list(as_of, shs_only_accounts, explicit_proxy_prices, policy, risk_cfg, desk_cfg).data_mode == "eod_close_proxy"
+    assert build_call_list(as_of, mixed_accounts, explicit_proxy_prices, policy, risk_cfg, desk_cfg).data_mode == "eod_close_proxy"
+    assert build_call_list(as_of, hpg_only_accounts, explicit_proxy_prices, policy, risk_cfg, desk_cfg).data_mode == "full_market_live"
+
+
+def test_conflicting_data_mode_overrides_and_row_labels_are_rejected() -> None:
+    """Explicit data_mode overrides and row labels must not silently contradict observed provenance."""
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    policy = _make_policy(
+        [
+            ("HNX", "SHS", Decimal("50")),
+            ("HOSE", "HPG", Decimal("50")),
+        ],
+        as_of=as_of,
+    )
+    shs_accounts = [
+        {
+            "account_id": "ACC-SHS",
+            "loan_vnd": 300_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        }
+    ]
+    mixed_accounts = shs_accounts + [
+        {
+            "account_id": "ACC-HPG",
+            "loan_vnd": 300_000_000,
+            "positions": [{"ticker": "HPG", "exchange": "HOSE", "quantity": 40_000}],
+        }
+    ]
+
+    # 1. Explicit full_market_live override cannot override rows labelled eod_close_proxy.
+    proxy_labelled_prices = _prices_df(
+        [
+            {
+                "date": "2026-12-11",
+                "ticker": "SHS",
+                "exchange": "HNX",
+                "close": 20.0,
+                "volume": 500_000,
+                "data_mode": "eod_close_proxy",
+            }
+        ]
+    )
+    with pytest.raises(ValueError, match="data_mode"):
+        build_call_list(
+            as_of, shs_accounts, proxy_labelled_prices, policy, risk_cfg, desk_cfg, data_mode="full_market_live"
+        )
+    # Consistent proxy override succeeds.
+    assert (
+        build_call_list(
+            as_of, shs_accounts, proxy_labelled_prices, policy, risk_cfg, desk_cfg, data_mode="eod_close_proxy"
+        ).data_mode
+        == "eod_close_proxy"
+    )
+
+    # 2. Explicit full_market_live override cannot upgrade close-only holdings (even with unrelated HPG volume).
+    close_only_with_unrelated_vol = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+            {"date": "2026-12-11", "ticker": "HPG", "exchange": "HOSE", "close": 25.0, "volume": 1_000_000},
+        ]
+    )
+    with pytest.raises(ValueError, match="data_mode"):
+        build_call_list(
+            as_of, shs_accounts, close_only_with_unrelated_vol, policy, risk_cfg, desk_cfg, data_mode="full_market_live"
+        )
+    with pytest.raises(ValueError, match="data_mode"):
+        build_call_list(
+            as_of, mixed_accounts, close_only_with_unrelated_vol, policy, risk_cfg, desk_cfg, data_mode="full_market_live"
+        )
+
+    # 3. Explicit override contradicting explicit live row label is rejected.
+    live_labelled_prices = _prices_df(
+        [
+            {
+                "date": "2026-12-11",
+                "ticker": "SHS",
+                "exchange": "HNX",
+                "close": 20.0,
+                "volume": 500_000,
+                "data_mode": "full_market_live",
+            }
+        ]
+    )
+    with pytest.raises(ValueError, match="data_mode"):
+        build_call_list(
+            as_of, shs_accounts, live_labelled_prices, policy, risk_cfg, desk_cfg, data_mode="ohlcv_live"
+        )
+    with pytest.raises(ValueError, match="data_mode"):
+        build_call_list(
+            as_of, shs_accounts, live_labelled_prices, policy, risk_cfg, desk_cfg, data_mode="eod_close_proxy"
+        )
+    assert (
+        build_call_list(
+            as_of, shs_accounts, live_labelled_prices, policy, risk_cfg, desk_cfg, data_mode="full_market_live"
+        ).data_mode
+        == "full_market_live"
+    )
+
+    # 4. Conflicting non-proxy row labels across used holdings are rejected.
+    conflicting_live_rows = _prices_df(
+        [
+            {
+                "date": "2026-12-11",
+                "ticker": "SHS",
+                "exchange": "HNX",
+                "close": 20.0,
+                "volume": 500_000,
+                "data_mode": "ohlcv_live",
+            },
+            {
+                "date": "2026-12-11",
+                "ticker": "HPG",
+                "exchange": "HOSE",
+                "close": 25.0,
+                "volume": 1_000_000,
+                "data_mode": "full_market_live",
+            },
+        ]
+    )
+    with pytest.raises(ValueError, match="data_mode"):
+        build_call_list(as_of, mixed_accounts, conflicting_live_rows, policy, risk_cfg, desk_cfg)
+
+    # 5. Unlabelled live-volume rows accept consistent live or conservative proxy override,
+    #    while blank whitespace-only override is rejected.
+    unlabelled_live_prices = _prices_df(
+        [{"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0, "volume": 500_000}]
+    )
+    assert (
+        build_call_list(
+            as_of, shs_accounts, unlabelled_live_prices, policy, risk_cfg, desk_cfg, data_mode="ohlcv_live"
+        ).data_mode
+        == "ohlcv_live"
+    )
+    assert (
+        build_call_list(
+            as_of, shs_accounts, unlabelled_live_prices, policy, risk_cfg, desk_cfg, data_mode="eod_close_proxy"
+        ).data_mode
+        == "eod_close_proxy"
+    )
+    with pytest.raises(ValueError, match="data_mode"):
+        build_call_list(as_of, shs_accounts, unlabelled_live_prices, policy, risk_cfg, desk_cfg, data_mode="   ")

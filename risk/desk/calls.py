@@ -23,7 +23,8 @@ Conventions & invariants:
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import hashlib
@@ -45,6 +46,7 @@ from risk.desk.contracts import (
     LoanBookSourceKind,
     LtvBasis,
     PolicySnapshot,
+    VN_TIMEZONE,
     today_vn,
     validate_ticker,
 )
@@ -68,6 +70,8 @@ def _to_date(value: date | datetime | pd.Timestamp | str) -> date:
     if value is pd.NaT:
         raise ValueError("Invalid date value: NaT")
     if isinstance(value, pd.Timestamp):
+        if pd.isna(value):
+            raise ValueError("Invalid date value: NaT")
         if value.tzinfo is not None:
             return today_vn(value.to_pydatetime())
         return value.date()
@@ -80,14 +84,173 @@ def _to_date(value: date | datetime | pd.Timestamp | str) -> date:
     raw = str(value).strip()
     if not raw:
         raise ValueError(f"Invalid date value: {value!r}")
-    if "T" in raw or " " in raw:
+    if "T" in raw or "t" in raw or " " in raw or raw.endswith(("Z", "z")):
         try:
-            parsed_dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            parsed_dt = datetime.fromisoformat(raw.replace("Z", "+00:00").replace("z", "+00:00"))
         except ValueError:
             pass
         else:
             return today_vn(parsed_dt) if parsed_dt.tzinfo is not None else parsed_dt.date()
     return date.fromisoformat(raw)
+
+
+def _parse_vn_date_or_none(value: Any) -> date | None:
+    """Convert a single date/timestamp value to its ``Asia/Ho_Chi_Minh`` business date, or ``None``."""
+    if value is None or value is pd.NaT or isinstance(value, (bool, int, float)):
+        return None
+    if isinstance(value, pd.Timestamp):
+        if pd.isna(value):
+            return None
+        if value.tzinfo is not None:
+            return today_vn(value.to_pydatetime())
+        return value.date()
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            return today_vn(value)
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        try:
+            if "T" in raw or "t" in raw or " " in raw or "+" in raw or raw.endswith(("Z", "z")):
+                parsed_dt = datetime.fromisoformat(raw.replace("Z", "+00:00").replace("z", "+00:00"))
+                return today_vn(parsed_dt) if parsed_dt.tzinfo is not None else parsed_dt.date()
+            return date.fromisoformat(raw)
+        except ValueError:
+            pass
+        try:
+            ts = pd.Timestamp(raw)
+        except (ValueError, TypeError):
+            return None
+        if pd.isna(ts):
+            return None
+        if ts.tzinfo is not None:
+            return today_vn(ts.to_pydatetime())
+        return ts.date()
+    try:
+        ts = pd.Timestamp(value)
+    except (ValueError, TypeError):
+        return None
+    if pd.isna(ts):
+        return None
+    if ts.tzinfo is not None:
+        return today_vn(ts.to_pydatetime())
+    return ts.date()
+
+
+def _series_to_vn_dates(series: pd.Series) -> pd.Series:
+    """Convert a Series of dates or timestamps to ``Asia/Ho_Chi_Minh`` business dates (or ``None``)."""
+    if isinstance(series.dtype, pd.DatetimeTZDtype):
+        converted = series.dt.tz_convert(VN_TIMEZONE)
+        return converted.dt.date.where(converted.notna(), None)
+    if pd.api.types.is_datetime64_any_dtype(series.dtype):
+        return series.dt.date.where(series.notna(), None)
+
+    cache: dict[tuple[type, Any], date | None] = {}
+    parsed: list[date | None] = []
+    for val in series.tolist():
+        if val is None or val is pd.NaT or isinstance(val, (bool, int, float)):
+            parsed.append(None)
+            continue
+        cache_key = (type(val), val)
+        try:
+            hit = cache_key in cache
+        except TypeError:
+            parsed.append(_parse_vn_date_or_none(val))
+            continue
+        if hit:
+            parsed.append(cache[cache_key])
+        else:
+            res = _parse_vn_date_or_none(val)
+            cache[cache_key] = res
+            parsed.append(res)
+    return pd.Series(parsed, index=series.index, dtype=object)
+
+
+@dataclass(frozen=True)
+class _PriceObservation:
+    close: Decimal
+    data_mode: str
+    explicit_row_mode: str | None
+
+
+def _is_positive_finite(value: Any) -> bool:
+    if value is None or isinstance(value, bool):
+        return False
+    try:
+        fval = float(value)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(fval) and fval > 0.0
+
+
+def _resolve_observation_mode(
+    raw_row_mode: Any,
+    raw_volume: Any,
+    raw_value_vnd: Any,
+) -> tuple[str, str | None]:
+    """Return ``(resolved_mode, explicit_row_mode)`` for a single market observation row."""
+    explicit_row_mode: str | None = None
+    if raw_row_mode is not None and not isinstance(raw_row_mode, bool):
+        if not (isinstance(raw_row_mode, float) and math.isnan(raw_row_mode)) and not pd.isna(raw_row_mode):
+            cleaned = str(raw_row_mode).strip()
+            if cleaned:
+                explicit_row_mode = cleaned
+
+    if explicit_row_mode is not None:
+        return explicit_row_mode, explicit_row_mode
+    if _is_positive_finite(raw_value_vnd) or _is_positive_finite(raw_volume):
+        return "full_market_live", None
+    return "eod_close_proxy", None
+
+
+def _resolve_call_data_mode(
+    observations: Sequence[_PriceObservation],
+    *,
+    explicit_mode: str | None = None,
+) -> str:
+    """Resolve snapshot ``data_mode`` from the observations actually used and validate overrides."""
+    requested: str | None = None
+    if explicit_mode is not None:
+        requested = str(explicit_mode).strip()
+        if not requested:
+            raise ValueError("data_mode must be non-empty when explicitly provided")
+
+    if not observations:
+        observed = "eod_close_proxy"
+        explicit_row_modes: set[str] = set()
+    else:
+        row_modes = {obs.data_mode for obs in observations}
+        explicit_row_modes = {obs.explicit_row_mode for obs in observations if obs.explicit_row_mode is not None}
+        if "eod_close_proxy" in row_modes:
+            observed = "eod_close_proxy"
+        elif len(row_modes) > 1:
+            raise ValueError(
+                f"Conflicting data_mode labels across used price observations: {sorted(row_modes)}"
+            )
+        else:
+            observed = next(iter(row_modes))
+
+    if requested is None:
+        return observed
+
+    if observed == "eod_close_proxy":
+        if requested != "eod_close_proxy":
+            raise ValueError(
+                f"Explicit data_mode {requested!r} contradicts used price observations "
+                "resolved as 'eod_close_proxy'"
+            )
+        return "eod_close_proxy"
+
+    if explicit_row_modes and requested not in explicit_row_modes:
+        raise ValueError(
+            f"Explicit data_mode {requested!r} contradicts used observation data_mode "
+            f"{sorted(explicit_row_modes)}"
+        )
+    return requested
 
 
 def _normalize_exchange(value: Any) -> str:
@@ -177,56 +340,93 @@ def _detect_call_data_mode(
     as_of: date,
     explicit_mode: str | None = None,
 ) -> str:
-    """Detect actual market data mode strictly from price rows dated ``<= as_of``."""
-    if explicit_mode is not None and str(explicit_mode).strip():
-        return str(explicit_mode).strip()
+    """Detect actual market data mode strictly from price rows dated ``<= as_of`` (VN time)."""
+    as_of_d = _to_date(as_of)
     if prices is None or prices.empty:
-        return "eod_close_proxy"
+        return _resolve_call_data_mode((), explicit_mode=explicit_mode)
 
     if "date" not in prices.columns:
         raise ValueError("prices DataFrame must contain a 'date' column")
+
     work = prices.reset_index(drop=True)
-    parsed_dates = pd.to_datetime(work["date"], errors="coerce")
-    valid_mask = parsed_dates.notna()
-    df = work.loc[valid_mask]
+    vn_dates = _series_to_vn_dates(work["date"])
+    valid_mask = vn_dates.notna()
+    df = work.loc[valid_mask].copy()
     if df.empty:
-        return "eod_close_proxy"
-    df = df.loc[parsed_dates.loc[valid_mask].dt.date <= as_of]
+        return _resolve_call_data_mode((), explicit_mode=explicit_mode)
+    df["_parsed_date"] = vn_dates.loc[valid_mask]
+    df = df.loc[df["_parsed_date"] <= as_of_d].copy()
     if df.empty:
-        return "eod_close_proxy"
+        return _resolve_call_data_mode((), explicit_mode=explicit_mode)
 
     if "ticker" in df.columns:
         tickers = df["ticker"].astype(str).str.strip().str.upper()
-        df = df.loc[~tickers.isin(set(INDEX_TICKERS))]
+        df = df.loc[~tickers.isin(set(INDEX_TICKERS))].copy()
     if df.empty:
-        return "eod_close_proxy"
+        return _resolve_call_data_mode((), explicit_mode=explicit_mode)
 
-    if "data_mode" in df.columns:
-        modes = [str(m).strip() for m in df["data_mode"].dropna().tolist() if str(m).strip()]
-        if modes:
-            if "eod_close_proxy" in modes:
-                return "eod_close_proxy"
-            return modes[-1]
+    if "close" in df.columns:
+        close_num = pd.to_numeric(df["close"], errors="coerce")
+        df = df.loc[close_num.notna() & (close_num > 0)].copy()
+        if df.empty:
+            return _resolve_call_data_mode((), explicit_mode=explicit_mode)
 
-    has_val = "value_vnd" in df.columns and pd.to_numeric(df["value_vnd"], errors="coerce").dropna().gt(0).any()
-    has_vol = "volume" in df.columns and pd.to_numeric(df["volume"], errors="coerce").dropna().gt(0).any()
-    if has_val or has_vol:
-        return "full_market_live"
-    return "eod_close_proxy"
+    df = df.sort_values("_parsed_date", kind="mergesort")
+    has_mode = "data_mode" in df.columns
+    has_vol = "volume" in df.columns
+    has_val = "value_vnd" in df.columns
+    has_ticker = "ticker" in df.columns
+    has_exchange = "exchange" in df.columns
+
+    vol_vals = pd.to_numeric(df["volume"], errors="coerce").tolist() if has_vol else [None] * len(df)
+    val_vals = pd.to_numeric(df["value_vnd"], errors="coerce").tolist() if has_val else [None] * len(df)
+    mode_vals = df["data_mode"].tolist() if has_mode else [None] * len(df)
+
+    if not has_ticker:
+        observations = [
+            _PriceObservation(close=_DEC_1, data_mode=obs_mode, explicit_row_mode=exp_mode)
+            for raw_mode, raw_vol, raw_val in zip(mode_vals, vol_vals, val_vals)
+            for obs_mode, exp_mode in [_resolve_observation_mode(raw_mode, raw_vol, raw_val)]
+        ]
+        return _resolve_call_data_mode(observations, explicit_mode=explicit_mode)
+
+    latest_by_key: dict[tuple[str | None, str], _PriceObservation] = {}
+    tickers_iter = df["ticker"].tolist()
+    exchanges_iter = df["exchange"].tolist() if has_exchange else [None] * len(df)
+    for raw_tk, raw_ex, raw_mode, raw_vol, raw_val in zip(
+        tickers_iter, exchanges_iter, mode_vals, vol_vals, val_vals
+    ):
+        if raw_tk is None or pd.isna(raw_tk):
+            continue
+        tk = validate_ticker(str(raw_tk))
+        ex_key: str | None = None
+        if has_exchange and raw_ex is not None and not pd.isna(raw_ex) and str(raw_ex).strip():
+            try:
+                ex_key = _normalize_exchange(raw_ex)
+            except ValueError:
+                ex_key = None
+        obs_mode, exp_mode = _resolve_observation_mode(raw_mode, raw_vol, raw_val)
+        latest_by_key[(ex_key, tk)] = _PriceObservation(
+            close=_DEC_1,
+            data_mode=obs_mode,
+            explicit_row_mode=exp_mode,
+        )
+    return _resolve_call_data_mode(list(latest_by_key.values()), explicit_mode=explicit_mode)
 
 
-def _extract_raw_close_prices(
+def _extract_price_observations(
     prices: pd.DataFrame | None,
     as_of: date,
-) -> tuple[dict[tuple[str, str], Decimal], dict[str, Decimal], dict[str, str]]:
-    """Extract latest causal raw ``close`` (thousand VND) per ticker strictly for ``date <= as_of``.
+) -> tuple[dict[tuple[str, str], _PriceObservation], dict[str, _PriceObservation], dict[str, str]]:
+    """Extract latest causal raw ``close`` and provenance per ticker strictly for VN ``date <= as_of``.
 
     Requires an explicit ``date`` column for non-empty inputs; undated prices are rejected.
+    Aware timestamps are converted to ``Asia/Ho_Chi_Minh`` before applying the business-date cutoff.
     Never reads ``adj_close`` and never looks past ``as_of``. Non-finite or non-positive closes
     are ignored so unpriced tickers remain missing rather than coerced to zero.
     """
-    by_exch_ticker: dict[tuple[str, str], Decimal] = {}
-    by_ticker: dict[str, Decimal] = {}
+    by_exch_ticker: dict[tuple[str, str], _PriceObservation] = {}
+    by_ticker: dict[str, _PriceObservation] = {}
     exch_by_ticker: dict[str, str] = {}
 
     if prices is None or prices.empty:
@@ -235,19 +435,29 @@ def _extract_raw_close_prices(
     if not {"date", "ticker", "close"}.issubset(prices.columns):
         raise ValueError("prices DataFrame must contain 'date', 'ticker' and 'close' columns")
 
+    as_of_d = _to_date(as_of)
     cols = ["date", "ticker", "close"]
     has_exchange = "exchange" in prices.columns
+    has_mode = "data_mode" in prices.columns
+    has_vol = "volume" in prices.columns
+    has_val = "value_vnd" in prices.columns
     if has_exchange:
         cols.append("exchange")
+    if has_mode:
+        cols.append("data_mode")
+    if has_vol:
+        cols.append("volume")
+    if has_val:
+        cols.append("value_vnd")
 
     df = prices[cols].reset_index(drop=True)
-    parsed_dates = pd.to_datetime(df["date"], errors="coerce")
-    valid_mask = parsed_dates.notna()
+    vn_dates = _series_to_vn_dates(df["date"])
+    valid_mask = vn_dates.notna()
     df = df.loc[valid_mask].copy()
     if df.empty:
         return by_exch_ticker, by_ticker, exch_by_ticker
-    df["_parsed_date"] = parsed_dates.loc[valid_mask].dt.date
-    df = df.loc[df["_parsed_date"] <= as_of].copy()
+    df["_parsed_date"] = vn_dates.loc[valid_mask]
+    df = df.loc[df["_parsed_date"] <= as_of_d].copy()
     if df.empty:
         return by_exch_ticker, by_ticker, exch_by_ticker
     df = df.sort_values("_parsed_date", kind="mergesort")
@@ -261,22 +471,42 @@ def _extract_raw_close_prices(
     tickers_iter = df["ticker"].tolist()
     closes_iter = df["close_num"].tolist()
     exchanges_iter = df["exchange"].tolist() if has_exchange else [None] * len(df)
+    modes_iter = df["data_mode"].tolist() if has_mode else [None] * len(df)
+    vols_iter = pd.to_numeric(df["volume"], errors="coerce").tolist() if has_vol else [None] * len(df)
+    vals_iter = pd.to_numeric(df["value_vnd"], errors="coerce").tolist() if has_val else [None] * len(df)
 
-    for raw_tk, raw_close, raw_ex in zip(tickers_iter, closes_iter, exchanges_iter):
-        if raw_tk is None or not math.isfinite(float(raw_close)) or float(raw_close) <= 0.0:
+    for raw_tk, raw_close, raw_ex, raw_mode, raw_vol, raw_val in zip(
+        tickers_iter, closes_iter, exchanges_iter, modes_iter, vols_iter, vals_iter
+    ):
+        if raw_tk is None or pd.isna(raw_tk) or not math.isfinite(float(raw_close)) or float(raw_close) <= 0.0:
             continue
         tk = validate_ticker(str(raw_tk))
         close_dec = Decimal(str(float(raw_close)))
-        by_ticker[tk] = close_dec
-        if has_exchange and raw_ex is not None and str(raw_ex).strip():
+        obs_mode, exp_mode = _resolve_observation_mode(raw_mode, raw_vol, raw_val)
+        obs = _PriceObservation(close=close_dec, data_mode=obs_mode, explicit_row_mode=exp_mode)
+        by_ticker[tk] = obs
+        if has_exchange and raw_ex is not None and not pd.isna(raw_ex) and str(raw_ex).strip():
             try:
                 ex = _normalize_exchange(raw_ex)
             except ValueError:
                 continue
-            by_exch_ticker[(ex, tk)] = close_dec
+            by_exch_ticker[(ex, tk)] = obs
             exch_by_ticker[tk] = ex
 
     return by_exch_ticker, by_ticker, exch_by_ticker
+
+
+def _extract_raw_close_prices(
+    prices: pd.DataFrame | None,
+    as_of: date,
+) -> tuple[dict[tuple[str, str], Decimal], dict[str, Decimal], dict[str, str]]:
+    """Extract latest causal raw ``close`` (thousand VND) per ticker strictly for VN ``date <= as_of``."""
+    obs_by_exch_tk, obs_by_tk, exch_by_ticker = _extract_price_observations(prices, as_of)
+    return (
+        {k: v.close for k, v in obs_by_exch_tk.items()},
+        {k: v.close for k, v in obs_by_tk.items()},
+        exch_by_ticker,
+    )
 
 
 def freeze_synthetic_loan_book(
@@ -509,8 +739,7 @@ def build_call_list(
         policy_ratio_by_tk[item.ticker] = item.ratio_pct
         policy_exch_by_tk[item.ticker] = item.exchange
 
-    price_by_exch_tk, price_by_tk, price_exch_by_tk = _extract_raw_close_prices(prices, as_of_d)
-    resolved_data_mode = _detect_call_data_mode(prices, as_of_d, explicit_mode=data_mode)
+    obs_by_exch_tk, obs_by_tk, price_exch_by_tk = _extract_price_observations(prices, as_of_d)
 
     # Precompute exchange floor-drop shock (%) and floor-drop map once for all accounts.
     shock_pct_by_exch_dec: dict[str, Decimal] = {
@@ -522,6 +751,7 @@ def build_call_list(
     }
 
     rows: list[CallRow] = []
+    used_observations: list[_PriceObservation] = []
     for acc in accounts:
         account_id = str(acc.get("account_id", "")).strip()
         if not account_id:
@@ -553,8 +783,8 @@ def build_call_list(
                     f"Position for {tk} requires frozen 'quantity'; "
                     "use freeze_synthetic_loan_book with dated base prices for synthetic books"
                 )
-            close_thousand = price_by_exch_tk.get((ex, tk)) or price_by_tk.get(tk)
-            if close_thousand is None or bool(pos.get("base_price_missing")):
+            obs = obs_by_exch_tk.get((ex, tk)) or obs_by_tk.get(tk)
+            if obs is None or bool(pos.get("base_price_missing")):
                 missing_tickers.append(tk)
                 continue
 
@@ -565,13 +795,14 @@ def build_call_list(
             qty_dec = _to_finite_decimal(raw_qty, f"quantity({tk})")
             if qty_dec < _DEC_0:
                 raise ValueError(f"Negative quantity for {tk}: {qty_dec}")
-            mv_vnd = qty_dec * close_thousand * _DEC_THOUSAND
+            mv_vnd = qty_dec * obs.close * _DEC_THOUSAND
 
             if ex not in price_bands_dec:
                 raise ValueError(f"Exchange {ex!r} for ticker {tk} is not configured in risk_cfg['price_bands']")
 
             approved_ratio = policy_ratio_by_exch_tk.get((ex, tk), policy_ratio_by_tk.get(tk, _DEC_0))
             priced_positions.append((tk, ex, sec, mv_vnd, approved_ratio))
+            used_observations.append(obs)
 
         if missing_tickers:
             # Never fabricate missing prices or allow an unpriced account to appear OK.
@@ -689,6 +920,8 @@ def build_call_list(
                 missing_tickers=[],
             )
         )
+
+    resolved_data_mode = _resolve_call_data_mode(used_observations, explicit_mode=data_mode)
 
     rows.sort(key=_call_row_sort_key)
 
