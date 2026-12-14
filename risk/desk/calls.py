@@ -288,6 +288,61 @@ def _canonical_sha256(payload: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def compute_call_snapshot_content_hash(
+    *,
+    workspace_id: UUID | str,
+    as_of: date | str,
+    policy_id: UUID | str,
+    policy_version: int,
+    ltv_basis: LtvBasis | str,
+    stress_sessions: int,
+    data_mode: str,
+    rows: Sequence[CallRow | Mapping[str, Any]],
+) -> str:
+    """Compute the canonical SHA-256 content fingerprint of a ``CallSnapshot``."""
+    as_of_str = as_of.isoformat() if isinstance(as_of, date) else _to_date(as_of).isoformat()
+    basis_str = ltv_basis.value if isinstance(ltv_basis, LtvBasis) else LtvBasis(str(ltv_basis).strip()).value
+    if isinstance(policy_version, bool) or not isinstance(policy_version, int) or policy_version < 1:
+        raise ValueError(f"policy_version must be an integer >= 1, got {policy_version!r}")
+    if isinstance(stress_sessions, bool) or not isinstance(stress_sessions, int) or stress_sessions < 1:
+        raise ValueError(f"stress_sessions must be an integer >= 1, got {stress_sessions!r}")
+    normalized_rows = [
+        (r if isinstance(r, CallRow) else CallRow.model_validate(r)).model_dump(mode="json")
+        for r in rows
+    ]
+    return _canonical_sha256(
+        {
+            "workspace_id": str(workspace_id),
+            "as_of": as_of_str,
+            "policy_id": str(policy_id),
+            "policy_version": policy_version,
+            "ltv_basis": basis_str,
+            "stress_sessions": stress_sessions,
+            "data_mode": str(data_mode),
+            "rows": normalized_rows,
+        }
+    )
+
+
+def verify_call_snapshot_content_hash(
+    snapshot: CallSnapshot,
+    *,
+    policy_version: int,
+) -> bool:
+    """Return True iff ``snapshot.content_hash`` matches recomputing its canonical fingerprint."""
+    expected = compute_call_snapshot_content_hash(
+        workspace_id=snapshot.workspace_id,
+        as_of=snapshot.as_of,
+        policy_id=snapshot.policy_id,
+        policy_version=policy_version,
+        ltv_basis=snapshot.ltv_basis,
+        stress_sessions=snapshot.stress_sessions,
+        data_mode=snapshot.data_mode,
+        rows=snapshot.rows,
+    )
+    return snapshot.content_hash == expected
+
+
 def _extract_calls_config(desk_cfg: Mapping[str, Any] | None) -> tuple[LtvBasis, int]:
     cfg = desk_cfg if desk_cfg is not None else load_desk_workflow_config()
     sub = cfg.get("calls") if isinstance(cfg.get("calls"), Mapping) else cfg
@@ -979,17 +1034,15 @@ def build_call_list(
 
     rows.sort(key=_call_row_sort_key)
 
-    content_hash = _canonical_sha256(
-        {
-            "workspace_id": str(policy.version.workspace_id),
-            "as_of": as_of_d.isoformat(),
-            "policy_id": str(policy.version.id),
-            "policy_version": policy.version.version,
-            "ltv_basis": ltv_basis.value,
-            "stress_sessions": stress_sessions,
-            "data_mode": resolved_data_mode,
-            "rows": [r.model_dump(mode="json") for r in rows],
-        }
+    content_hash = compute_call_snapshot_content_hash(
+        workspace_id=policy.version.workspace_id,
+        as_of=as_of_d,
+        policy_id=policy.version.id,
+        policy_version=policy.version.version,
+        ltv_basis=ltv_basis,
+        stress_sessions=stress_sessions,
+        data_mode=resolved_data_mode,
+        rows=rows,
     )
 
     ws_id = policy.version.workspace_id
@@ -1035,5 +1088,8 @@ def build_call_list(
         data_mode=resolved_data_mode,
         rows=rows,
         content_hash=content_hash,
+        ltv_basis=ltv_basis,
+        stress_sessions=stress_sessions,
+        source_content_hash=None,
         created_at=created_at,
     )

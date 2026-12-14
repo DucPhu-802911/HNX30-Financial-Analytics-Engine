@@ -955,3 +955,403 @@ def test_pg_concurrent_claim_and_rotation_no_deadlock(desk_pg_db: str) -> None:
                 assert st == "failed"
                 assert "nightly demo rotation" in (err_txt or "").lower()
             conn.commit()
+
+
+def test_rotation_recomputes_cloned_snapshot_hash_and_preserves_source_provenance() -> None:
+    """MEDIUM regression: rotation must recompute cloned call_snapshot content_hash and retain source_content_hash."""
+    from datetime import date
+    from decimal import Decimal
+    import pandas as pd
+    from risk.desk.calls import (
+        build_call_list,
+        compute_call_snapshot_content_hash,
+        verify_call_snapshot_content_hash,
+    )
+    from risk.desk.contracts import (
+        CallSnapshot,
+        LtvBasis,
+        PolicyItem,
+        PolicySnapshot,
+        PolicySourceKind,
+        PolicyVersion,
+    )
+    from tests.desk.conftest import SCHEMA_SQL_PATH
+
+    lifecycle_path = REPO_ROOT / "supabase" / "migrations" / "20261216_desk_lifecycle.sql"
+
+    # 1. Both lifecycle migration and schema.sql must persist call calculation params + provenance
+    #    and recompute content_hash in desk_rotate_demo instead of blindly copying v_sys_snap.content_hash.
+    for label, path in (("lifecycle migration", lifecycle_path), ("schema.sql", SCHEMA_SQL_PATH)):
+        sql_text = path.read_text(encoding="utf-8")
+        rotate_fn = sql_text.split("create or replace function public.desk_rotate_demo(")[1].split(
+            "create or replace function public.desk_purge_retired_demo("
+        )[0].lower()
+        assert "desk_call_snapshot_content_hash(" in rotate_fn, (
+            f"{label}: desk_rotate_demo must recompute cloned call_snapshots.content_hash"
+        )
+        assert "source_content_hash" in rotate_fn, (
+            f"{label}: desk_rotate_demo must retain v_sys_snap.content_hash separately as source_content_hash"
+        )
+        assert "v_sys_snap.ltv_basis" in rotate_fn and "v_sys_snap.stress_sessions" in rotate_fn, (
+            f"{label}: desk_rotate_demo must pass original ltv_basis and stress_sessions into hash recomputation"
+        )
+        assert "source_call_snapshot_hash" in rotate_fn and "cloned_call_snapshot_hash" in rotate_fn, (
+            f"{label}: workspace_rotated_from_system audit event must record source and cloned snapshot hashes"
+        )
+
+    # 2. Pure-Python verification: copying system content_hash onto a cloned workspace/policy fails verification,
+    #    while recomputing with cloned identifiers + original calculation parameters matches build_call_list!
+    as_of = date(2026, 12, 11)
+    sys_ws_id = uuid.uuid4()
+    sys_pol_id = uuid.uuid4()
+    demo_ws_id = uuid.uuid4()
+    demo_pol_id = uuid.uuid4()
+    book_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    approved_at = datetime(2026, 12, 11, 0, 0, 0, tzinfo=timezone.utc)
+
+    prices = pd.DataFrame(
+        [
+            {"date": "2026-12-11", "ticker": "AAA", "exchange": "HOSE", "close": 20.0, "volume": 500_000, "value_vnd": 10_000_000_000.0},
+            {"date": "2026-12-11", "ticker": "BBB", "exchange": "HOSE", "close": 10.0, "volume": 500_000, "value_vnd": 5_000_000_000.0},
+        ]
+    )
+    accounts = [
+        # Normal breached account
+        {
+            "account_id": "ACC-CLONE-1",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 340_000_000,
+            "cash_vnd": 0,
+            "positions": [{"ticker": "AAA", "exchange": "HOSE", "quantity": 50_000}],
+        },
+        # Very small LTV (< 1e-4 -> scientific notation in Python json.dumps)
+        {
+            "account_id": "ACC-CLONE-TINY",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 10_000,
+            "cash_vnd": 200_000_000,
+            "positions": [{"ticker": "AAA", "exchange": "HOSE", "quantity": 0}],
+        },
+        # Zero-loan account (0.0 LTV)
+        {
+            "account_id": "ACC-CLONE-ZERO",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 0,
+            "cash_vnd": 100_000_000,
+            "positions": [{"ticker": "BBB", "exchange": "HOSE", "quantity": 10_000}],
+        },
+        # DATA_MISSING account (null LTVs + missing_tickers)
+        {
+            "account_id": "ACC-CLONE-MISS",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 50_000_000,
+            "cash_vnd": 0,
+            "positions": [{"ticker": "ZZZ", "exchange": "HNX", "quantity": 1_000}],
+        },
+    ]
+
+    risk_cfg = {
+        "stress_test": {"call_ltv": 0.70, "force_sell_ltv": 0.85},
+        "price_bands": {"HOSE": 0.07, "HNX": 0.10, "UPCoM": 0.15},
+    }
+    # Custom non-default calculation parameter: stress_sessions=2.
+    desk_cfg = {"calls": {"ltv_basis": "approved_collateral", "stress_sessions": 2}}
+
+    sys_policy = PolicySnapshot(
+        version=PolicyVersion(
+            workspace_id=sys_ws_id,
+            id=sys_pol_id,
+            version=2,
+            parent_id=None,
+            batch_id=uuid.uuid4(),
+            as_of=as_of,
+            approved_by=uuid.uuid4(),
+            approved_at=approved_at,
+            source_kind=PolicySourceKind.APPROVED_BATCH,
+        ),
+        items=(
+            PolicyItem(workspace_id=sys_ws_id, policy_id=sys_pol_id, exchange="HOSE", ticker="AAA", ratio_pct=Decimal("40.00")),
+            PolicyItem(workspace_id=sys_ws_id, policy_id=sys_pol_id, exchange="HOSE", ticker="BBB", ratio_pct=Decimal("50.00")),
+        ),
+    )
+    sys_snap = build_call_list(as_of, accounts, prices, sys_policy, risk_cfg, desk_cfg, book_id=book_id, run_id=run_id)
+    assert sys_snap.ltv_basis == LtvBasis.APPROVED_COLLATERAL
+    assert sys_snap.stress_sessions == 2
+    assert sys_snap.source_content_hash is None
+    assert verify_call_snapshot_content_hash(sys_snap, policy_version=2) is True
+
+    # Copying system content_hash onto cloned workspace/policy (version=1) MUST fail verification!
+    bad_clone = CallSnapshot(
+        workspace_id=demo_ws_id,
+        id=uuid.uuid4(),
+        as_of=sys_snap.as_of,
+        policy_id=demo_pol_id,
+        book_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
+        data_mode=sys_snap.data_mode,
+        rows=sys_snap.rows,
+        content_hash=sys_snap.content_hash,
+        ltv_basis=sys_snap.ltv_basis,
+        stress_sessions=sys_snap.stress_sessions,
+        source_content_hash=sys_snap.content_hash,
+    )
+    assert verify_call_snapshot_content_hash(bad_clone, policy_version=1) is False
+
+    # Recomputing hash with cloned identifiers + original calculation parameters matches full build_call_list!
+    cloned_policy = PolicySnapshot(
+        version=PolicyVersion(
+            workspace_id=demo_ws_id,
+            id=demo_pol_id,
+            version=1,
+            parent_id=None,
+            batch_id=None,
+            as_of=as_of,
+            approved_by=None,
+            approved_at=approved_at,
+            source_kind=PolicySourceKind.CLONED_SYSTEM,
+        ),
+        items=(
+            PolicyItem(workspace_id=demo_ws_id, policy_id=demo_pol_id, exchange="HOSE", ticker="AAA", ratio_pct=Decimal("40.00")),
+            PolicyItem(workspace_id=demo_ws_id, policy_id=demo_pol_id, exchange="HOSE", ticker="BBB", ratio_pct=Decimal("50.00")),
+        ),
+    )
+    recomputed = build_call_list(as_of, accounts, prices, cloned_policy, risk_cfg, desk_cfg)
+    recomputed_hash = compute_call_snapshot_content_hash(
+        workspace_id=demo_ws_id,
+        as_of=sys_snap.as_of,
+        policy_id=demo_pol_id,
+        policy_version=1,
+        ltv_basis=sys_snap.ltv_basis,
+        stress_sessions=sys_snap.stress_sessions,
+        data_mode=sys_snap.data_mode,
+        rows=sys_snap.rows,
+    )
+    assert recomputed_hash == recomputed.content_hash
+    assert recomputed_hash != sys_snap.content_hash
+    valid_clone = bad_clone.model_copy(update={"content_hash": recomputed_hash})
+    assert verify_call_snapshot_content_hash(valid_clone, policy_version=1) is True
+    assert valid_clone.source_content_hash == sys_snap.content_hash
+
+
+def test_pg_rotation_cloned_snapshot_hash_verifies_against_recomputed_call_list(desk_pg_db: str) -> None:
+    """MEDIUM PG regression: desk_rotate_demo recomputes cloned call_snapshots.content_hash matching Python build_call_list."""
+    from datetime import date
+    from decimal import Decimal
+    import pandas as pd
+    import psycopg
+    from psycopg.rows import dict_row
+    from risk.desk.calls import build_call_list, verify_call_snapshot_content_hash
+    from risk.desk.contracts import (
+        CallSnapshot,
+        LtvBasis,
+        PolicyItem,
+        PolicySnapshot,
+        PolicySourceKind,
+        PolicyVersion,
+    )
+    from scripts.reset_desk_sandbox import rotate_demo_workspace
+
+    as_of = date(2026, 12, 11)
+    rot_time = datetime(2026, 12, 13, 17, 17, 0, tzinfo=timezone.utc)
+    sys_ws = uuid.uuid4()
+    sys_run_id = uuid.uuid4()
+    sys_pol_v1_id = uuid.uuid4()
+    sys_pol_v2_id = uuid.uuid4()
+    sys_batch_id = uuid.uuid4()
+    sys_book_id = uuid.uuid4()
+    maker_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    approved_at = datetime(2026, 12, 11, 0, 0, 0, tzinfo=timezone.utc)
+
+    prices = pd.DataFrame(
+        [
+            {"date": "2026-12-11", "ticker": "AAA", "exchange": "HOSE", "close": 20.0, "volume": 500_000, "value_vnd": 10_000_000_000.0},
+            {"date": "2026-12-11", "ticker": "BBB", "exchange": "HOSE", "close": 10.0, "volume": 500_000, "value_vnd": 5_000_000_000.0},
+        ]
+    )
+    accounts = [
+        {
+            "account_id": "ACC-PG-CLONE-1",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 340_000_000,
+            "cash_vnd": 0,
+            "positions": [{"ticker": "AAA", "exchange": "HOSE", "quantity": 50_000}],
+        },
+        {
+            "account_id": "ACC-PG-TINY",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 10_000,
+            "cash_vnd": 200_000_000,
+            "positions": [{"ticker": "AAA", "exchange": "HOSE", "quantity": 0}],
+        },
+        {
+            "account_id": "ACC-PG-ZERO",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 0,
+            "cash_vnd": 100_000_000,
+            "positions": [{"ticker": "BBB", "exchange": "HOSE", "quantity": 10_000}],
+        },
+        {
+            "account_id": "ACC-PG-MISS",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 50_000_000,
+            "cash_vnd": 0,
+            "positions": [{"ticker": "ZZZ", "exchange": "HNX", "quantity": 1_000}],
+        },
+    ]
+    risk_cfg = {
+        "stress_test": {"call_ltv": 0.70, "force_sell_ltv": 0.85},
+        "price_bands": {"HOSE": 0.07, "HNX": 0.10, "UPCoM": 0.15},
+    }
+    # Use non-default stress_sessions=2 to verify original calculation parameters are retained and hashed!
+    desk_cfg = {"calls": {"ltv_basis": "approved_collateral", "stress_sessions": 2}}
+
+    sys_policy = PolicySnapshot(
+        version=PolicyVersion(
+            workspace_id=sys_ws,
+            id=sys_pol_v2_id,
+            version=2,
+            parent_id=sys_pol_v1_id,
+            batch_id=sys_batch_id,
+            as_of=as_of,
+            approved_by=checker_id,
+            approved_at=approved_at,
+            source_kind=PolicySourceKind.APPROVED_BATCH,
+        ),
+        items=(
+            PolicyItem(workspace_id=sys_ws, policy_id=sys_pol_v2_id, exchange="HOSE", ticker="AAA", ratio_pct=Decimal("40.00")),
+            PolicyItem(workspace_id=sys_ws, policy_id=sys_pol_v2_id, exchange="HOSE", ticker="BBB", ratio_pct=Decimal("50.00")),
+        ),
+    )
+    sys_snap = build_call_list(
+        as_of, accounts, prices, sys_policy, risk_cfg, desk_cfg, book_id=sys_book_id, run_id=sys_run_id
+    )
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'system', 1)", (sys_ws,))
+            cur.execute(
+                """
+                INSERT INTO public.desk_runs
+                    (workspace_id, id, as_of, input_hash, evidence, data_mode, model_version, config_hash)
+                VALUES (%s, %s, %s, 'sys-clone-hash-1', '{}'::jsonb, 'full_market_live', 'v1', 'cfg-1')
+                """,
+                (sys_ws, sys_run_id, as_of),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.policy_versions
+                    (workspace_id, id, version, as_of, approved_at, source_kind)
+                VALUES (%s, %s, 1, %s, %s, 'bootstrap')
+                """,
+                (sys_ws, sys_pol_v1_id, as_of, approved_at),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.batches
+                    (workspace_id, id, maker_id, base_policy_id, run_id, revision, status, checker_id)
+                VALUES (%s, %s, %s, %s, %s, 2, 'approved', %s)
+                """,
+                (sys_ws, sys_batch_id, maker_id, sys_pol_v1_id, sys_run_id, checker_id),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.policy_versions
+                    (workspace_id, id, version, parent_id, batch_id, as_of, approved_by, approved_at, source_kind)
+                VALUES (%s, %s, 2, %s, %s, %s, %s, %s, 'approved_batch')
+                """,
+                (sys_ws, sys_pol_v2_id, sys_pol_v1_id, sys_batch_id, as_of, checker_id, approved_at),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.policy_items (workspace_id, policy_id, exchange, ticker, ratio_pct)
+                VALUES (%s, %s, 'HOSE', 'AAA', 40.00), (%s, %s, 'HOSE', 'BBB', 50.00)
+                """,
+                (sys_ws, sys_pol_v2_id, sys_ws, sys_pol_v2_id),
+            )
+            cur.execute(
+                "UPDATE public.workspaces SET current_policy_id = %s, source_run_id = %s WHERE id = %s",
+                (sys_pol_v2_id, sys_run_id, sys_ws),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.loan_books
+                    (workspace_id, id, as_of, source_kind, seed, accounts, content_hash)
+                VALUES (%s, %s, %s, 'synthetic', 42, %s::jsonb, 'book-clone-hash-1')
+                """,
+                (sys_ws, sys_book_id, as_of, json.dumps(accounts)),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.call_snapshots
+                    (workspace_id, id, as_of, policy_id, book_id, run_id, data_mode, rows, content_hash, ltv_basis, stress_sessions)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)
+                """,
+                (
+                    sys_ws,
+                    sys_snap.id,
+                    as_of,
+                    sys_pol_v2_id,
+                    sys_book_id,
+                    sys_run_id,
+                    sys_snap.data_mode,
+                    json.dumps([r.model_dump(mode="json") for r in sys_snap.rows]),
+                    sys_snap.content_hash,
+                    sys_snap.ltv_basis.value,
+                    sys_snap.stress_sessions,
+                ),
+            )
+        conn.commit()
+
+    rot_res = rotate_demo_workspace(rot_time, database_url=desk_pg_db, prebuild_call_export=True)
+    new_ws_id = uuid.UUID(rot_res["active_workspace_id"])
+
+    with psycopg.connect(desk_pg_db, autocommit=False, row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM public.policy_versions WHERE workspace_id = %s", (new_ws_id,))
+            cloned_pv = PolicyVersion.model_validate(cur.fetchone())
+            cur.execute(
+                "SELECT * FROM public.policy_items WHERE workspace_id = %s AND policy_id = %s ORDER BY ticker",
+                (new_ws_id, cloned_pv.id),
+            )
+            cloned_items = tuple(PolicyItem.model_validate(r) for r in cur.fetchall())
+            cur.execute("SELECT * FROM public.call_snapshots WHERE workspace_id = %s", (new_ws_id,))
+            cloned_snap = CallSnapshot.model_validate(cur.fetchone())
+            cur.execute(
+                """
+                SELECT after_state FROM public.audit_log
+                WHERE workspace_id = %s AND action = 'workspace_rotated_from_system'
+                """,
+                (new_ws_id,),
+            )
+            rot_audit = cur.fetchone()["after_state"]
+        conn.commit()
+
+    assert cloned_pv.version == 1
+    assert cloned_pv.source_kind == PolicySourceKind.CLONED_SYSTEM
+    assert cloned_snap.workspace_id == new_ws_id
+    assert cloned_snap.policy_id == cloned_pv.id
+    assert cloned_snap.ltv_basis == LtvBasis.APPROVED_COLLATERAL
+    assert cloned_snap.stress_sessions == 2
+    assert cloned_snap.content_hash != sys_snap.content_hash
+    assert cloned_snap.source_content_hash == sys_snap.content_hash
+    assert verify_call_snapshot_content_hash(cloned_snap, policy_version=cloned_pv.version) is True
+
+    # Recompute from scratch using Python build_call_list with the cloned identifiers + original calculation params.
+    cloned_policy = PolicySnapshot(version=cloned_pv, items=cloned_items)
+    recomputed = build_call_list(
+        as_of,
+        accounts,
+        prices,
+        cloned_policy,
+        risk_cfg,
+        desk_cfg,
+        book_id=cloned_snap.book_id,
+        run_id=cloned_snap.run_id,
+    )
+    assert cloned_snap.content_hash == recomputed.content_hash
+    assert rot_audit["source_call_snapshot_id"] == str(sys_snap.id)
+    assert rot_audit["source_call_snapshot_hash"] == sys_snap.content_hash
+    assert rot_audit["cloned_call_snapshot_id"] == str(cloned_snap.id)
+    assert rot_audit["cloned_call_snapshot_hash"] == cloned_snap.content_hash

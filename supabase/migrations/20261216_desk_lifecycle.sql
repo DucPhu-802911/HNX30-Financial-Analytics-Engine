@@ -36,6 +36,227 @@ alter table public.desk_rate_limits enable row level security;
 revoke all on table public.desk_rate_limits from public, anon, authenticated, service_role, desk_maintenance;
 
 -- -----------------------------------------------------------------------------
+-- 1b. Call snapshot calculation parameters & clone provenance (idempotent)
+-- -----------------------------------------------------------------------------
+alter table public.call_snapshots
+  add column if not exists ltv_basis text not null default 'approved_collateral'
+    check (length(btrim(ltv_basis)) > 0),
+  add column if not exists stress_sessions integer not null default 1
+    check (stress_sessions >= 1),
+  add column if not exists source_content_hash text
+    check (source_content_hash is null or length(btrim(source_content_hash)) > 0);
+
+-- -----------------------------------------------------------------------------
+-- 1c. Canonical JSON & CallSnapshot content_hash helpers (owner-only internal)
+-- -----------------------------------------------------------------------------
+create or replace function public.desk_canonical_json_text(p_text text)
+returns text
+language plpgsql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_out  text := '"';
+  v_len  integer;
+  v_i    integer;
+  v_ch   text;
+  v_cp   integer;
+  v_high integer;
+  v_low  integer;
+  v_esc  text;
+begin
+  if p_text is null then
+    return 'null';
+  end if;
+  -- Pure ASCII strings serialize identically in pg_catalog.to_json and Python json.dumps.
+  if pg_catalog.octet_length(p_text) = pg_catalog.char_length(p_text) then
+    return pg_catalog.to_json(p_text)::text;
+  end if;
+  -- Non-ASCII strings: escape codepoints > 127 as lowercase \uXXXX (or UTF-16 surrogate pair)
+  -- to match Python json.dumps(..., ensure_ascii=True).
+  v_len := pg_catalog.char_length(p_text);
+  for v_i in 1..v_len loop
+    v_ch := pg_catalog.substr(p_text, v_i, 1);
+    v_cp := pg_catalog.ascii(v_ch);
+    if v_cp <= 127 then
+      v_esc := pg_catalog.to_json(v_ch)::text;
+      v_out := v_out || pg_catalog.substr(v_esc, 2, pg_catalog.char_length(v_esc) - 2);
+    elsif v_cp <= 65535 then
+      v_out := v_out || '\u' || pg_catalog.lpad(pg_catalog.to_hex(v_cp), 4, '0');
+    else
+      v_cp := v_cp - 65536;
+      v_high := 55296 + (v_cp >> 10);
+      v_low := 56320 + (v_cp & 1023);
+      v_out := v_out
+        || '\u' || pg_catalog.lpad(pg_catalog.to_hex(v_high), 4, '0')
+        || '\u' || pg_catalog.lpad(pg_catalog.to_hex(v_low), 4, '0');
+    end if;
+  end loop;
+  return v_out || '"';
+end;
+$$;
+
+create or replace function public.desk_canonical_json_float(p_val jsonb)
+returns text
+language plpgsql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_num       numeric;
+  v_neg       boolean := false;
+  v_mant      numeric;
+  v_scale_div numeric;
+  v_exp       integer := 0;
+  v_txt       text;
+  v_exps      text;
+begin
+  if p_val is null or jsonb_typeof(p_val) = 'null' then
+    return 'null';
+  end if;
+  v_num := (p_val #>> '{}')::numeric;
+  if v_num = 0 then
+    return '0.0';
+  end if;
+  if v_num < 0 then
+    v_neg := true;
+    v_num := abs(v_num);
+  end if;
+
+  if v_num < 0.0001::numeric then
+    v_mant := v_num;
+    while v_mant < 1::numeric loop
+      v_mant := v_mant * 10::numeric;
+      v_exp := v_exp + 1;
+    end loop;
+    v_txt := v_mant::text;
+    if strpos(v_txt, '.') > 0 then
+      v_txt := rtrim(rtrim(v_txt, '0'), '.');
+    end if;
+    v_exps := case when v_exp < 10 then '0' || v_exp::text else v_exp::text end;
+    v_txt := v_txt || 'e-' || v_exps;
+  elsif v_num >= 10000000000000000::numeric then
+    v_exp := 16;
+    v_scale_div := 10000000000000000::numeric;
+    while v_num >= v_scale_div * 10::numeric loop
+      v_scale_div := v_scale_div * 10::numeric;
+      v_exp := v_exp + 1;
+    end loop;
+    v_mant := v_num / v_scale_div;
+    v_txt := v_mant::text;
+    if strpos(v_txt, '.') > 0 then
+      v_txt := rtrim(rtrim(v_txt, '0'), '.');
+    end if;
+    v_exps := case when v_exp < 10 then '0' || v_exp::text else v_exp::text end;
+    v_txt := v_txt || 'e+' || v_exps;
+  else
+    v_txt := v_num::text;
+    if strpos(v_txt, '.') > 0 then
+      v_txt := rtrim(v_txt, '0');
+      if right(v_txt, 1) = '.' then
+        v_txt := v_txt || '0';
+      end if;
+    else
+      v_txt := v_txt || '.0';
+    end if;
+  end if;
+
+  if v_neg then
+    return '-' || v_txt;
+  end if;
+  return v_txt;
+end;
+$$;
+
+create or replace function public.desk_call_snapshot_content_hash(
+  p_workspace_id uuid,
+  p_as_of date,
+  p_policy_id uuid,
+  p_policy_version integer,
+  p_ltv_basis text,
+  p_stress_sessions integer,
+  p_data_mode text,
+  p_rows jsonb
+)
+returns text
+language plpgsql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_rows_json text;
+  v_payload   text;
+begin
+  if p_workspace_id is null or p_as_of is null or p_policy_id is null
+     or p_policy_version is null or p_policy_version < 1
+     or p_ltv_basis is null or length(btrim(p_ltv_basis)) = 0
+     or p_stress_sessions is null or p_stress_sessions < 1
+     or p_data_mode is null or length(btrim(p_data_mode)) = 0
+     or p_rows is null or jsonb_typeof(p_rows) <> 'array' then
+    raise exception '[DESK_VALIDATION] Invalid arguments for desk_call_snapshot_content_hash'
+      using errcode = '22023';
+  end if;
+
+  select coalesce(
+    '[' || string_agg(
+      '{'
+      || '"account_id":' || public.desk_canonical_json_text(elem->>'account_id')
+      || ',"approved_collateral_now_vnd":' || ((elem->>'approved_collateral_now_vnd')::bigint)::text
+      || ',"approved_collateral_stress_vnd":' || ((elem->>'approved_collateral_stress_vnd')::bigint)::text
+      || ',"data_quality":' || public.desk_canonical_json_text(elem->>'data_quality')
+      || ',"loan_vnd":' || ((elem->>'loan_vnd')::bigint)::text
+      || ',"ltv_now":' || public.desk_canonical_json_float(elem->'ltv_now')
+      || ',"ltv_stress":' || public.desk_canonical_json_float(elem->'ltv_stress')
+      || ',"market_collateral_now_vnd":' || ((elem->>'market_collateral_now_vnd')::bigint)::text
+      || ',"market_ltv_now":' || public.desk_canonical_json_float(elem->'market_ltv_now')
+      || ',"market_ltv_stress":' || public.desk_canonical_json_float(elem->'market_ltv_stress')
+      || ',"missing_tickers":' || coalesce(
+           (
+             select '[' || coalesce(
+               string_agg(public.desk_canonical_json_text(mt_elem #>> '{}'), ',' order by mt_ord),
+               ''
+             ) || ']'
+             from jsonb_array_elements(
+               case
+                 when jsonb_typeof(elem->'missing_tickers') = 'array' then elem->'missing_tickers'
+                 else '[]'::jsonb
+               end
+             ) with ordinality as mt(mt_elem, mt_ord)
+           ),
+           '[]'
+         )
+      || ',"newly_crossing":' || case when (elem->>'newly_crossing')::boolean then 'true' else 'false' end
+      || ',"shortfall_vnd":' || ((elem->>'shortfall_vnd')::bigint)::text
+      || ',"status_now":' || public.desk_canonical_json_text(elem->>'status_now')
+      || ',"status_stress":' || public.desk_canonical_json_text(elem->>'status_stress')
+      || ',"zero_capacity":' || case when (elem->>'zero_capacity')::boolean then 'true' else 'false' end
+      || '}',
+      ',' order by ord
+    ) || ']',
+    '[]'
+  )
+  into v_rows_json
+  from jsonb_array_elements(p_rows) with ordinality as t(elem, ord);
+
+  v_payload := '{'
+    || '"as_of":' || public.desk_canonical_json_text(p_as_of::text)
+    || ',"data_mode":' || public.desk_canonical_json_text(p_data_mode)
+    || ',"ltv_basis":' || public.desk_canonical_json_text(p_ltv_basis)
+    || ',"policy_id":' || public.desk_canonical_json_text(p_policy_id::text)
+    || ',"policy_version":' || p_policy_version::text
+    || ',"rows":' || v_rows_json
+    || ',"stress_sessions":' || p_stress_sessions::text
+    || ',"workspace_id":' || public.desk_canonical_json_text(p_workspace_id::text)
+    || '}';
+
+  return encode(sha256(convert_to(v_payload, 'UTF8')), 'hex');
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- 2. Narrow owner-only idempotency cleanup guard (never weakens audit_log)
 -- -----------------------------------------------------------------------------
 create or replace function public.desk_reject_idempotency_mutation()
@@ -85,10 +306,13 @@ create trigger trg_desk_immutable_update
 -- -----------------------------------------------------------------------------
 -- 3. Compare-and-swap transactional run/snapshot/artifact publisher
 -- -----------------------------------------------------------------------------
+drop function if exists public.desk_publish_run(uuid, jsonb, uuid);
+
 create or replace function public.desk_publish_run(
   p_workspace_id uuid,
   p_payload jsonb,
-  p_expected_policy_id uuid default null
+  p_expected_policy_id uuid default null,
+  p_expected_source_run_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -100,6 +324,9 @@ declare
   v_request_id          uuid := pg_catalog.gen_random_uuid();
   v_ws                  public.workspaces%rowtype;
   v_active_demo_id      uuid;
+  v_cur_source_run      public.desk_runs%rowtype;
+  v_has_source_run      boolean := false;
+  v_existing_run        public.desk_runs%rowtype;
   v_run_obj             jsonb;
   v_run_as_of           date;
   v_run_input_hash      text;
@@ -130,6 +357,8 @@ declare
   v_snap_as_of          date;
   v_snap_policy_id      uuid;
   v_snap_data_mode      text;
+  v_snap_ltv_basis      text;
+  v_snap_stress_sess    integer;
   v_snap_rows           jsonb;
   v_snap_hash           text;
   v_art                 record;
@@ -182,12 +411,29 @@ begin
             end;
   end if;
 
-  -- Compare-and-swap on current_policy_id prevents races with checker approvals or sandbox resets.
+  -- Compare-and-swap on current_policy_id and source_run_id prevents races with checker approvals,
+  -- corrected same-date EOD publishes under the same policy, or sandbox resets.
   if v_ws.current_policy_id is distinct from p_expected_policy_id then
     raise exception '[DESK_CONFLICT] Policy version changed concurrently: expected %, actual %',
       coalesce(p_expected_policy_id::text, '<null>'),
       coalesce(v_ws.current_policy_id::text, '<null>')
       using errcode = '55000';
+  end if;
+
+  if v_ws.source_run_id is distinct from p_expected_source_run_id then
+    raise exception '[DESK_CONFLICT] Evidence revision changed concurrently: expected source_run_id %, actual %',
+      coalesce(p_expected_source_run_id::text, '<null>'),
+      coalesce(v_ws.source_run_id::text, '<null>')
+      using errcode = '55000';
+  end if;
+
+  if v_ws.source_run_id is not null then
+    select *
+    into v_cur_source_run
+    from public.desk_runs
+    where workspace_id = p_workspace_id
+      and id = v_ws.source_run_id;
+    v_has_source_run := found;
   end if;
 
   -- Detect and validate historical approved_batch backfill publishes before mutating runs/workspace pointers.
@@ -245,14 +491,39 @@ begin
       using errcode = '22023';
   end if;
 
-  select id
-  into v_run_id
+  select *
+  into v_existing_run
   from public.desk_runs
   where workspace_id = p_workspace_id
     and as_of = v_run_as_of
     and input_hash = v_run_input_hash;
 
-  if not found then
+  if found then
+    v_run_id := v_existing_run.id;
+    if not v_is_historical_pub
+       and v_has_source_run
+       and v_existing_run.id <> v_cur_source_run.id
+       and v_existing_run.as_of = v_cur_source_run.as_of
+       and v_existing_run.created_at < v_cur_source_run.created_at then
+      raise exception '[DESK_CONFLICT] Stale desk_run % cannot publish operational snapshot behind current source_run_id %',
+        v_existing_run.id, v_cur_source_run.id
+        using errcode = '55000';
+    end if;
+
+    if not v_is_historical_pub
+       and (
+         not v_has_source_run
+         or v_existing_run.as_of > v_cur_source_run.as_of
+         or (
+           v_existing_run.as_of = v_cur_source_run.as_of
+           and v_existing_run.created_at > v_cur_source_run.created_at
+         )
+       ) then
+      update public.workspaces
+      set source_run_id = v_run_id
+      where id = p_workspace_id;
+    end if;
+  else
     insert into public.desk_runs (
       workspace_id,
       id,
@@ -275,7 +546,8 @@ begin
     returning id into v_run_id;
     v_run_created := true;
 
-    if not v_is_historical_pub then
+    if not v_is_historical_pub
+       and (not v_has_source_run or v_run_as_of >= v_cur_source_run.as_of) then
       update public.workspaces
       set source_run_id = v_run_id
       where id = p_workspace_id;
@@ -448,6 +720,11 @@ begin
     end if;
 
     v_snap_data_mode := coalesce(nullif(btrim(coalesce(v_cs->>'data_mode', '')), ''), v_run_data_mode);
+    v_snap_ltv_basis := coalesce(nullif(btrim(coalesce(v_cs->>'ltv_basis', '')), ''), 'approved_collateral');
+    v_snap_stress_sess := coalesce(nullif(btrim(coalesce(v_cs->>'stress_sessions', '')), '')::integer, 1);
+    if v_snap_stress_sess < 1 then
+      raise exception '[DESK_VALIDATION] call_snapshot stress_sessions must be >= 1' using errcode = '22023';
+    end if;
     v_snap_rows := coalesce(v_cs->'rows', '[]'::jsonb);
     v_snap_hash := nullif(btrim(coalesce(v_cs->>'content_hash', '')), '');
     if v_snap_hash is null or jsonb_typeof(v_snap_rows) <> 'array' then
@@ -473,7 +750,10 @@ begin
         run_id,
         data_mode,
         rows,
-        content_hash
+        content_hash,
+        ltv_basis,
+        stress_sessions,
+        source_content_hash
       ) values (
         p_workspace_id,
         coalesce(nullif(btrim(coalesce(v_cs->>'id', '')), '')::uuid, pg_catalog.gen_random_uuid()),
@@ -483,7 +763,10 @@ begin
         v_run_id,
         v_snap_data_mode,
         v_snap_rows,
-        v_snap_hash
+        v_snap_hash,
+        v_snap_ltv_basis,
+        v_snap_stress_sess,
+        null
       )
       returning id into v_snap_id;
       v_snap_created := true;
@@ -1218,6 +1501,7 @@ declare
   v_new_policy_id      uuid;
   v_new_book_id        uuid := null;
   v_new_snap_id        uuid := null;
+  v_new_snap_hash      text := null;
   v_cloned_props       integer := 0;
 begin
   -- Serialize concurrent demo rotations and retention purges across transactions.
@@ -1468,6 +1752,17 @@ begin
   end if;
 
   if v_has_sys_snap and v_new_book_id is not null then
+    v_new_snap_hash := public.desk_call_snapshot_content_hash(
+      v_new_ws_id,
+      v_sys_snap.as_of,
+      v_new_policy_id,
+      1,
+      v_sys_snap.ltv_basis,
+      v_sys_snap.stress_sessions,
+      v_sys_snap.data_mode,
+      v_sys_snap.rows
+    );
+
     insert into public.call_snapshots (
       workspace_id,
       as_of,
@@ -1477,6 +1772,9 @@ begin
       data_mode,
       rows,
       content_hash,
+      ltv_basis,
+      stress_sessions,
+      source_content_hash,
       created_at
     ) values (
       v_new_ws_id,
@@ -1486,6 +1784,9 @@ begin
       v_new_run_id,
       v_sys_snap.data_mode,
       v_sys_snap.rows,
+      v_new_snap_hash,
+      v_sys_snap.ltv_basis,
+      v_sys_snap.stress_sessions,
       v_sys_snap.content_hash,
       v_now
     )
@@ -1552,10 +1853,13 @@ begin
         'source_workspace_id', v_sys_ws.id::text,
         'source_policy_id', v_sys_policy.id::text,
         'source_run_id', v_sys_run.id::text,
+        'source_call_snapshot_id', case when v_has_sys_snap then v_sys_snap.id::text else null end,
+        'source_call_snapshot_hash', case when v_has_sys_snap then v_sys_snap.content_hash else null end,
         'cloned_policy_id', v_new_policy_id::text,
         'cloned_run_id', v_new_run_id::text,
         'cloned_book_id', case when v_new_book_id is not null then v_new_book_id::text else null end,
         'cloned_call_snapshot_id', case when v_new_snap_id is not null then v_new_snap_id::text else null end,
+        'cloned_call_snapshot_hash', v_new_snap_hash,
         'cloned_proposal_count', v_cloned_props,
         'previous_demo_workspace_id', case when v_has_old_demo then v_old_demo.id::text else null end
       ),
@@ -1889,7 +2193,10 @@ $$;
 -- -----------------------------------------------------------------------------
 -- 7. Ownership and strict least-privilege grants
 -- -----------------------------------------------------------------------------
-alter function public.desk_publish_run(uuid, jsonb, uuid) owner to desk_owner;
+alter function public.desk_canonical_json_text(text) owner to desk_owner;
+alter function public.desk_canonical_json_float(jsonb) owner to desk_owner;
+alter function public.desk_call_snapshot_content_hash(uuid, date, uuid, integer, text, integer, text, jsonb) owner to desk_owner;
+alter function public.desk_publish_run(uuid, jsonb, uuid, uuid) owner to desk_owner;
 alter function public.desk_claim_job(uuid) owner to desk_owner;
 alter function public.desk_complete_job(uuid, text, text) owner to desk_owner;
 alter function public.desk_check_rate_limit(uuid, uuid, text, integer, integer, timestamptz) owner to desk_owner;
@@ -1898,12 +2205,15 @@ alter function public.desk_purge_retired_demo(timestamptz) owner to desk_owner;
 alter function public.desk_maintenance_read_export_inputs(uuid) owner to desk_owner;
 alter function public.desk_maintenance_store_call_artifact(uuid, jsonb) owner to desk_owner;
 
-revoke all on function public.desk_publish_run(uuid, jsonb, uuid) from public, anon, authenticated, desk_maintenance;
+revoke all on function public.desk_canonical_json_text(text) from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_canonical_json_float(jsonb) from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_call_snapshot_content_hash(uuid, date, uuid, integer, text, integer, text, jsonb) from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_publish_run(uuid, jsonb, uuid, uuid) from public, anon, authenticated, desk_maintenance;
 revoke all on function public.desk_claim_job(uuid) from public, anon, authenticated, desk_maintenance;
 revoke all on function public.desk_complete_job(uuid, text, text) from public, anon, authenticated, desk_maintenance;
 revoke all on function public.desk_check_rate_limit(uuid, uuid, text, integer, integer, timestamptz) from public, anon, authenticated, desk_maintenance;
 
-grant execute on function public.desk_publish_run(uuid, jsonb, uuid) to service_role;
+grant execute on function public.desk_publish_run(uuid, jsonb, uuid, uuid) to service_role;
 grant execute on function public.desk_claim_job(uuid) to service_role;
 grant execute on function public.desk_complete_job(uuid, text, text) to service_role;
 grant execute on function public.desk_check_rate_limit(uuid, uuid, text, integer, integer, timestamptz) to service_role;

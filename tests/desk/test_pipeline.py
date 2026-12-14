@@ -206,9 +206,16 @@ class _InMemoryLifecycleRepo:
                 raise DeskRepositoryError("Simulated failure before commit", status_code=500)
             ws_id = str(params["p_workspace_id"])
             expected_pol = str(params["p_expected_policy_id"]) if params.get("p_expected_policy_id") else None
+            expected_source_run = (
+                str(params["p_expected_source_run_id"]) if params.get("p_expected_source_run_id") else None
+            )
             ws = self.workspaces[ws_id]
             if ws["current_policy_id"] != expected_pol:
                 raise DeskRepositoryError("[DESK_CONFLICT] Policy changed concurrently", status_code=400, code="55000")
+            if ws["source_run_id"] != expected_source_run:
+                raise DeskRepositoryError(
+                    "[DESK_CONFLICT] Evidence revision changed concurrently", status_code=400, code="55000"
+                )
 
             payload = params["p_payload"]
             run_in = payload["run"]
@@ -2333,16 +2340,22 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
             with conn.cursor() as cur:
                 cur.execute("SET LOCAL ROLE service_role")
                 cur.execute(
-                    "SELECT public.desk_publish_run(%s, %s::jsonb, NULL)",
+                    "SELECT public.desk_publish_run(%s, %s::jsonb, NULL, NULL)",
                     (sys_ws, json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=True))),
                 )
                 sys_res1 = cur.fetchone()[0]
                 assert sys_res1["run_created"] is True
                 sys_pol_id = sys_res1["policy_id"]
+                sys_run_id = sys_res1["run_id"]
 
                 cur.execute(
-                    "SELECT public.desk_publish_run(%s, %s::jsonb, %s)",
-                    (sys_ws, json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=False, policy_id=sys_pol_id)), sys_pol_id),
+                    "SELECT public.desk_publish_run(%s, %s::jsonb, %s, %s)",
+                    (
+                        sys_ws,
+                        json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=False, policy_id=sys_pol_id)),
+                        sys_pol_id,
+                        sys_run_id,
+                    ),
                 )
                 sys_res2 = cur.fetchone()[0]
                 assert sys_res2["run_created"] is False
@@ -2369,8 +2382,8 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
                 with conn.cursor() as cur:
                     cur.execute("SET LOCAL ROLE service_role")
                     cur.execute(
-                        "SELECT public.desk_publish_run(%s, %s::jsonb, %s)",
-                        (sys_ws, json.dumps(bad_payload), sys_pol_id),
+                        "SELECT public.desk_publish_run(%s, %s::jsonb, %s, %s)",
+                        (sys_ws, json.dumps(bad_payload), sys_pol_id, sys_run_id),
                     )
         with conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM public.desk_runs WHERE workspace_id = %s", (sys_ws,))
@@ -2381,7 +2394,7 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
             with conn.cursor() as cur:
                 cur.execute("SET LOCAL ROLE service_role")
                 cur.execute(
-                    "SELECT public.desk_publish_run(%s, %s::jsonb, NULL)",
+                    "SELECT public.desk_publish_run(%s, %s::jsonb, NULL, NULL)",
                     (demo_ws, json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=True))),
                 )
                 demo_pub = cur.fetchone()[0]
@@ -2487,11 +2500,12 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
                 with pytest.raises(errors.ObjectNotInPrerequisiteState) as cas_exc:
                     with conn.transaction():
                         cur.execute(
-                            "SELECT public.desk_publish_run(%s, %s::jsonb, %s)",
+                            "SELECT public.desk_publish_run(%s, %s::jsonb, %s, %s)",
                             (
                                 demo_ws,
                                 json.dumps(_publish_payload("2026-12-11", "hash-stale", include_bootstrap=False, policy_id=demo_pol_v1)),
                                 demo_pol_v1,
+                                demo_run_id,
                             ),
                         )
                 assert cas_exc.value.sqlstate == "55000"
@@ -2559,8 +2573,8 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
                     "job_id": job_id,
                 }
                 cur.execute(
-                    "SELECT public.desk_publish_run(%s, %s::jsonb, %s)",
-                    (demo_ws, json.dumps(v2_publish), demo_pol_v2),
+                    "SELECT public.desk_publish_run(%s, %s::jsonb, %s, %s)",
+                    (demo_ws, json.dumps(v2_publish), demo_pol_v2, demo_run_id),
                 )
                 v2_res = cur.fetchone()[0]
                 assert v2_res["policy_id"] == demo_pol_v2
@@ -2658,8 +2672,13 @@ class _PgServiceRepo:
                     cur.execute("SET LOCAL ROLE service_role")
                     if name == "desk_publish_run":
                         cur.execute(
-                            "SELECT public.desk_publish_run(%s::uuid, %s::jsonb, %s::uuid)",
-                            (_s(params["p_workspace_id"]), json.dumps(params["p_payload"]), _s(params.get("p_expected_policy_id"))),
+                            "SELECT public.desk_publish_run(%s::uuid, %s::jsonb, %s::uuid, %s::uuid)",
+                            (
+                                _s(params["p_workspace_id"]),
+                                json.dumps(params["p_payload"]),
+                                _s(params.get("p_expected_policy_id")),
+                                _s(params.get("p_expected_source_run_id")),
+                            ),
                         )
                     elif name == "desk_claim_job":
                         cur.execute("SELECT public.desk_claim_job(%s::uuid)", (_s(params.get("p_job_id")),))
@@ -3441,4 +3460,370 @@ def test_pg_delayed_v2_job_after_v3_approval_preserves_v2_historical_package(des
             files_json, manifest = cur.fetchone()
             for fname in APPROVED_BATCH_FILENAMES:
                 decode_and_verify_artifact_file(files_json, manifest, fname)
+        conn.commit()
+
+
+def test_delayed_recompute_worker_rejected_after_corrected_same_date_eod_same_policy() -> None:
+    """HIGH regression: delayed recomputation with older prices must not overwrite corrected same-date EOD under same policy."""
+    from risk.desk.contracts import LoanBook, LoanBookSourceKind
+    from scripts.build_desk_state import build_desk_state, process_queued_job
+
+    # 1. Both lifecycle migration and schema.sql must compare expected evidence revision atomically in desk_publish_run.
+    for label, path in (("lifecycle migration", LIFECYCLE_MIGRATION_PATH), ("schema.sql", SCHEMA_SQL_PATH)):
+        sql_text = path.read_text(encoding="utf-8")
+        publish_fn = sql_text.split("create or replace function public.desk_publish_run(")[1].split(
+            "create or replace function public.desk_claim_job("
+        )[0].lower()
+        assert "p_expected_source_run_id uuid" in publish_fn, (
+            f"{label}: desk_publish_run must accept p_expected_source_run_id for evidence-revision CAS"
+        )
+        assert "v_ws.source_run_id is distinct from p_expected_source_run_id" in publish_fn, (
+            f"{label}: desk_publish_run must compare v_ws.source_run_id against p_expected_source_run_id atomically"
+        )
+        # Evidence CAS must run before mutating desk_runs or call_snapshots.
+        cas_pos = publish_fn.index("v_ws.source_run_id is distinct from p_expected_source_run_id")
+        run_insert_pos = publish_fn.index("insert into public.desk_runs")
+        snap_insert_pos = publish_fn.index("insert into public.call_snapshots")
+        assert cas_pos < run_insert_pos < snap_insert_pos, f"{label}: evidence CAS must precede mutations"
+
+    # 2. Simulate the race: worker claims recompute_calls with older prices (AAA=20.0); before it commits,
+    #    a corrected same-date EOD publish (AAA=15.0) commits under the SAME policy; older worker must fail CAS.
+    as_of = date(2026, 12, 11)
+    ws_id = uuid.uuid4()
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "demo")
+
+    old_inputs = _make_minimal_market_inputs(as_of)
+    corrected_inputs = dict(old_inputs)
+    ohlcv_corr = old_inputs["ohlcv"].copy()
+    latest_aaa = (ohlcv_corr["ticker"] == "AAA") & (pd.to_datetime(ohlcv_corr["date"]).dt.date == as_of)
+    ohlcv_corr.loc[latest_aaa, "close"] = 15.0
+    ohlcv_corr.loc[latest_aaa, "adj_close"] = 15.0
+    corrected_inputs["ohlcv"] = ohlcv_corr
+
+    frozen_book = LoanBook(
+        workspace_id=ws_id,
+        id=uuid.uuid4(),
+        as_of=as_of,
+        source_kind=LoanBookSourceKind.SYNTHETIC,
+        seed=42,
+        accounts=[
+            {
+                "account_id": "ACC-RACE-1",
+                "base_as_of": as_of.isoformat(),
+                "loan_vnd": 600_000_000,
+                "cash_vnd": 0,
+                "positions": [{"ticker": "AAA", "exchange": "HOSE", "quantity": 100_000}],
+            }
+        ],
+        content_hash="e" * 64,
+    )
+
+    # Initial EOD publish with old prices P1 under bootstrap v1.
+    v1_pub = build_desk_state(as_of, workspace_id=ws_id, repo=repo, existing_book=frozen_book, inputs=old_inputs)
+    pol_v1_id = uuid.UUID(v1_pub["policy_id"])
+    run_v1_id = v1_pub["published"]["run_id"]
+    assert repo.workspaces[str(ws_id)]["source_run_id"] == run_v1_id
+
+    # Checker approves v2 (AAA ratio cut to 30%) and queues recompute_calls job_1.
+    pol_v2_id = uuid.uuid4()
+    batch_v2_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    repo.policies[str(pol_v2_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_v2_id),
+        "version": 2,
+        "parent_id": str(pol_v1_id),
+        "batch_id": str(batch_v2_id),
+        "as_of": as_of.isoformat(),
+        "approved_by": str(checker_id),
+        "approved_at": "2026-12-11T10:00:00Z",
+        "source_kind": "approved_batch",
+    }
+    repo.policy_items[str(pol_v2_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "30.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "40.00"},
+    ]
+    repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_v2_id)
+
+    job_id = uuid.uuid4()
+    repo.jobs[str(job_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(job_id),
+        "kind": "recompute_calls",
+        "input_hash": "job-race-v2",
+        "status": "queued",
+        "attempts": 0,
+        "payload": {"policy_id": str(pol_v2_id), "as_of": as_of.isoformat()},
+        "last_error": None,
+        "created_at": "2026-12-11T10:00:01Z",
+    }
+
+    # Wrap repo so corrected same-date EOD commits AFTER delayed worker claims & computes with P1,
+    # right before the delayed worker attempts desk_publish_run!
+    corrected_eod_holder: dict[str, Any] = {}
+
+    class _RacingRepo:
+        def __init__(self, inner: _InMemoryLifecycleRepo) -> None:
+            self._inner = inner
+            self._injected = False
+
+        def page(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            return self._inner.page(*args, **kwargs)
+
+        def rpc(self, name: str, params: dict[str, Any]) -> Any:
+            if name == "desk_publish_run" and not self._injected:
+                self._injected = True
+                # Corrected same-date EOD commits under the SAME policy pol_v2 while older worker is in flight!
+                corrected_eod_holder["result"] = build_desk_state(
+                    as_of,
+                    workspace_id=ws_id,
+                    repo=self._inner,
+                    existing_book=frozen_book,
+                    inputs=corrected_inputs,
+                )
+            return self._inner.rpc(name, params)
+
+    racing_repo = _RacingRepo(repo)
+    with pytest.raises(DeskRepositoryError) as exc_info:
+        process_queued_job(job_id, repo=racing_repo, inputs=old_inputs)
+    assert exc_info.value.code == "55000"
+
+    corrected_pub = corrected_eod_holder["result"]["published"]
+    corrected_run_id = corrected_pub["run_id"]
+    corrected_snap_id = corrected_pub["call_snapshot_id"]
+    assert corrected_run_id != run_v1_id
+
+    # Workspace still points to corrected EOD run and ONLY corrected snapshot exists for pol_v2!
+    assert repo.workspaces[str(ws_id)]["source_run_id"] == corrected_run_id
+    v2_snaps = [s for s in repo.call_snapshots.values() if s["policy_id"] == str(pol_v2_id)]
+    assert len(v2_snaps) == 1
+    assert v2_snaps[0]["id"] == corrected_snap_id
+    # Corrected AAA=15.0 -> approved_collateral = 100,000 * 15,000 * 30% = 450,000,000 VND (vs stale 600,000,000 VND).
+    assert v2_snaps[0]["rows"][0]["approved_collateral_now_vnd"] == 450_000_000
+    assert v2_snaps[0]["rows"][0]["shortfall_vnd"] > 250_000_000
+    # Failed delayed job was re-queued (attempts=1 < 3) for fresh retry against corrected data.
+    assert repo.jobs[str(job_id)]["status"] == "queued"
+    assert repo.jobs[str(job_id)]["attempts"] == 1
+
+    # Fresh retry with corrected prices sees updated source_run_id and succeeds cleanly.
+    retry_res = process_queued_job(job_id, repo=repo, inputs=corrected_inputs)
+    assert retry_res["claimed"] is True
+    assert repo.jobs[str(job_id)]["status"] == "succeeded"
+    final_snap = repo.call_snapshots[retry_res["result"]["published"]["call_snapshot_id"]]
+    assert final_snap["rows"][0]["approved_collateral_now_vnd"] == 450_000_000
+
+
+def test_pg_delayed_recompute_rejected_after_corrected_same_date_eod_same_policy(desk_pg_db: str) -> None:
+    """HIGH PG regression: corrected same-date EOD commits before older recompute worker finishes; CALL stays current."""
+    import psycopg
+    from risk.desk.contracts import LoanBook, LoanBookSourceKind, today_vn
+    from scripts.build_desk_state import build_desk_state, process_queued_job
+
+    demo_ws = uuid.uuid4()
+    maker_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    pg_repo = _PgServiceRepo(desk_pg_db)
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'demo', 1)", (demo_ws,))
+            cur.execute(
+                "INSERT INTO public.workspace_members (workspace_id, user_id, role) VALUES (%s, %s, 'maker'), (%s, %s, 'checker')",
+                (demo_ws, maker_id, demo_ws, checker_id),
+            )
+        conn.commit()
+
+    as_of = max(date(2026, 12, 11), today_vn())
+    while as_of.weekday() >= 5:
+        as_of += timedelta(days=1)
+
+    old_inputs = _make_minimal_market_inputs(as_of)
+    corrected_inputs = dict(old_inputs)
+    ohlcv_corr = old_inputs["ohlcv"].copy()
+    latest_aaa = (ohlcv_corr["ticker"] == "AAA") & (pd.to_datetime(ohlcv_corr["date"]).dt.date == as_of)
+    ohlcv_corr.loc[latest_aaa, "close"] = 15.0
+    ohlcv_corr.loc[latest_aaa, "adj_close"] = 15.0
+    corrected_inputs["ohlcv"] = ohlcv_corr
+
+    frozen_book = LoanBook(
+        workspace_id=demo_ws,
+        id=uuid.uuid4(),
+        as_of=as_of,
+        source_kind=LoanBookSourceKind.SYNTHETIC,
+        seed=42,
+        accounts=[
+            {
+                "account_id": "ACC-PG-RACE-1",
+                "base_as_of": as_of.isoformat(),
+                "loan_vnd": 600_000_000,
+                "cash_vnd": 0,
+                "positions": [{"ticker": "AAA", "exchange": "HOSE", "quantity": 100_000}],
+            }
+        ],
+        content_hash="f" * 64,
+    )
+
+    # 1. Publish initial EOD with old prices P1 (AAA=20.0).
+    v1_pub = build_desk_state(as_of, workspace_id=demo_ws, repo=pg_repo, existing_book=frozen_book, inputs=old_inputs)
+    pol_v1_id = v1_pub["published"]["policy_id"]
+    run_v1_id = v1_pub["published"]["run_id"]
+
+    # 2. Maker/checker approve v2 (AAA ratio cut to 30%) -> queues recompute_calls job_1.
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute(
+                "SELECT id FROM public.proposals WHERE workspace_id = %s AND ticker = 'AAA' AND status = 'proposed'",
+                (demo_ws,),
+            )
+            prop_id = cur.fetchone()[0]
+            cur.execute(
+                "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                (
+                    demo_ws,
+                    maker_id,
+                    json.dumps(
+                        {
+                            "kind": "decide_proposal",
+                            "entity_id": str(prop_id),
+                            "expected_revision": 1,
+                            "idempotency_key": str(uuid.uuid4()),
+                            "payload": {"action": "override", "ratio_pct": "30.00", "reason": "v2 ratio cut"},
+                        }
+                    ),
+                    uuid.uuid4(),
+                ),
+            )
+            dec_id = cur.fetchone()[0]["entity_id"]
+            cur.execute(
+                "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                (
+                    demo_ws,
+                    maker_id,
+                    json.dumps(
+                        {
+                            "kind": "create_batch",
+                            "idempotency_key": str(uuid.uuid4()),
+                            "payload": {
+                                "decision_ids": [dec_id],
+                                "base_policy_id": pol_v1_id,
+                                "run_id": run_v1_id,
+                            },
+                        }
+                    ),
+                    uuid.uuid4(),
+                ),
+            )
+            batch_id = cur.fetchone()[0]["entity_id"]
+            cur.execute(
+                "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                (
+                    demo_ws,
+                    maker_id,
+                    json.dumps(
+                        {
+                            "kind": "submit_batch",
+                            "entity_id": batch_id,
+                            "expected_revision": 1,
+                            "idempotency_key": str(uuid.uuid4()),
+                            "payload": {},
+                        }
+                    ),
+                    uuid.uuid4(),
+                ),
+            )
+            cur.execute(
+                "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                (
+                    demo_ws,
+                    checker_id,
+                    json.dumps(
+                        {
+                            "kind": "review_batch",
+                            "entity_id": batch_id,
+                            "expected_revision": 2,
+                            "idempotency_key": str(uuid.uuid4()),
+                            "payload": {"action": "approve", "reason": "approve v2"},
+                        }
+                    ),
+                    uuid.uuid4(),
+                ),
+            )
+            appr = cur.fetchone()[0]
+            pol_v2_id = appr["policy_version"]["id"]
+            job_id = uuid.UUID(appr["job_id"])
+        conn.commit()
+
+    # 3. Race: delayed worker claims job_1 with old prices P1; right before its desk_publish_run executes,
+    #    a corrected same-date EOD publish (AAA=15.0) commits under the SAME policy pol_v2!
+    corrected_eod_holder: dict[str, Any] = {}
+
+    class _PgRacingRepo:
+        def __init__(self, inner: _PgServiceRepo) -> None:
+            self._inner = inner
+            self._injected = False
+
+        def page(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            return self._inner.page(*args, **kwargs)
+
+        def rpc(self, name: str, params: dict[str, Any]) -> Any:
+            if name == "desk_publish_run" and not self._injected:
+                self._injected = True
+                corrected_eod_holder["result"] = build_desk_state(
+                    as_of,
+                    workspace_id=demo_ws,
+                    repo=self._inner,
+                    existing_book=frozen_book,
+                    inputs=corrected_inputs,
+                )
+            return self._inner.rpc(name, params)
+
+    with pytest.raises(DeskRepositoryError) as exc_info:
+        process_queued_job(job_id, repo=_PgRacingRepo(pg_repo), inputs=old_inputs)
+    assert exc_info.value.code == "55000"
+
+    corrected_pub = corrected_eod_holder["result"]["published"]
+    corrected_snap_id = corrected_pub["call_snapshot_id"]
+    corrected_run_id = corrected_pub["run_id"]
+
+    # 4. CALL endpoint MUST serve the corrected EOD snapshot (approved_collateral=450M), never the stale P1 snapshot!
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute("SELECT public.desk_read_calls(%s, %s, NULL, 50)", (demo_ws, as_of))
+            calls_after_race = cur.fetchone()[0]
+            assert calls_after_race["status"] == "ready"
+            assert calls_after_race["policy_id"] == pol_v2_id
+            assert calls_after_race["snapshot_id"] == corrected_snap_id
+            assert calls_after_race["items"][0]["approved_collateral_now_vnd"] == 450_000_000
+            corrected_shortfall = calls_after_race["items"][0]["shortfall_vnd"]
+            assert corrected_shortfall > 250_000_000
+
+            cur.execute("SELECT source_run_id FROM public.workspaces WHERE id = %s", (demo_ws,))
+            assert str(cur.fetchone()[0]) == corrected_run_id
+
+            cur.execute(
+                "SELECT count(*) FROM public.call_snapshots WHERE workspace_id = %s AND policy_id = %s",
+                (demo_ws, pol_v2_id),
+            )
+            assert cur.fetchone()[0] == 1
+
+            cur.execute("SELECT status, attempts FROM public.desk_jobs WHERE workspace_id = %s AND id = %s", (demo_ws, job_id))
+            assert cur.fetchone() == ("queued", 1)
+        conn.commit()
+
+    # 5. Fresh retry with corrected data succeeds cleanly and keeps CALL showing the corrected collateral/shortfall.
+    retry_res = process_queued_job(job_id, repo=pg_repo, inputs=corrected_inputs)
+    assert retry_res["claimed"] is True
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute("SELECT public.desk_read_calls(%s, %s, NULL, 50)", (demo_ws, as_of))
+            calls_after_retry = cur.fetchone()[0]
+            assert calls_after_retry["items"][0]["approved_collateral_now_vnd"] == 450_000_000
+            assert calls_after_retry["items"][0]["shortfall_vnd"] == corrected_shortfall
+            cur.execute("SELECT status FROM public.desk_jobs WHERE workspace_id = %s AND id = %s", (demo_ws, job_id))
+            assert cur.fetchone() == ("succeeded",)
         conn.commit()

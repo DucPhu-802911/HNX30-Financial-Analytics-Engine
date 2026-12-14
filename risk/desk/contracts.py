@@ -661,6 +661,9 @@ class CallSnapshot(DeskModel):
     data_mode: str
     rows: list[CallRow]
     content_hash: str
+    ltv_basis: LtvBasis = LtvBasis.APPROVED_COLLATERAL
+    stress_sessions: int = Field(default=1, ge=1)
+    source_content_hash: str | None = None
     created_at: datetime | None = None
 
     @field_validator("created_at")
@@ -672,6 +675,20 @@ class CallSnapshot(DeskModel):
     @classmethod
     def _non_empty(cls, v: str, info) -> str:
         return _non_empty_text(v, info.field_name)
+
+    @field_validator("stress_sessions", mode="before")
+    @classmethod
+    def _strict_stress_sessions(cls, v: Any) -> int:
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+            raise ValueError(f"stress_sessions must be an integer >= 1, got {v!r}")
+        return v
+
+    @field_validator("source_content_hash")
+    @classmethod
+    def _optional_source_hash(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return _non_empty_text(v, "source_content_hash")
 
     @property
     def warning_rows(self) -> list[CallRow]:

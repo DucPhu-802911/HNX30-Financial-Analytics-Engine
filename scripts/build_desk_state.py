@@ -264,6 +264,9 @@ def _load_or_score_marginability(
     return scores_df, model_version
 
 
+_UNSET: Any = object()
+
+
 # ---------------------------------------------------------------------------
 # Core Task 6 interface: build_desk_state
 # ---------------------------------------------------------------------------
@@ -281,6 +284,7 @@ def build_desk_state(
     existing_book: Any | None = None,
     now: datetime | None = None,
     expected_policy_id: UUID | None = None,
+    expected_source_run_id: UUID | None = _UNSET,
     historical_policy_only: bool = False,
 ) -> dict[str, Any]:
     """Build (and optionally publish) full-universe desk state for ``workspace_id`` at ``as_of``.
@@ -435,24 +439,48 @@ def build_desk_state(
     if active_repo is None and not dry_run:
         active_repo = DeskRepository()
 
-    # Resolve target approved policy (never overwrite demo approvals) or bootstrap v1.
+    # Resolve target approved policy (never overwrite demo approvals) or bootstrap v1,
+    # and capture the workspace's expected evidence revision (source_run_id) for atomic CAS.
     policy_snapshot: PolicySnapshot | None = current_policy
     resolved_expected_policy_id: UUID | None = (
         None
         if expected_policy_id is None
         else (expected_policy_id if isinstance(expected_policy_id, UUID) else UUID(str(expected_policy_id)))
     )
+    resolved_expected_source_run_id: UUID | None = None
+    explicit_source_run = expected_source_run_id is not _UNSET
+    if explicit_source_run:
+        resolved_expected_source_run_id = (
+            None
+            if expected_source_run_id is None
+            else (
+                expected_source_run_id
+                if isinstance(expected_source_run_id, UUID)
+                else UUID(str(expected_source_run_id))
+            )
+        )
     bootstrap_policy_payload: dict[str, Any] | None = None
 
-    if policy_snapshot is not None:
-        if resolved_expected_policy_id is None:
-            resolved_expected_policy_id = policy_snapshot.version.id
-    elif active_repo is not None:
+    ws_row: Mapping[str, Any] | None = None
+    if active_repo is not None:
         ws_page = active_repo.page("workspaces", ws_uuid, cursor=None, limit=1)
         ws_items = ws_page.get("items") or []
         if not ws_items:
             raise ValueError(f"Workspace {ws_uuid} not found")
         ws_row = ws_items[0]
+        ws_source_run_id = UUID(str(ws_row["source_run_id"])) if ws_row.get("source_run_id") else None
+        if not explicit_source_run:
+            resolved_expected_source_run_id = ws_source_run_id
+        elif resolved_expected_source_run_id != ws_source_run_id:
+            raise ValueError(
+                f"Workspace evidence revision changed concurrently: expected source_run_id "
+                f"{resolved_expected_source_run_id}, actual {ws_source_run_id}"
+            )
+
+    if policy_snapshot is not None:
+        if resolved_expected_policy_id is None:
+            resolved_expected_policy_id = policy_snapshot.version.id
+    elif ws_row is not None:
         if ws_row.get("current_policy_id"):
             ws_current_policy_id = UUID(str(ws_row["current_policy_id"]))
             if resolved_expected_policy_id is None:
@@ -847,6 +875,8 @@ def build_desk_state(
             "as_of": call_snapshot.as_of.isoformat(),
             "policy_id": str(call_snapshot.policy_id),
             "data_mode": call_snapshot.data_mode,
+            "ltv_basis": call_snapshot.ltv_basis.value,
+            "stress_sessions": call_snapshot.stress_sessions,
             "rows": [r.model_dump(mode="json") for r in call_snapshot.rows],
             "content_hash": call_snapshot.content_hash,
         },
@@ -866,6 +896,7 @@ def build_desk_state(
             "p_workspace_id": ws_uuid,
             "p_payload": publish_payload,
             "p_expected_policy_id": resolved_expected_policy_id,
+            "p_expected_source_run_id": resolved_expected_source_run_id,
         },
     )
     summary["published"] = published
@@ -952,6 +983,11 @@ def process_queued_job(
         else ws_obj.get("current_policy_id")
     )
     current_policy_id = UUID(str(raw_current_policy_id)) if raw_current_policy_id else None
+    if "source_run_id" in ws_obj:
+        raw_current_source_run_id = ws_obj.get("source_run_id")
+        current_source_run_id: Any = UUID(str(raw_current_source_run_id)) if raw_current_source_run_id else None
+    else:
+        current_source_run_id = _UNSET
 
     try:
         historical_result: dict[str, Any] | None = None
@@ -970,6 +1006,7 @@ def process_queued_job(
                     inputs=inputs,
                     current_policy=job_policy,
                     expected_policy_id=current_policy_id,
+                    expected_source_run_id=current_source_run_id,
                     historical_policy_only=True,
                 )
 
@@ -981,6 +1018,7 @@ def process_queued_job(
             repo=active_repo,
             inputs=inputs,
             expected_policy_id=current_policy_id,
+            expected_source_run_id=current_source_run_id,
         )
     except Exception as exc:  # noqa: BLE001
         active_repo.rpc(

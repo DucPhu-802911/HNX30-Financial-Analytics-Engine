@@ -82,6 +82,7 @@ def _prebuild_cloned_call_only_artifact(
             schema_version=EXPORT_SCHEMA_VERSION,
             config_hash=data.get("config_hash"),
             model_version=data.get("model_version"),
+            ltv_basis=calls.ltv_basis.value,
             created_at=now_utc,
         )
         artifact_payload = {
