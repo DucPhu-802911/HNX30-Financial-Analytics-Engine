@@ -44,6 +44,7 @@ def _make_policy(
     items: list[tuple[str, str, Decimal]],
     *,
     as_of: date = date(2026, 12, 11),
+    approved_at: datetime | None = None,
     version_num: int = 1,
     source_kind: PolicySourceKind = PolicySourceKind.BOOTSTRAP,
     ws_id: uuid.UUID | None = None,
@@ -53,6 +54,11 @@ def _make_policy(
     pol = policy_id or uuid.uuid4()
     batch_id = uuid.uuid4() if source_kind == PolicySourceKind.APPROVED_BATCH else None
     approved_by = uuid.uuid4() if source_kind == PolicySourceKind.APPROVED_BATCH else None
+    resolved_approved_at = (
+        approved_at
+        if approved_at is not None
+        else datetime(as_of.year, as_of.month, as_of.day, 10, 0, 0, tzinfo=timezone.utc)
+    )
     version = PolicyVersion(
         workspace_id=ws,
         id=pol,
@@ -60,7 +66,7 @@ def _make_policy(
         batch_id=batch_id,
         as_of=as_of,
         approved_by=approved_by,
-        approved_at=datetime(2026, 12, 11, 10, 0, 0, tzinfo=timezone.utc),
+        approved_at=resolved_approved_at,
         source_kind=source_kind,
     )
     policy_items = tuple(
@@ -479,7 +485,7 @@ def test_book_is_stable_and_unpriced_holdings_are_flagged() -> None:
     # Snapshot accounts before & after calls to confirm immutability (no regeneration).
     before_json = json.dumps(frozen_book.accounts, sort_keys=True)
     snap_v1 = build_call_list(base_as_of, frozen_book.accounts, base_prices, policy_v1, risk_cfg, desk_cfg)
-    snap_v2 = build_call_list(base_as_of, frozen_book.accounts, base_prices, policy_v2, risk_cfg, desk_cfg)
+    snap_v2 = build_call_list(next_as_of, frozen_book.accounts, base_prices, policy_v2, risk_cfg, desk_cfg)
     after_json = json.dumps(frozen_book.accounts, sort_keys=True)
     assert before_json == after_json
 
@@ -786,3 +792,161 @@ def test_mixed_positions_cash_unshocked_and_config_validation() -> None:
         build_call_list(as_of, accounts, prices, policy, risk_cfg, {"calls": {"ltv_basis": "market_gross", "stress_sessions": 1}})
     with pytest.raises(ValueError, match="stress_sessions"):
         build_call_list(as_of, accounts, prices, policy, risk_cfg, {"calls": {"ltv_basis": "approved_collateral", "stress_sessions": 0}})
+
+
+# ---------------------------------------------------------------------------
+# 8. Zero-lookahead guards on policy dates, frozen books, and duplicate price indices
+# ---------------------------------------------------------------------------
+def test_calls_reject_future_policy_effective_and_approval_dates() -> None:
+    """Historical snapshots must reject policies effective or approved after the VN business-date cutoff."""
+    as_of = date(2026, 12, 11)
+    future_date = date(2026, 12, 14)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    prices = _prices_df([{"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0}])
+    accounts = [
+        {
+            "account_id": "ACC-HIST",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 340_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        }
+    ]
+
+    # Effective date after as_of (even if approved_at is on as_of).
+    future_effective_policy = _make_policy(
+        [("HNX", "SHS", Decimal("20"))],
+        as_of=future_date,
+        approved_at=datetime(2026, 12, 11, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    with pytest.raises(ValueError, match="effective|policy|as_of"):
+        build_call_list(as_of, accounts, prices, future_effective_policy, risk_cfg, desk_cfg)
+
+    # Full future policy (Dec 14 policy applied to Dec 11 snapshot).
+    future_policy = _make_policy([("HNX", "SHS", Decimal("20"))], as_of=future_date)
+    with pytest.raises(ValueError, match="effective|policy|as_of"):
+        build_call_list(as_of, accounts, prices, future_policy, risk_cfg, desk_cfg)
+
+    # Approval timestamp after the Asia/Ho_Chi_Minh business-date cutoff for Dec 11:
+    # 2026-12-11T17:00:00Z == 2026-12-12 00:00:00+07:00 (next VN business day).
+    next_vn_day_approved = _make_policy(
+        [("HNX", "SHS", Decimal("20"))],
+        as_of=as_of,
+        approved_at=datetime(2026, 12, 11, 17, 0, 0, tzinfo=timezone.utc),
+    )
+    with pytest.raises(ValueError, match="approv"):
+        build_call_list(as_of, accounts, prices, next_vn_day_approved, risk_cfg, desk_cfg)
+
+    future_approved_policy = _make_policy(
+        [("HNX", "SHS", Decimal("20"))],
+        as_of=as_of,
+        approved_at=datetime(2026, 12, 14, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    with pytest.raises(ValueError, match="approv"):
+        build_call_list(as_of, accounts, prices, future_approved_policy, risk_cfg, desk_cfg)
+
+    # Boundary acceptance: 2026-12-11T16:59:59Z == 2026-12-11 23:59:59+07:00 is still Dec 11 VN.
+    same_vn_day_approved = _make_policy(
+        [("HNX", "SHS", Decimal("50"))],
+        as_of=as_of,
+        approved_at=datetime(2026, 12, 11, 16, 59, 59, tzinfo=timezone.utc),
+    )
+    snap = build_call_list(as_of, accounts, prices, same_vn_day_approved, risk_cfg, desk_cfg)
+    assert snap.as_of == as_of
+    assert len(snap.rows) == 1
+
+
+def test_calls_reject_future_frozen_book_base_as_of(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Historical snapshots must reject accounts/frozen books whose base_as_of exceeds as_of."""
+    hist_as_of = date(2026, 12, 11)
+    future_as_of = date(2026, 12, 14)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    policy = _make_policy([("HNX", "SHS", Decimal("50"))], as_of=hist_as_of)
+    prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+            {"date": "2026-12-14", "ticker": "SHS", "exchange": "HNX", "close": 18.0},
+        ]
+    )
+    raw_accounts = [
+        {
+            "account_id": "ACC-FUTURE-BOOK",
+            "loan_mn_vnd": 340.0,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "market_value_mn_vnd": 1000.0}],
+        }
+    ]
+    monkeypatch.setattr(
+        "risk.desk.calls.generate_synthetic_loan_book",
+        lambda *args, **kwargs: {"accounts": raw_accounts, "book_summary": {"seed": 42}},
+    )
+    future_book = freeze_synthetic_loan_book([], base_as_of=future_as_of, base_prices=prices, risk_cfg=risk_cfg)
+    assert future_book.accounts[0]["base_as_of"] == "2026-12-14"
+
+    with pytest.raises(ValueError, match="base_as_of"):
+        build_call_list(hist_as_of, future_book.accounts, prices, policy, risk_cfg, desk_cfg)
+
+    # Also reject a direct account dict carrying a date object base_as_of > as_of.
+    direct_future_accounts = [
+        {
+            "account_id": "ACC-DIRECT-FUTURE",
+            "base_as_of": future_as_of,
+            "loan_vnd": 340_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        }
+    ]
+    with pytest.raises(ValueError, match="base_as_of"):
+        build_call_list(hist_as_of, direct_future_accounts, prices, policy, risk_cfg, desk_cfg)
+
+
+def test_appending_future_prices_with_duplicate_indices_preserves_historical_snapshot() -> None:
+    """Concatenating future price frames without resetting index must not fail or alter historical results."""
+    as_of = date(2026, 12, 11)
+    risk_cfg = load_risk_config()
+    desk_cfg = load_desk_workflow_config()
+    policy = _make_policy(
+        [
+            ("HNX", "SHS", Decimal("50")),
+            ("HOSE", "HPG", Decimal("50")),
+        ],
+        as_of=as_of,
+    )
+    accounts = [
+        {
+            "account_id": "ACC-HNX",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 340_000_000,
+            "positions": [{"ticker": "SHS", "exchange": "HNX", "quantity": 50_000}],
+        },
+        {
+            "account_id": "ACC-HOSE",
+            "base_as_of": "2026-12-11",
+            "loan_vnd": 340_000_000,
+            "positions": [{"ticker": "HPG", "exchange": "HOSE", "quantity": 40_000}],
+        },
+    ]
+
+    hist_prices = _prices_df(
+        [
+            {"date": "2026-12-11", "ticker": "SHS", "exchange": "HNX", "close": 20.0},
+            {"date": "2026-12-11", "ticker": "HPG", "exchange": "HOSE", "close": 25.0},
+        ]
+    )
+    future_prices = _prices_df(
+        [
+            {"date": "2026-12-14", "ticker": "SHS", "exchange": "HNX", "close": 5.0, "volume": 999_999},
+            {"date": "2026-12-14", "ticker": "HPG", "exchange": "HOSE", "close": 5.0, "volume": 999_999},
+            {"date": "not-a-date", "ticker": "SHS", "exchange": "HNX", "close": 1.0, "volume": 999_999},
+        ]
+    )
+    # Ordinary pd.concat preserves overlapping [0, 1] index labels.
+    combined_prices = pd.concat([hist_prices, future_prices])
+    assert combined_prices.index.has_duplicates
+
+    expected = build_call_list(as_of, accounts, hist_prices, policy, risk_cfg, desk_cfg)
+    actual = build_call_list(as_of, accounts, combined_prices, policy, risk_cfg, desk_cfg)
+
+    assert actual.rows == expected.rows
+    assert actual.data_mode == expected.data_mode == "eod_close_proxy"
+    assert actual.content_hash == expected.content_hash
+    assert actual.id == expected.id

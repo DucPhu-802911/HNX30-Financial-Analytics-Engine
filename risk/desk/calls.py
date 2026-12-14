@@ -13,8 +13,10 @@ Conventions & invariants:
   per holding via ``risk.stress_test.stress_account_positions``; cash is unshocked and 0% ratios
   stay zero.
 - Zero look-ahead: prices are filtered strictly to ``date <= as_of`` using raw ``close``
-  (thousand VND * 1,000 = VND). Unpriced holdings are never fabricated or marked safe: affected
-  accounts go to the separate ``DATA_MISSING`` group with ``missing_tickers`` populated.
+  (thousand VND * 1,000 = VND), policies effective or approved after the ``Asia/Ho_Chi_Minh``
+  business-date cutoff ``as_of`` are rejected, and accounts carrying ``base_as_of > as_of`` are
+  rejected. Unpriced holdings are never fabricated or marked safe: affected accounts go to the
+  separate ``DATA_MISSING`` group with ``missing_tickers`` populated.
 - Exact unit conversions: ``1,000,000`` VND per engine million and ``1,000`` VND per quoted close.
 - Frozen synthetic loan books consume ALL accounts from ``generate_synthetic_loan_book`` (never the
   400-account sample) and preserve fixed quantities and debt across policy approvals.
@@ -43,6 +45,7 @@ from risk.desk.contracts import (
     LoanBookSourceKind,
     LtvBasis,
     PolicySnapshot,
+    today_vn,
     validate_ticker,
 )
 from risk.desk.proposals import load_desk_workflow_config
@@ -62,13 +65,29 @@ _LTV_QUANT = Decimal("0.00000001")  # 8 decimal places
 
 
 def _to_date(value: date | datetime | pd.Timestamp | str) -> date:
+    if value is pd.NaT:
+        raise ValueError("Invalid date value: NaT")
     if isinstance(value, pd.Timestamp):
+        if value.tzinfo is not None:
+            return today_vn(value.to_pydatetime())
         return value.date()
     if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            return today_vn(value)
         return value.date()
     if isinstance(value, date):
         return value
-    return date.fromisoformat(str(value).strip()[:10])
+    raw = str(value).strip()
+    if not raw:
+        raise ValueError(f"Invalid date value: {value!r}")
+    if "T" in raw or " " in raw:
+        try:
+            parsed_dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+        else:
+            return today_vn(parsed_dt) if parsed_dt.tzinfo is not None else parsed_dt.date()
+    return date.fromisoformat(raw)
 
 
 def _normalize_exchange(value: Any) -> str:
@@ -166,8 +185,13 @@ def _detect_call_data_mode(
 
     if "date" not in prices.columns:
         raise ValueError("prices DataFrame must contain a 'date' column")
-    parsed_dates = pd.to_datetime(prices["date"], errors="coerce")
-    df = prices.loc[parsed_dates.notna() & (parsed_dates.dt.date <= as_of)]
+    work = prices.reset_index(drop=True)
+    parsed_dates = pd.to_datetime(work["date"], errors="coerce")
+    valid_mask = parsed_dates.notna()
+    df = work.loc[valid_mask]
+    if df.empty:
+        return "eod_close_proxy"
+    df = df.loc[parsed_dates.loc[valid_mask].dt.date <= as_of]
     if df.empty:
         return "eod_close_proxy"
 
@@ -216,10 +240,13 @@ def _extract_raw_close_prices(
     if has_exchange:
         cols.append("exchange")
 
-    df = prices[cols].copy()
+    df = prices[cols].reset_index(drop=True)
     parsed_dates = pd.to_datetime(df["date"], errors="coerce")
-    df = df.loc[parsed_dates.notna()].copy()
-    df["_parsed_date"] = parsed_dates.loc[df.index].dt.date
+    valid_mask = parsed_dates.notna()
+    df = df.loc[valid_mask].copy()
+    if df.empty:
+        return by_exch_ticker, by_ticker, exch_by_ticker
+    df["_parsed_date"] = parsed_dates.loc[valid_mask].dt.date
     df = df.loc[df["_parsed_date"] <= as_of].copy()
     if df.empty:
         return by_exch_ticker, by_ticker, exch_by_ticker
@@ -458,6 +485,17 @@ def build_call_list(
     as_of_d = _to_date(as_of)
     if not isinstance(policy, PolicySnapshot):
         raise TypeError(f"policy must be a PolicySnapshot, got {type(policy).__name__}")
+    if policy.version.as_of > as_of_d:
+        raise ValueError(
+            f"Policy effective date as_of ({policy.version.as_of.isoformat()}) "
+            f"exceeds call snapshot as_of ({as_of_d.isoformat()})"
+        )
+    approved_business_date = today_vn(policy.version.approved_at)
+    if approved_business_date > as_of_d:
+        raise ValueError(
+            f"Policy approval business date ({approved_business_date.isoformat()}) "
+            f"exceeds call snapshot as_of ({as_of_d.isoformat()})"
+        )
 
     ltv_basis, stress_sessions = _extract_calls_config(desk_cfg)
     r_cfg, call_ltv, force_sell_ltv, price_bands_dec, price_bands_float = _extract_risk_parameters(risk_cfg)
@@ -488,6 +526,15 @@ def build_call_list(
         account_id = str(acc.get("account_id", "")).strip()
         if not account_id:
             raise ValueError("Account entry is missing a non-empty 'account_id'")
+
+        raw_base_as_of = acc.get("base_as_of")
+        if raw_base_as_of is not None:
+            account_base_as_of = _to_date(raw_base_as_of)
+            if account_base_as_of > as_of_d:
+                raise ValueError(
+                    f"Account {account_id!r} base_as_of ({account_base_as_of.isoformat()}) "
+                    f"exceeds call snapshot as_of ({as_of_d.isoformat()})"
+                )
 
         loan_vnd = _read_account_vnd(acc, "loan_vnd", "loan_mn_vnd")
         cash_vnd = _read_account_vnd(acc, "cash_vnd", "cash_mn_vnd", default_zero=True)
