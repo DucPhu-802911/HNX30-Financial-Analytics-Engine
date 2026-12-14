@@ -21,6 +21,7 @@ import {
   generateIdempotencyKey,
   registerCallExport,
 } from '../../utils/deskApi';
+import { mergeCallRows } from '../../utils/deskState';
 
 export interface CallListPanelProps {
   workspaceId: string;
@@ -62,6 +63,11 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
   const idemKeyRef = useRef<Map<string, string>>(new Map());
   const onSnapshotLoadedRef = useRef(onSnapshotLoaded);
   onSnapshotLoadedRef.current = onSnapshotLoaded;
+  const callPageRef = useRef<CallPageResponse | null>(callPage);
+  callPageRef.current = callPage;
+  const rowsRef = useRef<CallRow[]>(rows);
+  rowsRef.current = rows;
+  const prevWorkspaceRef = useRef<string>(workspaceId);
 
   const loadCalls = useCallback(
     async (opts?: { append?: boolean; cursor?: string | null }) => {
@@ -73,8 +79,24 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
           { cursor: opts?.cursor ?? null, limit: 100 },
           session?.accessToken
         );
+        let mergedRows: CallRow[];
+        try {
+          mergedRows = mergeCallRows(
+            callPageRef.current,
+            rowsRef.current,
+            data,
+            Boolean(opts?.append)
+          );
+        } catch (mergeErr) {
+          setErrorBanner(
+            mergeErr instanceof Error
+              ? mergeErr.message
+              : 'Call snapshot changed while paging. Refresh to load the current policy.'
+          );
+          return;
+        }
         setCallPage(data);
-        setRows((prev) => (opts?.append ? [...prev, ...data.items] : data.items));
+        setRows(mergedRows);
         setIsStaleOffline(false);
         setErrorBanner(null);
         onSnapshotLoadedRef.current?.({
@@ -98,8 +120,15 @@ export const CallListPanel: React.FC<CallListPanelProps> = ({
   );
 
   useEffect(() => {
-    setLatestCallExport(null);
-    idemKeyRef.current.clear();
+    if (prevWorkspaceRef.current !== workspaceId) {
+      prevWorkspaceRef.current = workspaceId;
+      setLatestCallExport(null);
+      setCallPage(null);
+      setRows([]);
+      setErrorBanner(null);
+      setIsStaleOffline(false);
+      idemKeyRef.current.clear();
+    }
   }, [workspaceId]);
 
   useEffect(() => {

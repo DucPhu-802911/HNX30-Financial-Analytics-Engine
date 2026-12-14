@@ -1,4 +1,4 @@
-// Run without a browser or new dependencies: node --test e2e/desk-client.test.cjs
+// Run without a browser or new dependencies: node --test tests/desk-client.test.cjs
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -107,4 +107,128 @@ test('pagination never combines rows from different snapshots or workspaces', ()
   const rows = mergeCallRows(old, [row], { ...old, items: [row, { account_id: 'B' }] }, true);
   assert.equal(rows.length, 2);
   assert.equal(mergeCallRows(old, [row], { ...old, status: 'recomputing', items: [] }, false).length, 0);
+});
+
+test('GET /batches rejects a single batch object instead of a page envelope', async () => {
+  const api = loadClient(async () => Response.json({
+    id: 'b1', workspace_id: 'ws1', maker_id: 'm1', status: 'draft', revision: 1,
+  }));
+  await assert.rejects(api.fetchBatches('ws1'), /invalid|malformed/i);
+});
+
+test('canExportApprovedBatch blocks stale pre-approval call snapshots and recomputing state', () => {
+  const { canExportApprovedBatch } = loadState();
+  const approvedBatch = {
+    id: 'batch-1',
+    base_policy_id: 'pol-v1',
+    status: 'approved',
+  };
+  // Stale v1 call snapshot (matches base_policy_id) must be blocked even before policy map loads
+  assert.equal(
+    canExportApprovedBatch({
+      batch: approvedBatch,
+      role: 'checker',
+      isStaleOffline: false,
+      callStatus: 'ready',
+      callSnapshotId: 'snap-v1',
+      callPolicyId: 'pol-v1',
+      batchPolicyId: null,
+    }),
+    false
+  );
+  // Recomputing call state must be blocked
+  assert.equal(
+    canExportApprovedBatch({
+      batch: approvedBatch,
+      role: 'checker',
+      isStaleOffline: false,
+      callStatus: 'recomputing',
+      callSnapshotId: null,
+      callPolicyId: 'pol-v2',
+      batchPolicyId: 'pol-v2',
+    }),
+    false
+  );
+  // Mismatched newer policy v3 snapshot cannot export v2 batch blindly
+  assert.equal(
+    canExportApprovedBatch({
+      batch: approvedBatch,
+      role: 'checker',
+      isStaleOffline: false,
+      callStatus: 'ready',
+      callSnapshotId: 'snap-v3',
+      callPolicyId: 'pol-v3',
+      batchPolicyId: 'pol-v2',
+    }),
+    false
+  );
+  // Matching ready v2 call snapshot is enabled for checker/maker
+  assert.equal(
+    canExportApprovedBatch({
+      batch: approvedBatch,
+      role: 'checker',
+      isStaleOffline: false,
+      callStatus: 'ready',
+      callSnapshotId: 'snap-v2',
+      callPolicyId: 'pol-v2',
+      batchPolicyId: 'pol-v2',
+    }),
+    true
+  );
+  // Visitor cannot export policy batch
+  assert.equal(
+    canExportApprovedBatch({
+      batch: approvedBatch,
+      role: 'visitor',
+      isStaleOffline: false,
+      callStatus: 'ready',
+      callSnapshotId: 'snap-v2',
+      callPolicyId: 'pol-v2',
+      batchPolicyId: 'pol-v2',
+    }),
+    false
+  );
+});
+
+test('formatProposalReasons formats real backend message, model_factors, risk_factors, and hides complete coverage marker', () => {
+  const { formatProposalReasons } = loadState();
+  const formatted = formatProposalReasons([
+    {
+      code: 'model_cut_cap',
+      message: 'Model probability 0.65 >= 0.60; cap margin ratio at 20%.',
+    },
+    {
+      code: 'evidence_coverage',
+      model_score: true,
+      tier_data: true,
+      official_list: true,
+      complete: true,
+    },
+    {
+      code: 'model_factors',
+      top_reasons: [
+        { feature: 'floor_days_60d', contribution: 0.412 },
+        { feature: 'vol_20d', contribution: -0.051 },
+      ],
+    },
+    {
+      code: 'risk_factors',
+      risk_tier: 'D',
+      risk_score: 74.5,
+    },
+    {
+      code: 'disclosure',
+      event_date: '2026-12-09',
+      event_type: 'warning',
+      detail: 'Warning status notice',
+      source_url: 'https://hnx.vn/disc/1',
+    },
+  ]);
+
+  assert.equal(formatted.length, 4);
+  assert.equal(formatted[0].text, 'Model probability 0.65 >= 0.60; cap margin ratio at 20%.');
+  assert.match(formatted[1].text, /floor_days_60d \(\+0\.412\)/);
+  assert.match(formatted[2].text, /Tier D.*74\.5/);
+  assert.equal(formatted[3].date, '2026-12-09');
+  assert.equal(formatted[3].sourceUrl, 'https://hnx.vn/disc/1');
 });

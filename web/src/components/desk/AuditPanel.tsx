@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   FileCheck2,
@@ -30,6 +30,7 @@ export interface AuditPanelProps {
   session: DeskSession | null;
   refreshToken?: number;
   sessionExports?: ExportReceipt[];
+  onPoliciesLoaded?: (policies: PolicyVersionRow[]) => void;
 }
 
 type AuditSubTab = 'audit' | 'policies' | 'exports';
@@ -53,7 +54,11 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   session,
   refreshToken = 0,
   sessionExports = [],
+  onPoliciesLoaded,
 }) => {
+  const onPoliciesLoadedRef = useRef(onPoliciesLoaded);
+  onPoliciesLoadedRef.current = onPoliciesLoaded;
+  const prevWorkspaceRef = useRef<string>(workspaceId);
   const [subTab, setSubTab] = useState<AuditSubTab>('audit');
   const [events, setEvents] = useState<AuditEventRow[]>([]);
   const [nextAuditCursor, setNextAuditCursor] = useState<string | null>(null);
@@ -82,6 +87,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
       setNextAuditCursor(auditPage.next_cursor);
       setPolicies(polPage.items);
       setNextPolicyCursor(polPage.next_cursor);
+      onPoliciesLoadedRef.current?.(polPage.items);
       setIsStaleOffline(false);
       setErrorBanner(null);
     } catch (err) {
@@ -97,9 +103,18 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   }, [workspaceId, session?.accessToken]);
 
   useEffect(() => {
-    setDiffTitle(null);
-    setDiffRows([]);
-    setSnapshotCache({});
+    if (prevWorkspaceRef.current !== workspaceId) {
+      prevWorkspaceRef.current = workspaceId;
+      setEvents([]);
+      setNextAuditCursor(null);
+      setPolicies([]);
+      setNextPolicyCursor(null);
+      setDiffTitle(null);
+      setDiffRows([]);
+      setSnapshotCache({});
+      setErrorBanner(null);
+      setIsStaleOffline(false);
+    }
   }, [workspaceId]);
 
   useEffect(() => {
@@ -115,7 +130,9 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         { cursor: nextAuditCursor, limit: 100 },
         session?.accessToken
       );
-      setEvents((prev) => [...prev, ...page.items]);
+      setEvents((prev) =>
+        Array.from(new Map([...prev, ...page.items].map((ev) => [ev.event_id, ev])).values())
+      );
       setNextAuditCursor(page.next_cursor);
       setIsStaleOffline(false);
     } catch (err) {
@@ -135,7 +152,13 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         { cursor: nextPolicyCursor, limit: 100 },
         session?.accessToken
       );
-      setPolicies((prev) => [...prev, ...page.items]);
+      setPolicies((prev) => {
+        const merged = Array.from(
+          new Map([...prev, ...page.items].map((p) => [p.id, p])).values()
+        );
+        onPoliciesLoadedRef.current?.(merged);
+        return merged;
+      });
       setNextPolicyCursor(page.next_cursor);
       setIsStaleOffline(false);
     } catch (err) {

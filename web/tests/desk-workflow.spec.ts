@@ -12,6 +12,7 @@ const SNAP_V1_ID = '66666666-6666-4666-8666-666666666661';
 const SNAP_V2_ID = '66666666-6666-4666-8666-666666666662';
 const PROP_HBS_ID = '77777777-7777-4777-8777-777777777771';
 const PROP_AAA_ID = '77777777-7777-4777-8777-777777777772';
+const PROP_AAA_REV2_ID = '77777777-7777-4777-8777-777777777773';
 const DEC_HBS_ID = '88888888-8888-4888-8888-888888888881';
 const DEC_AAA_ID = '88888888-8888-4888-8888-888888888882';
 const BATCH_ID = '99999999-9999-4999-8999-999999999991';
@@ -47,6 +48,7 @@ interface MockServerState {
   callRecomputingRemaining: number;
   forceNextDecision409: boolean;
   forceNextMutationRetired409: boolean;
+  forceOffline503: boolean;
   restTableRequests: string[];
 }
 
@@ -171,6 +173,7 @@ function createInitialState(): MockServerState {
     callRecomputingRemaining: 0,
     forceNextDecision409: false,
     forceNextMutationRetired409: false,
+    forceOffline503: false,
     restTableRequests: [],
   };
 }
@@ -354,6 +357,15 @@ async function installDeskMocks(page: Page, state: MockServerState) {
       return;
     }
 
+    if (state.forceOffline503 && subPath !== '/session') {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Desk service temporarily unavailable' }),
+      });
+      return;
+    }
+
     if (subPath === '/proposals' && method === 'GET') {
       await route.fulfill({
         status: 200,
@@ -385,13 +397,22 @@ async function installDeskMocks(page: Page, state: MockServerState) {
         state.forceNextDecision409 = false;
         const idx = state.proposals.findIndex((p) => p.id === propId);
         if (idx >= 0) {
+          const prev = state.proposals[idx];
           state.proposals[idx] = {
-            ...state.proposals[idx],
+            ...prev,
+            status: 'superseded',
+            superseded_at: '2026-12-12T08:00:00Z',
+          };
+          state.proposals.push({
+            ...prev,
+            id: PROP_AAA_REV2_ID,
+            supersedes_id: propId,
             revision: 2,
             as_of: '2026-12-12',
             proposed_ratio_pct: '20.00',
-            reasons: [{ code: 'model_cut_cap', label: 'Refreshed 2026-12-12 evidence (p=0.69)' }],
-          };
+            status: 'proposed',
+            reasons: [{ code: 'model_cut_cap', message: 'Refreshed 2026-12-12 evidence (p=0.69)' }],
+          });
         }
         await route.fulfill({
           status: 409,
@@ -843,9 +864,9 @@ async function installDeskMocks(page: Page, state: MockServerState) {
 
     if (subPath === '/audit' && method === 'GET') {
       const cursor = url.searchParams.get('cursor');
-      const offset = cursor === 'page2' ? 2 : 0;
+      const offset = cursor && /^\d+$/.test(cursor) ? Number.parseInt(cursor, 10) : 0;
       const pageItems = state.auditEvents.slice(offset, offset + 2);
-      const nextCursor = offset + 2 < state.auditEvents.length ? 'page2' : null;
+      const nextCursor = offset + 2 < state.auditEvents.length ? String(offset + 2) : null;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -981,10 +1002,12 @@ test('desk_roles_versions_and_exports', async ({ page }) => {
   await auditPanel.getByRole('button', { name: /^Audit Log/i }).click();
   await expect(auditPanel).toContainText('approve_batch');
   const loadMoreBtn = auditPanel.getByRole('button', { name: /Load More/i });
-  if (await loadMoreBtn.isVisible()) {
+  for (let step = 0; step < 5 && (await loadMoreBtn.isVisible()); step += 1) {
+    const prevRows = await auditPanel.locator('[data-testid="audit-log-table"] tbody tr').count();
     await loadMoreBtn.click();
-    await expect(auditPanel).toContainText('bootstrap_policy');
+    await expect(auditPanel.locator('[data-testid="audit-log-table"] tbody tr')).not.toHaveCount(prevRows);
   }
+  await expect(auditPanel).toContainText('bootstrap_policy');
 
   await auditPanel.getByRole('button', { name: /^Policy History/i }).click();
   await expect(auditPanel).toContainText(/v2/i);
@@ -1032,6 +1055,7 @@ test('desk_refresh_and_layout', async ({ page }) => {
 
   await expect(proposalsPanel).toContainText(/409/);
   await expect(proposalsPanel).toContainText(/review.*new evidence/i);
+  await expect(proposalsPanel.getByTestId('override-editor')).toContainText(/Rev 2.*2026-12-12/);
   await expect(proposalsPanel.getByLabel(/Override Reason/i)).toHaveValue('keep my liquidity cut rationale');
   await expect(aaaRow).toContainText('2026-12-12');
 
@@ -1046,7 +1070,18 @@ test('desk_refresh_and_layout', async ({ page }) => {
   await expect(page.getByText(/rotated to generation 3/i)).toBeVisible();
   await expect(proposalsPanel.locator('[data-testid="proposals-table"] input[type="checkbox"]:checked')).toHaveCount(0);
 
+  // Offline 503 retains last known read snapshot with STALE · OFFLINE badge and blocks writes
+  state.forceOffline503 = true;
+  await proposalsPanel.getByRole('button', { name: /Refresh/i }).click();
+  await expect(proposalsPanel.getByTestId('proposals-stale-badge')).toBeVisible();
+  await expect(proposalsPanel).toContainText('HBS');
+  await expect(proposalsPanel.getByRole('button', { name: /^Approve$/i })).toHaveCount(0);
+  state.forceOffline503 = false;
+  await proposalsPanel.getByRole('button', { name: /Refresh/i }).click();
+  await expect(proposalsPanel.getByTestId('proposals-stale-badge')).toHaveCount(0);
+
   // Unlock grid, drag a panel, verify vn_desk_layout_v1 persists after reload (and vn_risk_layout_v4 untouched)
+  const riskLayoutBefore = await page.evaluate(() => localStorage.getItem('vn_risk_layout_v4'));
   await page.getByRole('button', { name: /Locked/i }).click();
   await expect(page.getByRole('button', { name: /Editing Grid/i })).toBeVisible();
 
@@ -1065,7 +1100,8 @@ test('desk_refresh_and_layout', async ({ page }) => {
   const savedDeskLayout = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v1'));
   const savedRiskLayout = await page.evaluate(() => localStorage.getItem('vn_risk_layout_v4'));
   expect(savedDeskLayout).not.toBeNull();
-  expect(savedRiskLayout).toBeNull();
+  expect(savedDeskLayout).not.toBe(savedRiskLayout);
+  expect(savedRiskLayout).toBe(riskLayoutBefore);
 
   await page.reload();
   await expect(page.locator('.topbar')).toBeVisible();

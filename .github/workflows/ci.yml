@@ -125,5 +125,14 @@ jobs:
       - name: Install (lockfile must be in sync)
         run: npm ci
 
+      - name: Run web utility tests
+        run: node --test tests/web_utils.test.mjs
+
+      - name: Install Playwright Chromium for desk E2E tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Run desk client and Playwright E2E tests
+        run: npm run test:desk
+
       - name: Type-check & build (Linux, case-sensitive FS)
         run: npm run build

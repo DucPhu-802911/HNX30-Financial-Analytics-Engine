@@ -131,18 +131,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Check the envelopes before callers can display a successful read or mutation. */
-function validateResponse(path: string, body: unknown): void {
+function validateResponse(path: string, method: string, body: unknown): void {
   const route = path.split('?')[0];
+  const upperMethod = method.toUpperCase();
   let valid = isRecord(body);
   if (isRecord(body)) {
     const hasStrings = (...keys: string[]) => keys.every((key) => typeof body[key] === 'string');
     if (route.endsWith('/session')) {
       valid = hasStrings('workspace_id') && ['visitor', 'maker', 'checker'].includes(String(body.role)) &&
         isRecord(body.actor) && typeof body.actor.authenticated === 'boolean' && isRecord(body.demo_login);
-    } else if (route.endsWith('/decisions')) {
+    } else if (route.endsWith('/decisions') && upperMethod === 'POST') {
       valid = hasStrings('id', 'workspace_id', 'proposal_id', 'maker_id') &&
         Number.isInteger(body.proposal_revision) && ['approve', 'override'].includes(String(body.action));
-    } else if (route.endsWith('/exports')) {
+    } else if (route.endsWith('/exports') && upperMethod === 'POST') {
       valid = hasStrings('export_id', 'workspace_id', 'policy_id', 'call_snapshot_id') &&
         Array.isArray(body.files) && body.files.every((file) =>
           ['policy.csv', 'policy.json', 'calls.csv', 'calls.json', 'manifest.json'].includes(String(file))) &&
@@ -150,22 +151,29 @@ function validateResponse(path: string, body: unknown): void {
         body.manifest.files.every((file) => isRecord(file) && typeof file.filename === 'string' &&
           typeof file.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.sha256) &&
           Number.isSafeInteger(file.byte_count));
-    } else if (/\/policies\/[^/]+$/.test(route)) {
+    } else if (/\/policies\/[^/]+$/.test(route) && upperMethod === 'GET') {
       valid = isRecord(body.version) && typeof body.version.id === 'string' &&
         Array.isArray(body.items) && body.items.every((item) => isRecord(item) &&
           typeof item.ticker === 'string' && typeof item.exchange === 'string');
-    } else if (route.endsWith('/calls')) {
+    } else if (route.endsWith('/calls') && upperMethod === 'GET') {
       valid = hasStrings('workspace_id') && Array.isArray(body.items) &&
         (body.status === 'recomputing' || (body.status === 'ready' &&
           hasStrings('snapshot_id', 'policy_id') && Number.isInteger(body.policy_version))) &&
         body.items.every((item) => isRecord(item) && typeof item.account_id === 'string' &&
           Number.isSafeInteger(item.shortfall_vnd) && Array.isArray(item.missing_tickers));
-    } else if (Array.isArray(body.items)) {
-      valid = hasStrings('workspace_id') && Number.isInteger(body.limit) &&
+    } else if (
+      upperMethod === 'GET' &&
+      (route.endsWith('/proposals') ||
+        route.endsWith('/batches') ||
+        route.endsWith('/policies') ||
+        route.endsWith('/audit') ||
+        route.endsWith('/jobs'))
+    ) {
+      valid = hasStrings('workspace_id') && Array.isArray(body.items) && Number.isInteger(body.limit) &&
         (body.next_cursor === null || typeof body.next_cursor === 'string') &&
         body.items.every((item) => isRecord(item) &&
           typeof (route.endsWith('/audit') ? item.event_id : item.id) === 'string');
-    } else if (/\/batches(?:\/[^/]+\/(?:submit|review))?$/.test(route)) {
+    } else if (upperMethod === 'POST' && /\/batches(?:\/[^/]+\/(?:submit|review))?$/.test(route)) {
       valid = hasStrings('id', 'workspace_id', 'maker_id', 'status') && Number.isInteger(body.revision);
     } else {
       valid = false;
@@ -240,7 +248,7 @@ export async function deskRequest<T>(path: string, init?: RequestInit): Promise<
       );
     }
 
-    validateResponse(path, parsed);
+    validateResponse(path, init?.method ?? 'GET', parsed);
     return parsed as T;
   } catch (err) {
     if (err instanceof DeskApiError) {

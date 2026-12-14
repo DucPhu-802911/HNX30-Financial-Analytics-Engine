@@ -11,6 +11,7 @@ import type {
   DeskPanelId,
   DeskSession,
   ExportReceipt,
+  PolicyVersionRow,
 } from '../types/desk';
 import { fetchDeskSession } from '../utils/deskApi';
 
@@ -112,8 +113,10 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
   const [maximizedId, setMaximizedId] = useState<string | null>(null);
   const [session, setSession] = useState<DeskSession | null>(null);
   const [refreshToken, setRefreshToken] = useState<number>(0);
+  const [sessionRetrySignal, setSessionRetrySignal] = useState<number>(0);
   const [rotationNotice, setRotationNotice] = useState<string | null>(null);
   const [sessionExports, setSessionExports] = useState<ExportReceipt[]>([]);
+  const [policyIdByBatchId, setPolicyIdByBatchId] = useState<Record<string, string>>({});
   const [callMeta, setCallMeta] = useState<{
     snapshotId: string | null;
     policyId: string | null;
@@ -155,6 +158,13 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
     setSession((prev) => {
       if (prev && next && prev.workspaceId !== next.workspaceId) {
         setSessionExports([]);
+        setPolicyIdByBatchId({});
+        setCallMeta({
+          snapshotId: null,
+          policyId: next.currentPolicyId,
+          policyVersion: null,
+          status: 'ready',
+        });
         setRotationNotice(
           `Demo workspace rotated to generation ${next.generation ?? '?'} — prior draft selections cleared.`
         );
@@ -166,6 +176,31 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
 
   const handleDataChanged = useCallback(() => {
     setRefreshToken((n) => n + 1);
+  }, []);
+
+  const handleBatchApproved = useCallback(
+    (info: { batchId: string; policyId: string | null; policyVersion: number | null }) => {
+      if (info.policyId) {
+        setPolicyIdByBatchId((prev) => ({ ...prev, [info.batchId]: info.policyId! }));
+      }
+      setCallMeta((prev) => ({
+        snapshotId: null,
+        policyId: info.policyId ?? prev.policyId,
+        policyVersion: info.policyVersion ?? prev.policyVersion,
+        status: 'recomputing',
+      }));
+    },
+    []
+  );
+
+  const handlePoliciesLoaded = useCallback((policies: PolicyVersionRow[]) => {
+    setPolicyIdByBatchId((prev) => {
+      const next = { ...prev };
+      for (const p of policies) {
+        if (p.batch_id) next[p.batch_id] = p.id;
+      }
+      return next;
+    });
   }, []);
 
   const handleWorkspaceRetired = useCallback(
@@ -185,6 +220,13 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
         };
         setSession(nextSession);
         setSessionExports([]);
+        setPolicyIdByBatchId({});
+        setCallMeta({
+          snapshotId: null,
+          policyId: nextSession.currentPolicyId,
+          policyVersion: null,
+          status: 'ready',
+        });
         setRotationNotice(
           `Demo workspace rotated to generation ${nextSession.generation ?? '?'} — prior draft selections cleared.`
         );
@@ -226,9 +268,12 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
           refreshToken={refreshToken}
           latestCallSnapshotId={callMeta.snapshotId}
           latestCallPolicyId={callMeta.policyId}
+          latestCallStatus={callMeta.status}
           currentPolicyVersion={callMeta.policyVersion}
+          policyIdByBatchId={policyIdByBatchId}
           onSelectTicker={onSelectTicker}
           onDataChanged={handleDataChanged}
+          onBatchApproved={handleBatchApproved}
           onWorkspaceRetired={(activeId) => void handleWorkspaceRetired(activeId)}
           onExportRegistered={handleExportRegistered}
         />
@@ -266,6 +311,7 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
           session={session}
           refreshToken={refreshToken}
           sessionExports={sessionExports}
+          onPoliciesLoaded={handlePoliciesLoaded}
         />
       ),
     },
@@ -277,7 +323,11 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
       className={`risk-grid-root desk-workspace-root ${gridLocked ? 'is-locked' : 'is-editing'}`}
       data-testid="desk-workspace-view"
     >
-      <DeskLogin onSession={handleSessionChange} session={session} />
+      <DeskLogin
+        onSession={handleSessionChange}
+        session={session}
+        retrySignal={sessionRetrySignal}
+      />
 
       {rotationNotice && (
         <div className="desk-alert-banner desk-alert-warn" style={{ margin: '6px 4px 2px' }} role="status">
@@ -299,7 +349,7 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
           <button
             type="button"
             className="btn btn-xs"
-            onClick={() => setRefreshToken((n) => n + 1)}
+            onClick={() => setSessionRetrySignal((n) => n + 1)}
           >
             <RefreshCw size={11} /> Retry
           </button>

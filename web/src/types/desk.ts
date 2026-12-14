@@ -76,14 +76,21 @@ export interface ProposalReason {
   code?: string;
   category?: string;
   label?: string;
+  message?: string;
   detail?: string;
   text?: string;
   reason_text?: string;
   source_url?: string;
   announce_date?: string;
   effective_date?: string;
+  event_date?: string;
+  event_type?: string;
   feature?: string;
   contribution?: number;
+  top_reasons?: Array<{ feature?: string; contribution?: number }>;
+  risk_tier?: string | null;
+  risk_score?: number | null;
+  complete?: boolean;
   [key: string]: unknown;
 }
 

@@ -16,6 +16,7 @@ import { DeskApiError, fetchDeskSession } from '../utils/deskApi';
 export interface DeskLoginProps {
   onSession: (session: DeskSession | null) => void;
   session?: DeskSession | null;
+  retrySignal?: number;
 }
 
 const DEFAULT_RESET_NOTICE =
@@ -38,7 +39,11 @@ function toDeskSession(
   };
 }
 
-export const DeskLogin: React.FC<DeskLoginProps> = ({ onSession, session: externalSession }) => {
+export const DeskLogin: React.FC<DeskLoginProps> = ({
+  onSession,
+  session: externalSession,
+  retrySignal = 0,
+}) => {
   const [internalSession, setInternalSession] = useState<DeskSession | null>(
     externalSession ?? null
   );
@@ -51,10 +56,13 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({ onSession, session: extern
 
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const supabaseKeyRef = useRef<string>('');
+  const authSubRef = useRef<{ unsubscribe: () => void } | null>(null);
   const onSessionRef = useRef(onSession);
   onSessionRef.current = onSession;
 
   const session = externalSession ?? internalSession;
+  const sessionRef = useRef<DeskSession | null>(session);
+  sessionRef.current = session;
 
   const getAuthClient = useCallback((demoLogin?: DemoLoginInfo | null): SupabaseClient | null => {
     const url = (demoLogin?.supabase_url ?? '').trim();
@@ -73,9 +81,42 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({ onSession, session: extern
         detectSessionInUrl: false,
       },
     });
+    authSubRef.current?.unsubscribe();
+    const { data: listener } = client.auth.onAuthStateChange((event, authSession) => {
+      if (event === 'TOKEN_REFRESHED' && authSession?.access_token) {
+        void fetchDeskSession(authSession.access_token)
+          .then((verified) => {
+            setInternalSession(
+              toDeskSession(verified, {
+                accessToken: authSession.access_token,
+                refreshToken: authSession.refresh_token ?? null,
+                expiresAt: authSession.expires_at ?? null,
+              })
+            );
+            onSessionRef.current(
+              toDeskSession(verified, {
+                accessToken: authSession.access_token,
+                refreshToken: authSession.refresh_token ?? null,
+                expiresAt: authSession.expires_at ?? null,
+              })
+            );
+          })
+          .catch(() => {
+            // Keep existing UI state; next panel request surfaces auth/network error visibly.
+          });
+      }
+    });
+    authSubRef.current = listener?.subscription ?? null;
     supabaseRef.current = client;
     supabaseKeyRef.current = cacheKey;
     return client;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      authSubRef.current?.unsubscribe();
+      authSubRef.current = null;
+    };
   }, []);
 
   const publishSession = useCallback((next: DeskSession | null) => {
@@ -117,7 +158,10 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({ onSession, session: extern
           ? err.message
           : 'Unable to reach /api/desk/session. Offline mode active.';
       setError(msg);
-      publishSession(null);
+      // Preserve last known read session when already loaded so panels can retain their stale snapshots.
+      if (!sessionRef.current) {
+        publishSession(null);
+      }
     } finally {
       setInitializing(false);
     }
@@ -125,7 +169,7 @@ export const DeskLogin: React.FC<DeskLoginProps> = ({ onSession, session: extern
 
   useEffect(() => {
     void bootstrapSession();
-  }, [bootstrapSession]);
+  }, [bootstrapSession, retrySignal]);
 
   const signInWithCredentials = async (loginEmail: string, loginPassword: string) => {
     setError(null);

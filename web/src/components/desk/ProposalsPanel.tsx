@@ -17,7 +17,6 @@ import {
   type DecisionRow,
   type DeskSession,
   type ExportReceipt,
-  type ProposalReason,
   type ProposalRow,
   formatRatioPct,
   isRegulatoryProposal,
@@ -35,6 +34,11 @@ import {
   reviewBatch,
   submitBatch,
 } from '../../utils/deskApi';
+import {
+  canExportApprovedBatch,
+  findCurrentProposal,
+  formatProposalReasons,
+} from '../../utils/deskState';
 
 export interface ProposalsPanelProps {
   workspaceId: string;
@@ -42,34 +46,21 @@ export interface ProposalsPanelProps {
   refreshToken?: number;
   latestCallSnapshotId?: string | null;
   latestCallPolicyId?: string | null;
+  latestCallStatus?: 'ready' | 'recomputing';
   currentPolicyVersion?: number | null;
+  policyIdByBatchId?: Record<string, string>;
   onSelectTicker?: (ticker: string) => void;
   onDataChanged?: () => void;
+  onBatchApproved?: (info: {
+    batchId: string;
+    policyId: string | null;
+    policyVersion: number | null;
+  }) => void;
   onWorkspaceRetired?: (activeWorkspaceId: string | null) => void;
   onExportRegistered?: (receipt: ExportReceipt) => void;
 }
 
 const ALLOWED_RATIOS = ['0', '20', '30', '40', '50'];
-
-function formatReasonLabel(reason: ProposalReason): string {
-  if (reason.label && String(reason.label).trim()) return String(reason.label);
-  if (reason.reason_text && String(reason.reason_text).trim()) return String(reason.reason_text);
-  if (reason.detail && String(reason.detail).trim()) return String(reason.detail);
-  if (reason.text && String(reason.text).trim()) return String(reason.text);
-  if (reason.feature) {
-    const contrib =
-      typeof reason.contribution === 'number'
-        ? ` (${reason.contribution >= 0 ? '+' : ''}${reason.contribution.toFixed(3)})`
-        : '';
-    return `${reason.feature}${contrib}`;
-  }
-  return String(reason.code ?? reason.category ?? 'rule');
-}
-
-function isSafeHttpUrl(url: unknown): url is string {
-  if (typeof url !== 'string') return false;
-  return url.startsWith('https://') || url.startsWith('http://');
-}
 
 export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   workspaceId,
@@ -77,9 +68,12 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   refreshToken = 0,
   latestCallSnapshotId = null,
   latestCallPolicyId = null,
+  latestCallStatus = 'ready',
   currentPolicyVersion = null,
+  policyIdByBatchId = {},
   onSelectTicker,
   onDataChanged,
+  onBatchApproved,
   onWorkspaceRetired,
   onExportRegistered,
 }) => {
@@ -99,8 +93,8 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   const [tickerFilter, setTickerFilter] = useState<string>('');
   const [showSuperseded, setShowSuperseded] = useState<boolean>(false);
 
-  // Inline override editor state (preserved across 409 conflicts so user does not lose rationale)
-  const [overrideProposalId, setOverrideProposalId] = useState<string | null>(null);
+  // Inline override editor state (preserved across 409 conflicts and rebound to the refreshed active proposal)
+  const [overrideDraftProposal, setOverrideDraftProposal] = useState<ProposalRow | null>(null);
   const [overrideRatio, setOverrideRatio] = useState<string>('30');
   const [overrideReason, setOverrideReason] = useState<string>('');
   const [overrideValidationErr, setOverrideValidationErr] = useState<string | null>(null);
@@ -128,14 +122,18 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   useEffect(() => {
     if (prevWorkspaceRef.current !== workspaceId) {
       prevWorkspaceRef.current = workspaceId;
+      setProposals([]);
+      setNextProposalCursor(null);
+      setBatches([]);
       setSelectedProposalIds(new Set());
       setDecisionsByProposal({});
-      setOverrideProposalId(null);
+      setOverrideDraftProposal(null);
       setOverrideReason('');
       setOverrideValidationErr(null);
       setConflictBanner(null);
       setErrorBanner(null);
       setStatusNotice(null);
+      setIsStaleOffline(false);
       idemKeysRef.current.clear();
     }
   }, [workspaceId]);
@@ -190,7 +188,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
       if (err.status === 409 && err.code === 'workspace_retired') {
         setSelectedProposalIds(new Set());
         setDecisionsByProposal({});
-        setOverrideProposalId(null);
+        setOverrideDraftProposal(null);
         setOverrideReason('');
         onWorkspaceRetired?.(err.activeWorkspaceId);
         return;
@@ -246,7 +244,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   }, [proposals, tickerFilter, showSuperseded]);
 
   const openOverrideEditor = (proposal: ProposalRow) => {
-    setOverrideProposalId(proposal.id);
+    setOverrideDraftProposal(proposal);
     const defaultRatio = String(Math.round(parseDecimalRatio(proposal.proposed_ratio_pct)));
     setOverrideRatio(ALLOWED_RATIOS.includes(defaultRatio) ? defaultRatio : '30');
     setOverrideValidationErr(null);
@@ -325,7 +323,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
       clearIdemKey(fp);
       setDecisionsByProposal((prev) => ({ ...prev, [proposal.id]: decision }));
       setSelectedProposalIds((prev) => new Set(prev).add(proposal.id));
-      setOverrideProposalId(null);
+      setOverrideDraftProposal(null);
       setOverrideReason('');
       setStatusNotice(
         `Overrode ${proposal.ticker} to ${formatRatioPct(decision.ratio_pct)} ("${trimmedReason}").`
@@ -349,9 +347,15 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   };
 
   const selectedDecidedProposals = useMemo(() => {
-    return proposals.filter(
-      (p) => p.status === 'decided' && selectedProposalIds.has(p.id) && decisionsByProposal[p.id]
-    );
+    return proposals.filter((p) => {
+      const dec = decisionsByProposal[p.id];
+      return (
+        p.status === 'decided' &&
+        selectedProposalIds.has(p.id) &&
+        Boolean(dec) &&
+        dec.proposal_revision === p.revision
+      );
+    });
   }, [proposals, selectedProposalIds, decisionsByProposal]);
 
   const handleCreateBatch = async () => {
@@ -429,6 +433,13 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
         idemKey
       );
       clearIdemKey(fp);
+      if (action === 'approve') {
+        onBatchApproved?.({
+          batchId: batch.id,
+          policyId: reviewed.policy_version?.id ?? null,
+          policyVersion: reviewed.policy_version?.version ?? null,
+        });
+      }
       setStatusNotice(
         action === 'approve'
           ? `Batch ${batch.id.slice(0, 8)} approved${reviewed.policy_version ? ` → Policy v${reviewed.policy_version.version}` : ''}. Call snapshot recomputing.`
@@ -478,8 +489,8 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
   };
 
   const editingProposal = useMemo(
-    () => proposals.find((p) => p.id === overrideProposalId) ?? null,
-    [proposals, overrideProposalId]
+    () => findCurrentProposal(proposals, overrideDraftProposal),
+    [proposals, overrideDraftProposal]
   );
 
   return (
@@ -571,7 +582,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
               type="button"
               className="btn-link"
               onClick={() => {
-                setOverrideProposalId(null);
+                setOverrideDraftProposal(null);
                 setOverrideValidationErr(null);
               }}
               aria-label="Close override form"
@@ -670,10 +681,15 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
               visibleProposals.map((p) => {
                 const prob = parseProbability(p.p_ineligible_next);
                 const regLocked = isRegulatoryProposal(p);
-                const decision = decisionsByProposal[p.id];
+                const rawDecision = decisionsByProposal[p.id];
+                const decision =
+                  rawDecision && rawDecision.proposal_revision === p.revision
+                    ? rawDecision
+                    : undefined;
                 const canDecideRow =
                   canMakerAct && (p.status === 'proposed' || p.status === 'decided');
                 const isSelected = selectedProposalIds.has(p.id);
+                const formattedReasons = formatProposalReasons(p.reasons);
                 return (
                   <tr key={p.id}>
                     {role === 'maker' && (
@@ -742,17 +758,17 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
                     </td>
                     <td className="cell-wrap">
                       <div className="desk-reasons-list">
-                        {(p.reasons ?? []).map((reason, idx) => (
+                        {formattedReasons.map((reason, idx) => (
                           <div key={idx} className="desk-reason-item">
-                            <span>{formatReasonLabel(reason)}</span>
-                            {reason.announce_date && (
+                            <span>{reason.text}</span>
+                            {reason.date && (
                               <span className="mono" style={{ color: 'var(--text-muted)', fontSize: 10 }}>
-                                ({reason.announce_date})
+                                ({reason.date})
                               </span>
                             )}
-                            {isSafeHttpUrl(reason.source_url) && (
+                            {reason.sourceUrl && (
                               <a
-                                href={reason.source_url}
+                                href={reason.sourceUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="desk-source-link"
@@ -789,7 +805,7 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
                             </button>
                             <button
                               type="button"
-                              className={`btn btn-xs ${overrideProposalId === p.id ? 'active' : ''}`}
+                              className={`btn btn-xs ${editingProposal?.id === p.id ? 'active' : ''}`}
                               disabled={inFlight}
                               onClick={() => openOverrideEditor(p)}
                             >
@@ -851,14 +867,17 @@ export const ProposalsPanel: React.FC<ProposalsPanelProps> = ({
                 const isSelfBatch = Boolean(
                   session?.actor.user_id && b.maker_id === session.actor.user_id
                 );
-                const canExportThisBatch =
-                  (b.status === 'approved' || b.status === 'exported') &&
-                  (role === 'maker' || role === 'checker') &&
-                  !isStaleOffline &&
-                  Boolean(latestCallSnapshotId) &&
-                  (!b.policy_version?.id ||
-                    !latestCallPolicyId ||
-                    b.policy_version.id === latestCallPolicyId);
+                const batchPolicyId =
+                  b.policy_version?.id ?? policyIdByBatchId[b.id] ?? null;
+                const canExportThisBatch = canExportApprovedBatch({
+                  batch: b,
+                  role,
+                  isStaleOffline,
+                  callStatus: latestCallStatus,
+                  callSnapshotId: latestCallSnapshotId,
+                  callPolicyId: latestCallPolicyId,
+                  batchPolicyId,
+                });
                 return (
                   <tr key={b.id}>
                     <td className="mono">{b.id.slice(0, 8)}</td>
