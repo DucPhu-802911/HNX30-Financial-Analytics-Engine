@@ -1714,7 +1714,10 @@ def test_complete_migration_chain_and_schema_bootstrap_parity(desk_pg_admin_url:
         assert ("desk_transition_idempotency", "trg_desk_immutable_update") in trigger_pairs
 
         # Verify service_role execute grants match allowlist; browser/public roles have zero execute grants.
-        allowed_service_rpcs = {"desk_refresh_proposals", "desk_transition", "desk_read_calls"}
+        from risk.desk.repository import ALLOWED_RPCS
+
+        allowed_service_rpcs = set(ALLOWED_RPCS)
+        assert not ({"desk_rotate_demo", "desk_purge_retired_demo", "desk_append_audit"} & allowed_service_rpcs)
         for fname, _args, role, can_exec in meta_boot["func_grants"]:
             if role == "service_role":
                 assert can_exec == (fname in allowed_service_rpcs), (fname, role, can_exec)

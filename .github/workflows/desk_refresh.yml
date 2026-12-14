@@ -1,0 +1,116 @@
+name: Risk Desk Queued Refresh & Recovery Worker
+
+# Processes approval-triggered call recomputation jobs (dispatched with committed job_id only)
+# and drains any rate-limited or failed (<3 attempts) queued jobs hourly.
+#
+# Cost & security guardrails:
+#   - check-pending runs stdlib-only BEFORE installing heavy dependencies (~2s on idle cron).
+#   - Never trains ML models; consumes the pre-trained models/marginability.joblib artifact.
+#   - Never commits or pushes account/workflow state to Git.
+#   - Works independently when Databricks triggers are unavailable.
+
+on:
+  schedule:
+    # Hourly recovery sweep at minute 23 UTC.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Optional committed desk_jobs UUID dispatched by the desk API"
+        required: false
+        default: ""
+      max_jobs:
+        description: "Maximum queued jobs to drain in recovery mode"
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desk-refresh
+  cancel-in-progress: false
+
+jobs:
+  check-pending:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      pending_count: ${{ steps.check.outputs.pending_count }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Cheap stdlib-only check for queued desk jobs (before pip install)
+        id: check
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DESK_REFRESH_PAUSED: ${{ vars.DESK_REFRESH_PAUSED }}
+          INPUT_JOB_ID: ${{ github.event.inputs.job_id }}
+        run: |
+          if [ "${DESK_REFRESH_PAUSED}" = "true" ]; then
+            echo "Desk refresh worker is paused (DESK_REFRESH_PAUSED=true); preserving free-tier budget."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "pending_count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "${INPUT_JOB_ID}" ]; then
+            echo "Explicit committed job_id supplied — proceeding to claim and process."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "pending_count=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python scripts/build_desk_state.py --check-pending
+          if [ "${has_pending:-false}" = "true" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            # Read output written by --check-pending cleanly.
+            if grep -q '^has_pending=true$' "$GITHUB_OUTPUT" 2>/dev/null; then
+              echo "should_run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+  refresh-desk-state:
+    needs: check-pending
+    if: github.ref == 'refs/heads/main' && needs.check-pending.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Claim and execute queued desk refresh job(s)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          INPUT_JOB_ID: ${{ github.event.inputs.job_id }}
+          MAX_JOBS: ${{ github.event.inputs.max_jobs || '5' }}
+        run: |
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_SERVICE_ROLE_KEY}" ]; then
+            echo "::warning::Supabase credentials not configured — skipping desk refresh."
+            exit 0
+          fi
+          if [ -n "${INPUT_JOB_ID}" ]; then
+            python scripts/build_desk_state.py --job-id "${INPUT_JOB_ID}"
+          else
+            python scripts/build_desk_state.py --claim-next-job --max-jobs "${MAX_JOBS}"
+          fi

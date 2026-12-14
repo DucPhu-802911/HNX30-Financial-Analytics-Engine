@@ -1,0 +1,62 @@
+name: Nightly Risk Desk Demo Sandbox Reset
+
+# Recreates the active public demo workspace nightly from system state at 00:17 ICT (17:17 UTC)
+# and purges retired demo workspaces strictly older than 7 days by dropping only their expired
+# audit partition before deleting workspace rows.
+#
+# Security guardrails:
+#   - Runs ONLY from refs/heads/main.
+#   - Uses ONLY the dedicated maintenance DB login (DESK_MAINTENANCE_DATABASE_URL).
+#   - Never uses the Render server/API key, never touches the system workspace, never prints secrets.
+
+on:
+  schedule:
+    # 17:17 UTC == 00:17 ICT (Asia/Ho_Chi_Minh) nightly.
+    - cron: "17 17 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compute UTC/ICT rotation timestamp and 7-day retention cutoff without mutating DB"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desk-sandbox-reset
+  cancel-in-progress: false
+
+jobs:
+  reset-demo-sandbox:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Rotate active demo workspace and purge retired generations older than 7 days
+        env:
+          DESK_MAINTENANCE_DATABASE_URL: ${{ secrets.DESK_MAINTENANCE_DATABASE_URL }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "${DRY_RUN}" = "true" ]; then
+            python scripts/reset_desk_sandbox.py --dry-run
+            exit 0
+          fi
+          if [ -z "${DESK_MAINTENANCE_DATABASE_URL}" ]; then
+            echo "::warning::DESK_MAINTENANCE_DATABASE_URL is not configured — skipping sandbox rotation."
+            exit 0
+          fi
+          python scripts/reset_desk_sandbox.py

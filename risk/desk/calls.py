@@ -46,6 +46,7 @@ from risk.desk.contracts import (
     LoanBookSourceKind,
     LtvBasis,
     PolicySnapshot,
+    PolicySourceKind,
     VN_TIMEZONE,
     today_vn,
     validate_ticker,
@@ -696,6 +697,7 @@ def build_call_list(
     snapshot_id: UUID | None = None,
     data_mode: str | None = None,
     created_at: datetime | None = None,
+    allow_post_session_approval: bool = False,
 ) -> CallSnapshot:
     """Compute the full account early-warning snapshot strictly under the approved ``policy``.
 
@@ -721,7 +723,9 @@ def build_call_list(
             f"exceeds call snapshot as_of ({as_of_d.isoformat()})"
         )
     approved_business_date = today_vn(policy.version.approved_at)
-    if approved_business_date > as_of_d:
+    if approved_business_date > as_of_d and not (
+        allow_post_session_approval and policy.version.source_kind == PolicySourceKind.APPROVED_BATCH
+    ):
         raise ValueError(
             f"Policy approval business date ({approved_business_date.isoformat()}) "
             f"exceeds call snapshot as_of ({as_of_d.isoformat()})"

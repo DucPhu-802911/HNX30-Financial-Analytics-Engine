@@ -12,7 +12,7 @@ Design invariants:
 from __future__ import annotations
 
 import base64
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import importlib.util
 import json
@@ -81,6 +81,8 @@ ALLOWED_RPCS: frozenset[str] = frozenset(
         "desk_register_export",
         "desk_publish_run",
         "desk_claim_job",
+        "desk_complete_job",
+        "desk_check_rate_limit",
     }
 )
 
@@ -331,3 +333,53 @@ class DeskRepository:
                 status_code=int(resp.status_code),
             )
         return rows[0] if rows else None
+
+    def get_system_workspace(self) -> dict[str, Any] | None:
+        """Read the single system workspace row (for trusted pipeline workers only)."""
+        params = {
+            "kind": "eq.system",
+            "order": "generation.desc,id.asc",
+            "limit": "1",
+        }
+        url = f"{self._url}/rest/v1/workspaces"
+        resp = self._session.get(url, headers=self._headers(), params=params, timeout=self._timeout)
+        self._raise_for_status(resp, "workspaces")
+        rows = resp.json()
+        if not isinstance(rows, list):
+            raise DeskRepositoryError(
+                f"Expected JSON list from workspaces, got {type(rows).__name__}",
+                status_code=int(resp.status_code),
+            )
+        return rows[0] if rows else None
+
+    def list_pending_jobs(self, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Read queued or stale-running (>30 min) desk jobs under the attempt cap."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= MAX_PAGE_LIMIT):
+            raise ValueError(f"limit must be an integer between 1 and {MAX_PAGE_LIMIT}, got {limit!r}")
+        stale_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
+        params = {
+            "or": f"(status.eq.queued,and(status.eq.running,updated_at.lt.{stale_cutoff}))",
+            "attempts": "lt.3",
+            "select": "*,workspaces!inner(retired_at)",
+            "workspaces.retired_at": "is.null",
+            "order": "created_at.asc,id.asc",
+            "limit": str(limit),
+        }
+        url = f"{self._url}/rest/v1/desk_jobs"
+        resp = self._session.get(url, headers=self._headers(), params=params, timeout=self._timeout)
+        self._raise_for_status(resp, "desk_jobs")
+        rows = resp.json()
+        if not isinstance(rows, list):
+            raise DeskRepositoryError(
+                f"Expected JSON list from desk_jobs, got {type(rows).__name__}",
+                status_code=int(resp.status_code),
+            )
+        cleaned: list[dict[str, Any]] = []
+        for row in rows:
+            if isinstance(row, dict):
+                item = dict(row)
+                item.pop("workspaces", None)
+                cleaned.append(item)
+            else:
+                cleaned.append(row)
+        return cleaned

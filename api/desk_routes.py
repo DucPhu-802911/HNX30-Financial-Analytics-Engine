@@ -13,10 +13,13 @@ Design & security invariants:
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from functools import lru_cache
 import hashlib
+import os
+from pathlib import Path
+import re
 from typing import Any, Literal
 from uuid import UUID
 
@@ -26,11 +29,13 @@ from fastapi.routing import APIRoute
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 import requests
+import yaml
 
 from api.desk_auth import get_demo_login_info, resolve_actor
 from risk.desk.contracts import (
     CallPage,
     DeskActor,
+    DeskJobStatus,
     ExportReceipt,
     ProposalStatus,
     TransitionCommand,
@@ -91,6 +96,139 @@ desk_router = APIRouter(prefix="/api/desk", tags=["desk"], route_class=DeskRoute
 _NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 _FORBIDDEN_TOKEN_QUERY_PARAMS = frozenset({"token", "access_token", "authorization", "jwt", "bearer"})
 _MAX_POLICY_ITEM_PAGES = 25  # Bound complete policy reads using MAX_PAGE_LIMIT per request.
+_GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_FIXED_REFRESH_WORKFLOW = "desk_refresh.yml"
+_DESK_WORKFLOW_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "desk_workflow.yml"
+_DISPATCH_TIMEOUT_SECONDS = 5.0
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@lru_cache(maxsize=1)
+def _load_lifecycle_config() -> dict[str, Any]:
+    defaults: dict[str, Any] = {
+        "mutation_per_user_per_minute": 30,
+        "dispatch_min_interval_seconds": 600,
+        "max_dispatches_per_workspace_per_day": 12,
+        "refresh_workflow": _FIXED_REFRESH_WORKFLOW,
+    }
+    if not _DESK_WORKFLOW_CONFIG_PATH.is_file():
+        return defaults
+    try:
+        raw = yaml.safe_load(_DESK_WORKFLOW_CONFIG_PATH.read_text(encoding="utf-8")) or {}
+        section = raw.get("lifecycle") if isinstance(raw, dict) else None
+        if isinstance(section, dict):
+            merged = dict(defaults)
+            merged.update(section)
+            return merged
+    except Exception:  # noqa: BLE001
+        return defaults
+    return defaults
+
+
+def _repo_supports_rate_limits(repo: Any) -> bool:
+    return bool(getattr(repo, "supports_rate_limits", isinstance(repo, DeskRepository)))
+
+
+def _enforce_mutation_rate_limit(repo: Any, workspace_id: UUID, actor_id: UUID) -> None:
+    """Enforce per-user mutation rate limit in Postgres (survives API restarts)."""
+    if not _repo_supports_rate_limits(repo):
+        return
+    cfg = _load_lifecycle_config()
+    limit = int(cfg.get("mutation_per_user_per_minute", 30))
+    try:
+        result = repo.rpc(
+            "desk_check_rate_limit",
+            {
+                "p_workspace_id": workspace_id,
+                "p_actor_id": actor_id,
+                "p_kind": "user_mutation_minute",
+                "p_limit": limit,
+                "p_min_interval_seconds": 0,
+                "p_now": _utc_now(),
+            },
+        )
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+        return  # pragma: no cover
+
+    if isinstance(result, dict) and result.get("allowed") is False:
+        retry_after = max(1, int(result.get("retry_after_seconds") or 60))
+        raise HTTPException(
+            status_code=429,
+            detail="Mutation rate limit exceeded; please retry shortly.",
+            headers={**_NO_STORE_HEADERS, "Retry-After": str(retry_after)},
+        )
+
+
+def dispatch_desk_refresh(
+    job_id: UUID,
+    *,
+    workspace_id: UUID | None = None,
+    repo: Any | None = None,
+    session: Any | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """Dispatch ONLY the committed ``job_id`` to the fixed ``desk_refresh.yml`` workflow.
+
+    Returns ``True`` when GitHub Actions accepts the dispatch, or ``False`` when throttled,
+    unconfigured, or unreachable. The job is already persisted in ``desk_jobs``, so returning
+    ``False`` never loses work; the hourly recovery cron drains queued jobs.
+    """
+    job_uuid = job_id if isinstance(job_id, UUID) else UUID(str(job_id))
+    token = (
+        os.getenv("DESK_GITHUB_DISPATCH_TOKEN", "").strip()
+        or os.getenv("GITHUB_DISPATCH_TOKEN", "").strip()
+    )
+    repo_slug = (
+        os.getenv("DESK_GITHUB_REPOSITORY", "").strip()
+        or os.getenv("GITHUB_REPOSITORY", "").strip()
+    )
+    ref = os.getenv("DESK_GITHUB_REF", "main").strip() or "main"
+    if not token or not repo_slug or not _GITHUB_REPO_RE.fullmatch(repo_slug):
+        return False
+
+    cfg = _load_lifecycle_config()
+    min_interval = int(cfg.get("dispatch_min_interval_seconds", 600))
+    max_per_day = int(cfg.get("max_dispatches_per_workspace_per_day", 12))
+    workflow_file = _FIXED_REFRESH_WORKFLOW
+
+    if workspace_id is not None and repo is not None and _repo_supports_rate_limits(repo):
+        try:
+            quota = repo.rpc(
+                "desk_check_rate_limit",
+                {
+                    "p_workspace_id": workspace_id,
+                    "p_actor_id": None,
+                    "p_kind": "workspace_dispatch",
+                    "p_limit": max_per_day,
+                    "p_min_interval_seconds": min_interval,
+                    "p_now": now if now is not None else _utc_now(),
+                },
+            )
+        except Exception:  # noqa: BLE001
+            return False
+        if not isinstance(quota, dict) or quota.get("allowed") is not True:
+            return False
+
+    http = session if session is not None else requests.Session()
+    url = f"https://api.github.com/repos/{repo_slug}/actions/workflows/{workflow_file}/dispatches"
+    try:
+        resp = http.post(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            json={"ref": ref, "inputs": {"job_id": str(job_uuid)}},
+            timeout=_DISPATCH_TIMEOUT_SECONDS,
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    return 200 <= int(getattr(resp, "status_code", 500)) < 300
 
 
 # ---------------------------------------------------------------------------
@@ -275,6 +413,7 @@ def _require_mutation_context(
             headers=_NO_STORE_HEADERS,
         )
     idem_uuid = _parse_idempotency_key(idempotency_key)
+    _enforce_mutation_rate_limit(repo, workspace_id, actor.user_id)
     return repo, actor, idem_uuid
 
 
@@ -527,6 +666,35 @@ def list_audit_events(
     return _json_response(page)
 
 
+@desk_router.get("/workspaces/{workspace_id}/jobs")
+def list_desk_jobs(
+    request: Request,
+    workspace_id: UUID,
+    status: DeskJobStatus | None = Query(default=None),
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    """Expose bounded workspace background refresh queue status (queued, running, failed, paused)."""
+    _reject_query_tokens(request)
+    repo = get_desk_repository()
+    _load_accessible_workspace(repo, workspace_id, for_write=False)
+    if authorization is not None:
+        _resolve_actor_or_http(authorization, workspace_id, repo)
+
+    filters: dict[str, Any] = {}
+    if status is not None:
+        filters["status"] = status.value
+
+    try:
+        page = repo.page("desk_jobs", workspace_id, cursor=cursor, limit=limit, filters=filters or None)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc), headers=_NO_STORE_HEADERS) from exc
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    return _json_response(page)
+
+
 # ---------------------------------------------------------------------------
 # Workspace mutation endpoints (authenticated maker/checker + Idempotency-Key)
 # ---------------------------------------------------------------------------
@@ -640,6 +808,10 @@ def review_batch(
         payload["policy_version"] = result.policy_version
     if result.job_id is not None:
         payload["job_id"] = str(result.job_id)
+        if not result.replayed:
+            dispatched = dispatch_desk_refresh(result.job_id, workspace_id=workspace_id, repo=repo)
+            payload["dispatched"] = dispatched
+            payload["dispatch_status"] = "dispatched" if dispatched else "queued"
     return _json_response(payload, status_code=200)
 
 

@@ -872,7 +872,7 @@ def test_migration_and_schema_bootstrap_postgres_parity(desk_pg_admin_url: str) 
     """Apply complete migration chain twice on DB1 and schema.sql twice on DB2; assert identical desk metadata."""
     import psycopg
 
-    all_desk_tables = list(DESK_TABLES) + ["desk_transition_idempotency"]
+    all_desk_tables = list(DESK_TABLES) + ["desk_transition_idempotency", "desk_rate_limits"]
     db1_name, db1_url = create_disposable_database(desk_pg_admin_url)
     db2_name, db2_url = create_disposable_database(desk_pg_admin_url)
 

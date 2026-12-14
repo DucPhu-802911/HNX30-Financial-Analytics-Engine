@@ -29,3 +29,22 @@ calls:
   # Number of exchange price-band drop sessions applied in daily early-warning stress
   # (HOSE 7%, HNX 10%, UPCoM 15% and call/force-sell LTVs come from config/risk_weights.yml).
   stress_sessions: 1
+
+lifecycle:
+  # Per-user mutation rate limit (enforced in Postgres across API restarts).
+  mutation_per_user_per_minute: 30
+  # Minimum interval (seconds) between GitHub Actions refresh dispatches per workspace.
+  dispatch_min_interval_seconds: 600
+  # Maximum GitHub Actions refresh dispatches per workspace per UTC day.
+  max_dispatches_per_workspace_per_day: 12
+  # Maximum worker attempts per queued desk job before exposing terminal failure.
+  max_job_attempts: 3
+  # Days retired demo workspaces are retained before maintenance purges them (strictly > 7 days).
+  demo_retention_days: 7
+  # Cap retained intermediate export artifacts per workspace to stay inside free-tier storage.
+  max_retained_artifacts_per_workspace: 50
+  # Fixed GitHub Actions workflows and UTC schedules (00:17 ICT == 17:17 UTC).
+  refresh_workflow: desk_refresh.yml
+  recovery_cron_utc: "23 * * * *"
+  reset_workflow: desk_sandbox_reset.yml
+  reset_cron_utc: "17 17 * * *"

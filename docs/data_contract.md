@@ -537,3 +537,21 @@ All Phase 1 datasets enforce strict provenance (`source_url` / `source` non-null
 
 - `policy.json` and `calls.json` wrap `records` (matching the exact CSV record fields with native JSON types) together with provenance metadata: `schema_version`, `package_kind`, `workspace_id`, `batch_id`, `policy_id`, `policy_version`, `snapshot_id`, `as_of`, `book_id`, `run_id`, `data_mode`, `synthetic`, `ltv_basis`, `config_hash`, `model_version`, `historical_policy`, and fixed UTC `snapshot_timestamp`.
 - `manifest.json` records `schema_version`, `package_kind`, `workspace_id`, `batch_id`, `policy_id`, `policy_version`, `call_snapshot_id`, `snapshot_id`, `as_of`, `historical_policy`, `snapshot_timestamp`, and `files`: a sorted list of `{filename, byte_count, sha256}` (64-character lowercase hexadecimal SHA-256 of final payload bytes). **`manifest.json` is excluded from its own `files` hash list.** Downloading any file verifies its exact stored bytes against `manifest.json` before serving.
+
+---
+
+## Desk Workflow Lifecycle, Unattended Publishing & Demo Sandbox Contract (Phase 3 Task 6)
+
+- **Unattended daily publish** (`scripts/build_desk_state.py`, triggered in `.github/workflows/daily_phase1_heavy.yml` after the full-market OHLCV refresh on trusted `main`):
+  - Completes the `system` workspace run first, then refreshes the active `demo` workspace against its own `current_policy_id` without overwriting demo approvals.
+  - Reports stale full-market sessions explicitly (`requested_as_of`, `effective_as_of`, `latest_market_session`, `is_stale_session`, `session_lag_days`) and never stamps a stale session as today.
+  - Persists `desk_runs`, `proposals`, frozen `loan_books`, `call_snapshots`, and prebuilt `export_artifacts` atomically via compare-and-swap SQL RPC `public.desk_publish_run`. Prebuilt export artifacts are never downloadable until registered in `exports`.
+  - Never trains ML models in refresh jobs and never commits account or workflow state to Git. Works independently when Databricks triggers are unavailable.
+- **Queued approval refresh & Postgres rate limits** (`desk_refresh.yml`, `api/desk_routes.py`):
+  - Batch approval persists a `recompute_calls` job in `desk_jobs` inside the approval transaction before invoking `dispatch_desk_refresh(job_id)`. Dispatch sends only the committed `job_id` to fixed workflow `desk_refresh.yml` using a server-only token (`DESK_GITHUB_DISPATCH_TOKEN`, `DESK_GITHUB_REPOSITORY`).
+  - Pinned limits in `config/desk_workflow.yml` (`lifecycle`): `mutation_per_user_per_minute: 30`, `dispatch_min_interval_seconds: 600`, `max_dispatches_per_workspace_per_day: 12`, `max_job_attempts: 3`. Counters persist in `public.desk_rate_limits` across API restarts. Excess or failed dispatches remain queued for the hourly recovery cron (`23 * * * *`), which runs a stdlib-only `--check-pending` precheck before installing dependencies.
+  - Queue and paused-job statuses are exposed via `GET /api/desk/workspaces/{workspace_id}/jobs` and `GET /api/desk/workspaces/{workspace_id}/calls` (`202 recomputing` until a snapshot matches `current_policy_id`).
+- **Nightly demo sandbox rotation & 7-day retention** (`scripts/reset_desk_sandbox.py`, `.github/workflows/desk_sandbox_reset.yml` at `17 17 * * *` UTC = `00:17 ICT`):
+  - Executes owner-only SQL procedures `public.desk_rotate_demo(p_now)` and `public.desk_purge_retired_demo(p_now)` exclusively via dedicated `DESK_MAINTENANCE_DATABASE_URL` (never `SUPABASE_SERVICE_ROLE_KEY`).
+  - Clones system state into a new active demo generation with fresh IDs, explicit provenance, carried-over demo memberships, zero falsified demo decisions, and fresh `maintenance` audit genesis (never impersonating `checker`/`maker`), atomically swapping active generation and retiring the prior demo workspace.
+  - Retains retired demo workspaces for 7 full days (`retired_at >= p_now - interval '7 days'`) and purges only strictly older expired demo workspaces (`retired_at < p_now - interval '7 days'`) by detaching and dropping the expired demo workspace's entire `audit_log` partition before deleting its workspace data. System workspace data is never modified or purged.

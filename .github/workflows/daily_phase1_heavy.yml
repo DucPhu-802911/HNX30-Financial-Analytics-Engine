@@ -132,3 +132,24 @@ jobs:
           git pull --rebase origin main
           git push origin HEAD:main
           echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Risk Desk daily state (system first, then active demo; never committed to Git)
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          vars.DESK_PUBLISH_ENABLED != 'false' &&
+          vars.DESK_REFRESH_PAUSED != 'true' &&
+          (github.event_name == 'schedule' || github.event.inputs.publish == 'true')
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ ! -d "data/full_market" ]; then
+            echo "::warning::data/full_market missing — skipping desk publish."
+            exit 0
+          fi
+          if [ -z "${SUPABASE_URL}" ] || [ -z "${SUPABASE_SERVICE_ROLE_KEY}" ]; then
+            echo "Supabase desk credentials not configured — running dry-run verification only."
+            python scripts/build_desk_state.py --dry-run
+            exit 0
+          fi
+          python scripts/build_desk_state.py

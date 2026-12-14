@@ -56,12 +56,14 @@ jobs:
       - name: Verify dashboard bundle build
         run: python scripts/build_dashboard_data.py
 
-      - name: Dry-run uploader, brief and Supabase sync
+      - name: Dry-run uploader, brief, Supabase sync, and Risk Desk publisher/reset
         run: |
           mkdir -p data/bronze_ohlcv && cp hnx30_daily_prices.csv data/bronze_ohlcv/
           python ingestion/upload_to_volume.py --local-dir data/bronze_ohlcv --dry-run
           python brief/build_brief.py --dry-run
           python databricks/sync_to_supabase.py --dry-run
+          python scripts/build_desk_state.py --as-of 2026-12-11 --dry-run
+          python scripts/reset_desk_sandbox.py --dry-run
 
   test-desk-postgres:
     needs: secret-scan
