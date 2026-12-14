@@ -15,8 +15,9 @@ if str(REPO_ROOT) not in sys.path:
 
 from rag.bm25 import BM25, fold, tokenize  # noqa: E402
 from rag.chunking import MAX_CHARS, chunk_legal  # noqa: E402
+from rag.corpus import REGULATIONS, extract_html, load_sources  # noqa: E402
 from rag.evaluation import QUERY_VECTORS_FILE, evaluate, is_relevant, load_questions  # noqa: E402
-from rag.index import build_chunks, corpus_hash, load_index  # noqa: E402
+from rag.index import RagIndex, build_chunks, corpus_hash, load_index  # noqa: E402
 from rag.retriever import HybridRetriever  # noqa: E402
 from rag.tokens import estimate_tokens, pack_by_budget  # noqa: E402
 from rag.tools import ToolBox  # noqa: E402
@@ -69,6 +70,80 @@ def test_sources_carry_url_access_date_and_status() -> None:
     assert len(regs) >= 7
     for s in regs:
         assert s["url"].startswith("https://") and s["accessed"] and s["status_note"]
+
+
+def test_margin_regulation_amendments_and_disclosure_chunks() -> None:
+    expected_numbers = {
+        "qd1205_2017_ubck": "1205/QĐ-UBCK",
+        "tt96_2020": "96/2020/TT-BTC",
+        "tt68_2024": "68/2024/TT-BTC",
+    }
+    expected = set(expected_numbers)
+    reg_by_id = {s.doc_id: s for s in REGULATIONS}
+    assert expected <= set(reg_by_id)
+    for doc_id, doc_number in expected_numbers.items():
+        src = reg_by_id[doc_id]
+        assert src.doc_number == doc_number
+        assert src.url.startswith("https://") and src.accessed and src.status_note
+
+    sources = load_sources()
+    assert expected <= set(sources)
+    for doc_id, doc_number in expected_numbers.items():
+        meta = sources[doc_id]
+        assert meta["kind"] == "regulation"
+        assert meta["doc_number"] == doc_number
+        assert meta["url"].startswith("https://") and meta["accessed"] and meta["status_note"]
+
+    chunks = build_chunks()
+    chunk_ids = [c.chunk_id for c in chunks]
+    docs_present = {c.doc_id for c in chunks}
+    assert expected <= docs_present
+    for doc_id in expected:
+        assert any(c.doc_id == doc_id for c in chunks)
+
+    bm25_retriever = HybridRetriever(RagIndex([c.to_dict() for c in chunks], None, {}, sources))
+    tax_hits = bm25_retriever.search("vi phạm pháp luật về thuế 1205/QĐ-UBCK", k=5, mode="bm25")["hits"]
+    assert any(h.chunk["doc_id"] == "qd1205_2017_ubck" for h in tax_hits)
+
+    disc_hits = bm25_retriever.search("chậm công bố thông tin báo cáo tài chính", k=5, mode="bm25")["hits"]
+    assert any(h.chunk["doc_id"] == "tt96_2020" for h in disc_hits)
+
+    prefund_hits = bm25_retriever.search(
+        "không yêu cầu có đủ tiền khi đặt lệnh 68/2024/TT-BTC", k=5, mode="bm25"
+    )["hits"]
+    assert any(h.chunk["doc_id"] == "tt68_2024" for h in prefund_hits)
+
+    questions = load_questions()
+    covered_docs = {
+        ref.split(":", 1)[0]
+        for q in questions
+        for ref in q["relevant"]  # type: ignore[union-attr]
+    }
+    assert expected <= covered_docs
+    for q in questions:
+        for ref in q["relevant"]:  # type: ignore[union-attr]
+            if ref.split(":", 1)[0] in expected:
+                assert any(is_relevant(cid, [ref]) for cid in chunk_ids), f"unmatched eval label {ref}"
+
+    bm25_report = evaluate(bm25_retriever, questions, None)
+    assert bm25_report["modes"]["bm25"]["hit@5"] >= 0.60
+
+
+def test_extract_html_strips_ui_noise_and_unwraps_inline(tmp_path: Path) -> None:
+    html = """<html><body>
+    <div class="doc-body">
+      <div class="bg-theo-doi">Theo dõi văn bản</div>
+      <button>Tải về</button>
+      <p><b>Điều 1.</b> Sửa đổi <span>khoản 5</span> Điều 3.</p>
+      <p><strong>Điều 2.</strong> Hiệu lực thi hành.</p>
+    </div></body></html>"""
+    p = tmp_path / "sample.html"
+    p.write_text(html, encoding="utf-8")
+    extracted = extract_html(p)
+    assert "Điều 1. Sửa đổi khoản 5 Điều 3." in extracted
+    assert "Điều 2. Hiệu lực thi hành." in extracted
+    assert "Theo dõi văn bản" not in extracted
+    assert "Tải về" not in extracted
 
 
 # --------------------------------------------------------------------------- BM25 / tokens

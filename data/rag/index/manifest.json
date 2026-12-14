@@ -1,10 +1,10 @@
 {
   "embedding_model": "gemini-embedding-001",
   "dim": 768,
-  "n_chunks": 416,
-  "corpus_hash": "151c4b783b139277",
+  "n_chunks": 619,
+  "corpus_hash": "46cc357098cb6359",
   "max_chunk_chars": 1800,
-  "built_at_utc": "2026-12-05T23:29:08Z",
+  "built_at_utc": "2026-12-14T17:59:27Z",
   "docs": [
     "hnx_quy_dinh_gd_2025",
     "hose_quy_dinh_gd_2025",
@@ -13,10 +13,13 @@
     "internal_data_sources",
     "internal_validation_report",
     "luat_ck_2019",
+    "qd1205_2017_ubck",
     "qd352_2021_hose",
     "qd87_2017_ubck",
     "tt120_2020",
-    "tt121_2020"
+    "tt121_2020",
+    "tt68_2024",
+    "tt96_2020"
   ],
   "dtype": "float16",
   "normalized": true
