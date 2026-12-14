@@ -3450,6 +3450,9 @@ declare
   v_run_created         boolean := false;
   v_policy_id           uuid;
   v_policy_created      boolean := false;
+  v_target_policy       public.policy_versions%rowtype;
+  v_is_historical_pub   boolean := false;
+  v_effective_policy_id uuid;
   v_bp                  jsonb;
   v_bp_item             record;
   v_lb                  jsonb;
@@ -3526,6 +3529,42 @@ begin
       using errcode = '55000';
   end if;
 
+  -- Detect and validate historical approved_batch backfill publishes before mutating runs/workspace pointers.
+  if p_payload ? 'call_snapshot' and p_payload->'call_snapshot' <> 'null'::jsonb then
+    v_cs := p_payload->'call_snapshot';
+    if jsonb_typeof(v_cs) <> 'object' then
+      raise exception '[DESK_VALIDATION] call_snapshot must be a JSON object' using errcode = '22023';
+    end if;
+    v_snap_policy_id := nullif(btrim(coalesce(v_cs->>'policy_id', '')), '')::uuid;
+    if v_ws.current_policy_id is not null
+       and v_snap_policy_id is not null
+       and v_snap_policy_id <> v_ws.current_policy_id then
+      if (p_payload ? 'proposals' and p_payload->'proposals' <> 'null'::jsonb)
+         or (p_payload ? 'bootstrap_policy' and p_payload->'bootstrap_policy' <> 'null'::jsonb) then
+        raise exception '[DESK_CONFLICT] Historical policy publish cannot include proposals or bootstrap_policy'
+          using errcode = '55000';
+      end if;
+
+      v_snap_as_of := coalesce((v_cs->>'as_of')::date, (p_payload->'run'->>'as_of')::date);
+      select *
+      into v_target_policy
+      from public.policy_versions
+      where workspace_id = p_workspace_id
+        and id = v_snap_policy_id;
+
+      if not found
+         or v_target_policy.source_kind <> 'approved_batch'
+         or v_target_policy.batch_id is null
+         or v_snap_as_of is null
+         or v_target_policy.as_of <> v_snap_as_of then
+        raise exception '[DESK_CONFLICT] call_snapshot policy_id % does not match current policy % and is not a valid historical approved_batch policy',
+          v_snap_policy_id, v_ws.current_policy_id
+          using errcode = '55000';
+      end if;
+      v_is_historical_pub := true;
+    end if;
+  end if;
+
   -- 1. Idempotent desk_runs insert/reuse by (workspace_id, as_of, input_hash).
   v_run_obj := p_payload->'run';
   if v_run_obj is null or jsonb_typeof(v_run_obj) <> 'object' then
@@ -3575,9 +3614,11 @@ begin
     returning id into v_run_id;
     v_run_created := true;
 
-    update public.workspaces
-    set source_run_id = v_run_id
-    where id = p_workspace_id;
+    if not v_is_historical_pub then
+      update public.workspaces
+      set source_run_id = v_run_id
+      where id = p_workspace_id;
+    end if;
 
     perform public.desk_append_audit(
       p_workspace_id,
@@ -3727,7 +3768,7 @@ begin
     v_prop_refresh := public.desk_refresh_proposals(p_workspace_id, v_run_id, p_payload->'proposals');
   end if;
 
-  -- 5. Persist call_snapshots idempotently under the workspace's current approved policy.
+  -- 5. Persist call_snapshots idempotently under the current approved policy (or validated historical approved_batch policy).
   if p_payload ? 'call_snapshot' and p_payload->'call_snapshot' <> 'null'::jsonb then
     v_cs := p_payload->'call_snapshot';
     if jsonb_typeof(v_cs) <> 'object' then
@@ -3739,7 +3780,7 @@ begin
 
     v_snap_as_of := coalesce((v_cs->>'as_of')::date, v_run_as_of);
     v_snap_policy_id := coalesce(nullif(btrim(coalesce(v_cs->>'policy_id', '')), '')::uuid, v_policy_id);
-    if v_snap_policy_id <> v_policy_id then
+    if v_snap_policy_id <> v_policy_id and not v_is_historical_pub then
       raise exception '[DESK_CONFLICT] call_snapshot policy_id % does not match current policy %',
         v_snap_policy_id, v_policy_id
         using errcode = '55000';
@@ -3757,7 +3798,7 @@ begin
     from public.call_snapshots
     where workspace_id = p_workspace_id
       and as_of = v_snap_as_of
-      and policy_id = v_policy_id
+      and policy_id = v_snap_policy_id
       and book_id = v_book_id
       and run_id = v_run_id;
 
@@ -3776,7 +3817,7 @@ begin
         p_workspace_id,
         coalesce(nullif(btrim(coalesce(v_cs->>'id', '')), '')::uuid, pg_catalog.gen_random_uuid()),
         v_snap_as_of,
-        v_policy_id,
+        v_snap_policy_id,
         v_book_id,
         v_run_id,
         v_snap_data_mode,
@@ -3798,7 +3839,7 @@ begin
           'after_state', jsonb_build_object(
             'snapshot_id', v_snap_id::text,
             'as_of', v_snap_as_of::text,
-            'policy_id', v_policy_id::text,
+            'policy_id', v_snap_policy_id::text,
             'book_id', v_book_id::text,
             'run_id', v_run_id::text,
             'data_mode', v_snap_data_mode,
@@ -3812,6 +3853,8 @@ begin
     end if;
   end if;
 
+  v_effective_policy_id := coalesce(v_snap_policy_id, v_policy_id);
+
   -- 6. Prebuild immutable export_artifacts (not downloadable until registered in exports).
   if p_payload ? 'export_artifacts' and p_payload->'export_artifacts' <> 'null'::jsonb then
     if jsonb_typeof(p_payload->'export_artifacts') <> 'array' then
@@ -3821,7 +3864,7 @@ begin
       v_art_obj := v_art.elem;
       v_art_kind := nullif(btrim(coalesce(v_art_obj->>'package_kind', '')), '');
       v_art_batch_id := nullif(btrim(coalesce(v_art_obj->>'batch_id', '')), '')::uuid;
-      v_art_policy_id := coalesce(nullif(btrim(coalesce(v_art_obj->>'policy_id', '')), '')::uuid, v_policy_id);
+      v_art_policy_id := coalesce(nullif(btrim(coalesce(v_art_obj->>'policy_id', '')), '')::uuid, v_effective_policy_id);
       v_art_snap_id := coalesce(nullif(btrim(coalesce(v_art_obj->>'call_snapshot_id', '')), '')::uuid, v_snap_id);
       v_art_schema := coalesce(nullif(btrim(coalesce(v_art_obj->>'schema_version', '')), ''), 'desk-export/1');
       v_art_files := v_art_obj->'files';
@@ -3831,6 +3874,21 @@ begin
       if v_art_kind is null or v_art_policy_id is null or v_art_snap_id is null
          or v_art_files is null or v_art_manifest is null then
         raise exception '[DESK_VALIDATION] export_artifact missing required fields' using errcode = '22023';
+      end if;
+
+      if v_is_historical_pub then
+        if v_art_kind <> 'approved_batch'
+           or v_art_policy_id <> v_target_policy.id
+           or v_art_batch_id is distinct from v_target_policy.batch_id
+           or not v_art_hist then
+          raise exception '[DESK_CONFLICT] Historical policy publish only permits historical_policy=true approved_batch artifacts for policy %',
+            v_target_policy.id
+            using errcode = '55000';
+        end if;
+      elsif v_art_policy_id <> v_policy_id then
+        raise exception '[DESK_CONFLICT] export_artifact policy_id % does not match current policy %',
+          v_art_policy_id, v_policy_id
+          using errcode = '55000';
       end if;
 
       if v_snap_id is not null and v_art_snap_id <> v_snap_id then
@@ -3939,7 +3997,7 @@ begin
         and id <> v_job_id
         and kind = v_job.kind
         and status = 'queued'
-        and payload->>'policy_id' = v_policy_id::text
+        and payload->>'policy_id' = v_effective_policy_id::text
         and v_snap_as_of is not null
         and payload->>'as_of' = v_snap_as_of::text;
 
@@ -3954,7 +4012,7 @@ begin
           'before_state', jsonb_build_object('status', v_job.status, 'attempts', v_job.attempts),
           'after_state', jsonb_build_object(
             'status', 'succeeded',
-            'policy_id', v_policy_id::text,
+            'policy_id', v_effective_policy_id::text,
             'call_snapshot_id', case when v_snap_id is not null then v_snap_id::text else null end
           ),
           'reason', 'queued desk refresh completed',
@@ -3968,7 +4026,8 @@ begin
     'workspace_id', p_workspace_id::text,
     'run_id', v_run_id::text,
     'run_created', v_run_created,
-    'policy_id', v_policy_id::text,
+    'policy_id', v_effective_policy_id::text,
+    'current_policy_id', v_policy_id::text,
     'policy_created', v_policy_created,
     'book_id', case when v_book_id is not null then v_book_id::text else null end,
     'call_snapshot_id', case when v_snap_id is not null then v_snap_id::text else null end,
@@ -3994,70 +4053,150 @@ security definer
 set search_path = pg_catalog, public
 as $$
 declare
-  v_max_attempts constant integer := 3;
-  v_stale_after  constant interval := interval '30 minutes';
-  v_job          public.desk_jobs%rowtype;
-  v_ws           public.workspaces%rowtype;
-  v_policy       public.policy_versions%rowtype;
-  v_has_policy   boolean := false;
+  v_max_attempts   constant integer := 3;
+  v_stale_after    constant interval := interval '30 minutes';
+  v_workspace_id   uuid;
+  v_active_demo_id uuid;
+  v_cand           record;
+  v_stale_job      record;
+  v_found_job      boolean := false;
+  v_job            public.desk_jobs%rowtype;
+  v_ws             public.workspaces%rowtype;
+  v_policy         public.policy_versions%rowtype;
+  v_has_policy     boolean := false;
 begin
   if p_job_id is not null then
+    select workspace_id
+    into v_workspace_id
+    from public.desk_jobs
+    where id = p_job_id
+    limit 1;
+
+    if not found then
+      return jsonb_build_object('claimed', false, 'reason', 'not_found_or_locked', 'job_id', p_job_id::text);
+    end if;
+
+    -- Lock the workspace before desk_jobs to serialize with desk_rotate_demo and enforce retired read-only invariant.
+    select *
+    into v_ws
+    from public.workspaces
+    where id = v_workspace_id
+    for share;
+
+    if not found or v_ws.retired_at is not null then
+      select id
+      into v_active_demo_id
+      from public.workspaces
+      where kind = 'demo'
+        and retired_at is null
+      order by generation desc, id asc
+      limit 1;
+
+      raise exception '[DESK_CONFLICT] Workspace % is retired and read-only; cannot claim desk_job %',
+        v_workspace_id, p_job_id
+        using errcode = '55000',
+              hint = case
+                when v_active_demo_id is not null then 'active_workspace_id=' || v_active_demo_id::text
+                else ''
+              end;
+    end if;
+
     select *
     into v_job
     from public.desk_jobs
-    where id = p_job_id
+    where workspace_id = v_ws.id
+      and id = p_job_id
     for update skip locked;
 
     if not found then
       return jsonb_build_object('claimed', false, 'reason', 'not_found_or_locked', 'job_id', p_job_id::text);
     end if;
   else
-    -- Fail any abandoned running jobs that already exhausted max attempts past the 30-minute lease.
-    update public.desk_jobs j
-    set status = 'failed',
-        last_error = coalesce(j.last_error, 'worker timed out after max attempts (3)'),
-        updated_at = now()
-    from public.workspaces w
-    where w.id = j.workspace_id
-      and w.retired_at is null
-      and j.status = 'running'
-      and j.updated_at < now() - v_stale_after
-      and j.attempts >= v_max_attempts;
+    -- Fail any abandoned running jobs that already exhausted max attempts past the 30-minute lease,
+    -- locking each workspace FOR SHARE before locking/updating its desk_jobs rows to avoid deadlocks with desk_rotate_demo.
+    for v_cand in
+      select distinct j.workspace_id
+      from public.desk_jobs j
+      join public.workspaces w on w.id = j.workspace_id
+      where w.retired_at is null
+        and j.status = 'running'
+        and j.updated_at < now() - v_stale_after
+        and j.attempts >= v_max_attempts
+      order by j.workspace_id asc
+    loop
+      select *
+      into v_ws
+      from public.workspaces
+      where id = v_cand.workspace_id
+      for share;
 
-    select j.*
-    into v_job
-    from public.desk_jobs j
-    join public.workspaces w on w.id = j.workspace_id
-    where (
-        j.status = 'queued'
-        or (j.status = 'running' and j.updated_at < now() - v_stale_after)
-      )
-      and j.attempts < v_max_attempts
-      and w.retired_at is null
-    order by j.created_at asc, j.id asc
-    limit 1
-    for update of j skip locked;
+      if not found or v_ws.retired_at is not null then
+        continue;
+      end if;
 
-    if not found then
+      for v_stale_job in
+        select j.id
+        from public.desk_jobs j
+        where j.workspace_id = v_ws.id
+          and j.status = 'running'
+          and j.updated_at < now() - v_stale_after
+          and j.attempts >= v_max_attempts
+        order by j.created_at asc, j.id asc
+        for update skip locked
+      loop
+        update public.desk_jobs
+        set status = 'failed',
+            last_error = coalesce(last_error, 'worker timed out after max attempts (3)'),
+            updated_at = now()
+        where workspace_id = v_ws.id
+          and id = v_stale_job.id;
+      end loop;
+    end loop;
+
+    -- Claim the oldest pending job in an active workspace using consistent workspace-before-job locking.
+    for v_cand in
+      select j.id, j.workspace_id
+      from public.desk_jobs j
+      join public.workspaces w on w.id = j.workspace_id
+      where (
+          j.status = 'queued'
+          or (j.status = 'running' and j.updated_at < now() - v_stale_after)
+        )
+        and j.attempts < v_max_attempts
+        and w.retired_at is null
+      order by j.created_at asc, j.id asc
+    loop
+      select *
+      into v_ws
+      from public.workspaces
+      where id = v_cand.workspace_id
+      for share;
+
+      if not found or v_ws.retired_at is not null then
+        continue;
+      end if;
+
+      select *
+      into v_job
+      from public.desk_jobs
+      where workspace_id = v_ws.id
+        and id = v_cand.id
+        and (
+          status = 'queued'
+          or (status = 'running' and updated_at < now() - v_stale_after)
+        )
+        and attempts < v_max_attempts
+      for update skip locked;
+
+      if found then
+        v_found_job := true;
+        exit;
+      end if;
+    end loop;
+
+    if not v_found_job then
       return jsonb_build_object('claimed', false, 'reason', 'no_pending_jobs', 'job_id', null);
     end if;
-  end if;
-
-  select *
-  into v_ws
-  from public.workspaces
-  where id = v_job.workspace_id
-  for share;
-
-  if not found or v_ws.retired_at is not null then
-    update public.desk_jobs
-    set status = 'failed',
-        last_error = 'workspace retired before job execution',
-        updated_at = now()
-    where workspace_id = v_job.workspace_id
-      and id = v_job.id
-    returning * into v_job;
-    return jsonb_build_object('claimed', false, 'reason', 'workspace_retired', 'job', to_jsonb(v_job));
   end if;
 
   if v_job.status not in ('queued', 'running') then

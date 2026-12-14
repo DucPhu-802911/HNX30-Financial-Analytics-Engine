@@ -212,12 +212,43 @@ class _InMemoryLifecycleRepo:
 
             payload = params["p_payload"]
             run_in = payload["run"]
+            cs_in = payload.get("call_snapshot")
+            is_historical_publish = bool(
+                ws["current_policy_id"] is not None
+                and isinstance(cs_in, Mapping)
+                and cs_in.get("policy_id")
+                and str(cs_in["policy_id"]) != str(ws["current_policy_id"])
+            )
+            target_pol_row: dict[str, Any] | None = None
+            if is_historical_publish:
+                if payload.get("proposals") is not None or payload.get("bootstrap_policy") is not None:
+                    raise DeskRepositoryError(
+                        "[DESK_CONFLICT] Historical policy publish cannot include proposals or bootstrap_policy",
+                        status_code=400,
+                        code="55000",
+                    )
+                target_pol_row = self.policies.get(str(cs_in["policy_id"]))
+                cs_as_of_check = cs_in.get("as_of") or run_in["as_of"]
+                if (
+                    target_pol_row is None
+                    or target_pol_row.get("workspace_id") != ws_id
+                    or target_pol_row.get("source_kind") != "approved_batch"
+                    or not target_pol_row.get("batch_id")
+                    or target_pol_row.get("as_of") != cs_as_of_check
+                ):
+                    raise DeskRepositoryError(
+                        "[DESK_CONFLICT] call_snapshot policy_id is not a valid historical approved_batch policy",
+                        status_code=400,
+                        code="55000",
+                    )
+
             run_key = (ws_id, run_in["as_of"], run_in["input_hash"])
             run_created = run_key not in self.runs
             if run_created:
                 run_id = run_in.get("id") or str(uuid.uuid4())
                 self.runs[run_key] = {"workspace_id": ws_id, "id": run_id, **run_in}
-                ws["source_run_id"] = run_id
+                if not is_historical_publish:
+                    ws["source_run_id"] = run_id
             else:
                 run_id = self.runs[run_key]["id"]
 
@@ -264,28 +295,176 @@ class _InMemoryLifecycleRepo:
                         created_props += 1
 
             snap_id = None
+            snap_created = False
             if payload.get("call_snapshot"):
                 cs = payload["call_snapshot"]
-                snap_id = cs.get("id") or str(uuid.uuid4())
-                self.call_snapshots.setdefault(snap_id, {"workspace_id": ws_id, "id": snap_id, "policy_id": pol_id, **cs})
+                cs_as_of = cs.get("as_of") or run_in["as_of"]
+                snap_pol_id = cs.get("policy_id") or pol_id
+                existing_snap = next(
+                    (
+                        s
+                        for s in self.call_snapshots.values()
+                        if s["workspace_id"] == ws_id
+                        and s.get("as_of") == cs_as_of
+                        and s.get("policy_id") == snap_pol_id
+                        and s.get("book_id") == book_id
+                        and s.get("run_id") == run_id
+                    ),
+                    None,
+                )
+                if existing_snap is not None:
+                    snap_id = existing_snap["id"]
+                else:
+                    snap_id = cs.get("id") or str(uuid.uuid4())
+                    self.call_snapshots[snap_id] = {
+                        "workspace_id": ws_id,
+                        "id": snap_id,
+                        "policy_id": snap_pol_id,
+                        "book_id": book_id,
+                        "run_id": run_id,
+                        **cs,
+                    }
+                    snap_created = True
 
             art_ids = []
             for art in payload.get("export_artifacts") or []:
-                aid = art.get("id") or str(uuid.uuid4())
-                self.export_artifacts.setdefault(aid, {"workspace_id": ws_id, "id": aid, **art})
+                art_kind = art.get("package_kind")
+                art_batch = art.get("batch_id")
+                art_pol = art.get("policy_id") or (str(cs_in["policy_id"]) if is_historical_publish else pol_id)
+                art_snap = art.get("call_snapshot_id") or snap_id
+                art_schema = art.get("schema_version") or "desk-export/1"
+                art_hist = bool((art.get("manifest") or {}).get("historical_policy", False))
+                if is_historical_publish:
+                    assert target_pol_row is not None
+                    if (
+                        art_kind != "approved_batch"
+                        or str(art_pol) != str(target_pol_row["id"])
+                        or str(art_batch) != str(target_pol_row["batch_id"])
+                        or not art_hist
+                    ):
+                        raise DeskRepositoryError(
+                            "[DESK_CONFLICT] Historical policy publish only permits historical_policy=true approved_batch artifacts",
+                            status_code=400,
+                            code="55000",
+                        )
+                existing_art = next(
+                    (
+                        a
+                        for a in self.export_artifacts.values()
+                        if a["workspace_id"] == ws_id
+                        and a.get("package_kind") == art_kind
+                        and a.get("batch_id") == art_batch
+                        and a.get("policy_id") == art_pol
+                        and a.get("call_snapshot_id") == art_snap
+                        and a.get("schema_version") == art_schema
+                        and bool((a.get("manifest") or {}).get("historical_policy", False)) is art_hist
+                    ),
+                    None,
+                )
+                if existing_art is not None:
+                    aid = existing_art["id"]
+                else:
+                    aid = art.get("id") or str(uuid.uuid4())
+                    self.export_artifacts[aid] = {"workspace_id": ws_id, "id": aid, **art}
                 art_ids.append(aid)
+
+            pub_job_id = payload.get("job_id")
+            effective_pol_id = str(cs_in["policy_id"]) if is_historical_publish else pol_id
+            if pub_job_id and str(pub_job_id) in self.jobs:
+                job_row = self.jobs[str(pub_job_id)]
+                job_row["status"] = "succeeded"
+                job_row["last_error"] = None
+                snap_as_of_val = (cs_in.get("as_of") or run_in["as_of"]) if isinstance(cs_in, Mapping) else None
+                for other_id, other in self.jobs.items():
+                    if (
+                        other_id != str(pub_job_id)
+                        and other["workspace_id"] == ws_id
+                        and other.get("kind") == job_row.get("kind")
+                        and other.get("status") == "queued"
+                        and (other.get("payload") or {}).get("policy_id") == effective_pol_id
+                        and snap_as_of_val is not None
+                        and (other.get("payload") or {}).get("as_of") == snap_as_of_val
+                    ):
+                        other["status"] = "succeeded"
+                        other["last_error"] = None
 
             return {
                 "workspace_id": ws_id,
                 "run_id": run_id,
                 "run_created": run_created,
-                "policy_id": pol_id,
+                "policy_id": effective_pol_id,
+                "current_policy_id": pol_id,
                 "book_id": book_id,
                 "call_snapshot_id": snap_id,
+                "call_snapshot_created": snap_created,
                 "artifact_ids": art_ids,
                 "proposal_refresh": {"created": created_props},
-                "replayed": not run_created,
+                "job_id": str(pub_job_id) if pub_job_id else None,
+                "replayed": not run_created and not snap_created,
             }
+
+        if name == "desk_claim_job":
+            req_job_id = str(params["p_job_id"]) if params.get("p_job_id") else None
+            if req_job_id is not None:
+                job_row = self.jobs.get(req_job_id)
+                if job_row is None:
+                    return {"claimed": False, "reason": "not_found_or_locked", "job_id": req_job_id}
+            else:
+                candidates = [
+                    j for j in self.jobs.values()
+                    if j.get("status") == "queued"
+                    and int(j.get("attempts", 0)) < 3
+                    and self.workspaces[j["workspace_id"]].get("retired_at") is None
+                ]
+                candidates.sort(key=lambda j: (j.get("created_at", ""), j["id"]))
+                if not candidates:
+                    return {"claimed": False, "reason": "no_pending_jobs", "job_id": None}
+                job_row = candidates[0]
+
+            ws = self.workspaces[job_row["workspace_id"]]
+            if ws.get("retired_at") is not None:
+                active = self.get_active_demo_workspace()
+                hint = f"active_workspace_id={active['id']}" if active else ""
+                raise DeskRepositoryError(
+                    f"[DESK_CONFLICT] Workspace {ws['id']} is retired and read-only; cannot claim desk_job {job_row['id']}",
+                    status_code=400,
+                    code="55000",
+                    hint=hint,
+                )
+            if job_row.get("status") != "queued":
+                return {"claimed": False, "reason": "not_queued", "job": dict(job_row)}
+            job_row["status"] = "running"
+            job_row["attempts"] = int(job_row.get("attempts", 0)) + 1
+            cur_pol = self.policies.get(ws["current_policy_id"]) if ws.get("current_policy_id") else None
+            return {
+                "claimed": True,
+                "reason": None,
+                "job": dict(job_row),
+                "workspace": dict(ws),
+                "policy_version": dict(cur_pol) if cur_pol else None,
+            }
+
+        if name == "desk_complete_job":
+            req_job_id = str(params["p_job_id"])
+            status = str(params["p_status"])
+            err = params.get("p_error")
+            job_row = self.jobs[req_job_id]
+            ws = self.workspaces[job_row["workspace_id"]]
+            if ws.get("retired_at") is not None:
+                active = self.get_active_demo_workspace()
+                hint = f"active_workspace_id={active['id']}" if active else ""
+                raise DeskRepositoryError(
+                    f"[DESK_CONFLICT] Workspace {ws['id']} is retired and read-only",
+                    status_code=400,
+                    code="55000",
+                    hint=hint,
+                )
+            if status == "failed" and int(job_row.get("attempts", 0)) < 3:
+                job_row["status"] = "queued"
+            else:
+                job_row["status"] = status
+            job_row["last_error"] = err
+            return dict(job_row)
 
         if name == "desk_check_rate_limit":
             ws_id = str(params["p_workspace_id"])
@@ -730,6 +909,244 @@ def test_run_hash_changes_on_1pct_volume_value_correction() -> None:
     assert second["published"]["run_id"] != first["published"]["run_id"]
 
 
+def test_run_hash_includes_frozen_book_holdings_outside_active_universe() -> None:
+    """HIGH regression: price correction for a held ticker outside active universe must persist new calls & exports."""
+    from risk.desk.contracts import LoanBook, LoanBookSourceKind
+    from risk.desk.export import decode_and_verify_artifact_file
+    from scripts.build_desk_state import build_desk_state
+
+    as_of = date(2026, 12, 11)
+    ws_id = uuid.uuid4()
+    pol_id = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    inputs = _make_minimal_market_inputs(as_of)
+
+    # Add OHLCV bars for OLD (held in frozen loan book, NOT present in universe_history / active tiers).
+    old_dates = pd.bdate_range(end=pd.Timestamp(as_of), periods=35)
+    old_rows = [
+        {
+            "date": d,
+            "ticker": "OLD",
+            "exchange": "HOSE",
+            "open": 20.0,
+            "high": 20.2,
+            "low": 19.8,
+            "close": 20.0,
+            "adj_close": 20.0,
+            "volume": 200_000,
+            "value_vnd": 20.0 * 1000.0 * 200_000,
+        }
+        for d in old_dates
+    ]
+    inputs["ohlcv"] = pd.concat([inputs["ohlcv"], pd.DataFrame(old_rows)], ignore_index=True)
+
+    # Existing workspace policy includes OLD (from before OLD left the active universe).
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "demo")
+    repo.policies[str(pol_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_id),
+        "version": 1,
+        "parent_id": None,
+        "batch_id": None,
+        "as_of": as_of.isoformat(),
+        "approved_by": None,
+        "approved_at": "2026-12-11T00:00:00Z",
+        "source_kind": "bootstrap",
+    }
+    repo.policy_items[str(pol_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "40.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "40.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HOSE", "ticker": "OLD", "ratio_pct": "50.00"},
+    ]
+    repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_id)
+
+    frozen_book = LoanBook(
+        workspace_id=ws_id,
+        id=uuid.uuid4(),
+        as_of=as_of,
+        source_kind=LoanBookSourceKind.SYNTHETIC,
+        seed=42,
+        accounts=[
+            {
+                "account_id": "ACC-OUTSIDE-1",
+                "base_as_of": as_of.isoformat(),
+                "loan_vnd": 1_200_000_000,
+                "cash_vnd": 0,
+                "positions": [{"ticker": "OLD", "exchange": "HOSE", "quantity": 100_000}],
+            }
+        ],
+        content_hash="b" * 64,
+    )
+
+    first = build_desk_state(as_of, workspace_id=ws_id, repo=repo, existing_book=frozen_book, inputs=inputs)
+    assert first["counts"]["tiers"] == 3  # OLD is outside active universe
+    first_snap_id = first["published"]["call_snapshot_id"]
+    first_shortfall = repo.call_snapshots[first_snap_id]["rows"][0]["shortfall_vnd"]
+    assert first_shortfall > 0
+
+    # Correct OLD's causal close on as_of from 20.0 -> 15.0 (active universe tiers & proposals stay identical).
+    corrected = dict(inputs)
+    ohlcv_corr = inputs["ohlcv"].copy()
+    old_latest = (ohlcv_corr["ticker"] == "OLD") & (pd.to_datetime(ohlcv_corr["date"]).dt.date == as_of)
+    assert int(old_latest.sum()) == 1
+    ohlcv_corr.loc[old_latest, "close"] = 15.0
+    ohlcv_corr.loc[old_latest, "adj_close"] = 15.0
+    corrected["ohlcv"] = ohlcv_corr
+
+    second = build_desk_state(as_of, workspace_id=ws_id, repo=repo, existing_book=frozen_book, inputs=corrected)
+    second_snap_id = second["published"]["call_snapshot_id"]
+    second_shortfall = repo.call_snapshots[second_snap_id]["rows"][0]["shortfall_vnd"]
+
+    assert second["hashes"]["input_hash"] != first["hashes"]["input_hash"]
+    assert second["published"]["run_created"] is True
+    assert second["published"]["run_id"] != first["published"]["run_id"]
+    assert second_snap_id != first_snap_id
+    assert second_shortfall > first_shortfall
+
+    # Newly persisted call_only export reflects the corrected shortfall.
+    exp = repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": ws_id,
+            "p_actor_id": actor_id,
+            "p_batch_id": None,
+            "p_call_snapshot_id": second_snap_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    art = repo.export_artifacts[exp["artifact_id"]]
+    raw_calls, _ = decode_and_verify_artifact_file(art["files"], art["manifest"], "calls.json")
+    calls_doc = json.loads(raw_calls)
+    assert calls_doc["records"][0]["shortfall_vnd"] == second_shortfall
+
+    # Zero look-ahead: adding a future bar (> as_of) for OLD must NOT change as_of's input_hash.
+    future_inputs = dict(corrected)
+    future_bar = pd.DataFrame(
+        [
+            {
+                "date": pd.Timestamp("2026-12-14"),
+                "ticker": "OLD",
+                "exchange": "HOSE",
+                "open": 5.0,
+                "high": 5.0,
+                "low": 5.0,
+                "close": 5.0,
+                "adj_close": 5.0,
+                "volume": 200_000,
+                "value_vnd": 1_000_000_000.0,
+            }
+        ]
+    )
+    future_inputs["ohlcv"] = pd.concat([corrected["ohlcv"], future_bar], ignore_index=True)
+    future_dry = build_desk_state(as_of, workspace_id=ws_id, dry_run=True, repo=repo, existing_book=frozen_book, inputs=future_inputs)
+    assert future_dry["hashes"]["input_hash"] == second["hashes"]["input_hash"]
+
+
+def test_run_hash_includes_delisted_holding_last_bar_price_correction() -> None:
+    """HIGH regression: price correction on the final pre-delisting bar of a delisted holding changes run & snapshot."""
+    from risk.desk.contracts import LoanBook, LoanBookSourceKind
+    from scripts.build_desk_state import build_desk_state
+
+    as_of = date(2026, 12, 11)
+    delist_date = date(2026, 12, 1)
+    ws_id = uuid.uuid4()
+    pol_id = uuid.uuid4()
+    inputs = _make_minimal_market_inputs(as_of)
+
+    # Mark DEL as explicitly delisted in universe_history before as_of, with OHLCV ending on delist_date.
+    inputs["universe_history"] = pd.concat(
+        [
+            inputs["universe_history"],
+            pd.DataFrame(
+                [{"exchange": "HOSE", "ticker": "DEL", "valid_from": "2020-01-01", "valid_to": delist_date.isoformat()}]
+            ),
+        ],
+        ignore_index=True,
+    )
+    del_dates = pd.bdate_range(end=pd.Timestamp(delist_date), periods=20)
+    del_rows = [
+        {
+            "date": d,
+            "ticker": "DEL",
+            "exchange": "HOSE",
+            "open": 18.0,
+            "high": 18.2,
+            "low": 17.8,
+            "close": 18.0,
+            "adj_close": 18.0,
+            "volume": 100_000,
+            "value_vnd": 18.0 * 1000.0 * 100_000,
+        }
+        for d in del_dates
+    ]
+    inputs["ohlcv"] = pd.concat([inputs["ohlcv"], pd.DataFrame(del_rows)], ignore_index=True)
+
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "demo")
+    repo.policies[str(pol_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_id),
+        "version": 1,
+        "parent_id": None,
+        "batch_id": None,
+        "as_of": as_of.isoformat(),
+        "approved_by": None,
+        "approved_at": "2026-12-11T00:00:00Z",
+        "source_kind": "bootstrap",
+    }
+    repo.policy_items[str(pol_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "40.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "40.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_id), "exchange": "HOSE", "ticker": "DEL", "ratio_pct": "50.00"},
+    ]
+    repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_id)
+
+    frozen_book = LoanBook(
+        workspace_id=ws_id,
+        id=uuid.uuid4(),
+        as_of=as_of,
+        source_kind=LoanBookSourceKind.SYNTHETIC,
+        seed=42,
+        accounts=[
+            {
+                "account_id": "ACC-DELISTED-1",
+                "base_as_of": as_of.isoformat(),
+                "loan_vnd": 1_000_000_000,
+                "cash_vnd": 0,
+                "positions": [{"ticker": "DEL", "exchange": "HOSE", "quantity": 100_000}],
+            }
+        ],
+        content_hash="d" * 64,
+    )
+
+    first = build_desk_state(as_of, workspace_id=ws_id, repo=repo, existing_book=frozen_book, inputs=inputs)
+    assert first["counts"]["tiers"] == 3  # DEL is delisted before as_of and excluded from active tiers
+    first_snap_id = first["published"]["call_snapshot_id"]
+    first_shortfall = repo.call_snapshots[first_snap_id]["rows"][0]["shortfall_vnd"]
+
+    # Correct DEL's last pre-delisting close on 2026-12-01 (18.0 -> 12.0).
+    corrected = dict(inputs)
+    ohlcv_corr = inputs["ohlcv"].copy()
+    del_last = (ohlcv_corr["ticker"] == "DEL") & (pd.to_datetime(ohlcv_corr["date"]).dt.date == delist_date)
+    assert int(del_last.sum()) == 1
+    ohlcv_corr.loc[del_last, "close"] = 12.0
+    ohlcv_corr.loc[del_last, "adj_close"] = 12.0
+    corrected["ohlcv"] = ohlcv_corr
+
+    second = build_desk_state(as_of, workspace_id=ws_id, repo=repo, existing_book=frozen_book, inputs=corrected)
+    second_snap_id = second["published"]["call_snapshot_id"]
+    second_shortfall = repo.call_snapshots[second_snap_id]["rows"][0]["shortfall_vnd"]
+
+    assert second["hashes"]["input_hash"] != first["hashes"]["input_hash"]
+    assert second["published"]["run_created"] is True
+    assert second["published"]["run_id"] != first["published"]["run_id"]
+    assert second_snap_id != first_snap_id
+    assert second_shortfall > first_shortfall
+
+
 def test_stale_publish_is_blocked_before_repository_mutation() -> None:
     from scripts.build_desk_state import build_desk_state
 
@@ -787,6 +1204,120 @@ def test_desk_complete_job_locks_and_rejects_retired_workspace() -> None:
     update_pos = complete.index("update public.desk_jobs")
     audit_pos = complete.index("desk_append_audit")
     assert ws_lock_pos < retire_pos < update_pos < audit_pos
+
+
+def test_desk_claim_job_rejects_retired_workspace_without_mutation() -> None:
+    """MEDIUM regression: desk_claim_job must reject retired-workspace claims without mutating jobs or audit."""
+    from scripts.build_desk_state import process_queued_job
+
+    for label, path in (("lifecycle migration", LIFECYCLE_MIGRATION_PATH), ("schema.sql", SCHEMA_SQL_PATH)):
+        sql = path.read_text(encoding="utf-8")
+        claim = sql.split("create or replace function public.desk_claim_job(")[1].split(
+            "create or replace function public.desk_complete_job("
+        )[0].lower()
+        assert "workspace retired before job execution" not in claim, (
+            f"{label}: desk_claim_job must not mutate desk_jobs on a retired workspace"
+        )
+        assert "v_ws.retired_at is not null" in claim
+        assert "[desk_conflict]" in claim
+        assert "55000" in claim
+        assert "active_workspace_id=" in claim
+
+        # Explicit claim branch must raise conflict with active_workspace_id without mutating desk_jobs.
+        explicit_branch, recovery_branch = claim.split("if p_job_id is not null then", 1)[1].split("\n  else\n", 1)
+        explicit_retired = explicit_branch.split("if not found or v_ws.retired_at is not null then", 1)[1].split("end if;", 1)[0]
+        assert "update public.desk_jobs" not in explicit_retired
+        assert "raise exception" in explicit_retired
+        assert "active_workspace_id=" in explicit_retired
+
+        # Recovery branch must never mutate desk_jobs when a workspace is retired (skips via continue).
+        assert "if not found or v_ws.retired_at is not null then" in recovery_branch
+        for retired_chunk in recovery_branch.split("if not found or v_ws.retired_at is not null then")[1:]:
+            retired_section = retired_chunk.split("end if;", 1)[0]
+            assert "update public.desk_jobs" not in retired_section
+
+    # End-to-end worker invocation against retired workspace (including previously succeeded jobs)
+    # raises 55000 with active_workspace_id and leaves job intact.
+    old_ws = uuid.uuid4()
+    new_ws = uuid.uuid4()
+    failed_job_id = uuid.uuid4()
+    succeeded_job_id = uuid.uuid4()
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(old_ws, "demo", generation=1)
+    repo.workspaces[str(old_ws)]["retired_at"] = "2026-12-13T17:17:00Z"
+    repo.add_workspace(new_ws, "demo", generation=2)
+    before_failed_job = {
+        "workspace_id": str(old_ws),
+        "id": str(failed_job_id),
+        "kind": "recompute_calls",
+        "input_hash": "retired-job-hash-failed",
+        "status": "failed",
+        "attempts": 0,
+        "payload": {"as_of": "2026-12-11"},
+        "last_error": "workspace retired during nightly demo rotation",
+        "created_at": "2026-12-13T17:00:00Z",
+        "updated_at": "2026-12-13T17:17:00Z",
+    }
+    before_succeeded_job = {
+        "workspace_id": str(old_ws),
+        "id": str(succeeded_job_id),
+        "kind": "recompute_calls",
+        "input_hash": "retired-job-hash-succeeded",
+        "status": "succeeded",
+        "attempts": 1,
+        "payload": {"as_of": "2026-12-11"},
+        "last_error": None,
+        "created_at": "2026-12-13T16:00:00Z",
+        "updated_at": "2026-12-13T16:05:00Z",
+    }
+    repo.jobs[str(failed_job_id)] = dict(before_failed_job)
+    repo.jobs[str(succeeded_job_id)] = dict(before_succeeded_job)
+
+    for target_id, expected_before in ((failed_job_id, before_failed_job), (succeeded_job_id, before_succeeded_job)):
+        with pytest.raises(DeskRepositoryError) as exc_info:
+            process_queued_job(target_id, repo=repo)
+        assert exc_info.value.code == "55000"
+        assert f"active_workspace_id={new_ws}" in (exc_info.value.hint or "")
+        assert repo.jobs[str(target_id)] == expected_before
+
+
+def test_desk_claim_job_uses_consistent_workspace_before_job_locking() -> None:
+    """MEDIUM regression: explicit and recovery claims must both lock workspaces before desk_jobs to prevent rotation deadlocks."""
+    for label, path in (("lifecycle migration", LIFECYCLE_MIGRATION_PATH), ("schema.sql", SCHEMA_SQL_PATH)):
+        sql = path.read_text(encoding="utf-8")
+        claim = sql.split("create or replace function public.desk_claim_job(")[1].split(
+            "create or replace function public.desk_complete_job("
+        )[0].lower()
+
+        explicit_branch, recovery_branch = claim.split("if p_job_id is not null then", 1)[1].split("\n  else\n", 1)
+        recovery_body = recovery_branch.split("\n  end if;\n", 1)[0]
+
+        # 1. Explicit claim branch locks workspaces (FOR SHARE) strictly before locking desk_jobs (FOR UPDATE SKIP LOCKED).
+        exp_ws_lock = explicit_branch.index("for share")
+        exp_job_lock = explicit_branch.index("for update skip locked")
+        assert exp_ws_lock < exp_job_lock, f"{label}: explicit claim must lock workspaces before desk_jobs"
+
+        # 2. Recovery branch must NOT lock desk_jobs before workspaces in either stale-timeout cleanup or job claim.
+        assert "for update of j skip locked" not in recovery_body, (
+            f"{label}: recovery claim must not lock desk_jobs before locking workspaces"
+        )
+        assert "from public.workspaces w\n    where" not in recovery_body, (
+            f"{label}: recovery stale-job cleanup must lock workspaces FOR SHARE before updating desk_jobs"
+        )
+
+        # Every desk_jobs lock/update in recovery_body must be preceded by a workspaces FOR SHARE lock.
+        ws_lock_positions = [m.start() for m in re.finditer(r"from public\.workspaces\b[\s\S]*?for share;", recovery_body)]
+        job_lock_positions = [m.start() for m in re.finditer(r"for update skip locked", recovery_body)]
+        job_update_positions = [m.start() for m in re.finditer(r"update public\.desk_jobs", recovery_body)]
+        assert len(ws_lock_positions) >= 2, f"{label}: recovery must lock workspaces FOR SHARE in both cleanup and claim loops"
+        assert len(job_lock_positions) >= 2, f"{label}: recovery must lock desk_jobs FOR UPDATE SKIP LOCKED after workspace lock"
+        assert len(job_update_positions) >= 1
+        assert ws_lock_positions[0] < job_lock_positions[0] < job_update_positions[0], (
+            f"{label}: stale-job cleanup must lock workspace before locking/updating desk_jobs"
+        )
+        assert ws_lock_positions[1] < job_lock_positions[1], (
+            f"{label}: pending-job claim must lock workspace before locking desk_jobs"
+        )
 
 
 def test_approval_recompute_allows_post_session_approved_at_and_uses_policy_as_of() -> None:
@@ -979,6 +1510,285 @@ def test_approved_batch_prebuilds_historical_variant_for_export_after_v3() -> No
         decode_and_verify_artifact_file(hist_art["files"], hist_art["manifest"], fname)
     # Original current artifact remains immutable and unmodified.
     assert repo.export_artifacts[cur_export["artifact_id"]]["manifest"]["historical_policy"] is False
+
+
+def test_delayed_v2_job_after_v3_approval_preserves_v2_historical_package() -> None:
+    """MEDIUM regression: v3 approved before v2's first worker run must still build v2 historical artifacts + v3 current calls."""
+    from risk.desk.export import APPROVED_BATCH_FILENAMES, decode_and_verify_artifact_file
+    from scripts.build_desk_state import build_desk_state, process_queued_job
+
+    ws_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    maker_id = uuid.uuid4()
+    batch_v2_id, pol_v2_id, job_v2_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    batch_v3_id, pol_v3_id, job_v3_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+
+    inputs_dec11 = _make_minimal_market_inputs(date(2026, 12, 11))
+    inputs_dec14 = _make_minimal_market_inputs(date(2026, 12, 14))
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "demo")
+
+    # 1. Initial v1 publish establishes the frozen loan book.
+    v1_pub = build_desk_state(date(2026, 12, 11), workspace_id=ws_id, repo=repo, inputs=inputs_dec11)
+    pol_v1_id = uuid.UUID(v1_pub["policy_id"])
+
+    # 2. Approve v2 (as_of=2026-12-11) -> enqueue job_v2, but DO NOT run worker yet!
+    repo.policies[str(pol_v2_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_v2_id),
+        "version": 2,
+        "parent_id": str(pol_v1_id),
+        "batch_id": str(batch_v2_id),
+        "as_of": "2026-12-11",
+        "approved_by": str(checker_id),
+        "approved_at": "2026-12-12T03:00:00Z",
+        "source_kind": "approved_batch",
+    }
+    repo.policy_items[str(pol_v2_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "30.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "40.00"},
+    ]
+    repo.jobs[str(job_v2_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(job_v2_id),
+        "kind": "recompute_calls",
+        "input_hash": "job-v2-hash",
+        "status": "queued",
+        "attempts": 0,
+        "payload": {
+            "policy_id": str(pol_v2_id),
+            "policy_version": 2,
+            "batch_id": str(batch_v2_id),
+            "as_of": "2026-12-11",
+        },
+        "last_error": None,
+        "created_at": "2026-12-12T03:00:00Z",
+    }
+
+    # 3. Approve v3 (as_of=2026-12-14) BEFORE job_v2 has ever executed!
+    repo.policies[str(pol_v3_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_v3_id),
+        "version": 3,
+        "parent_id": str(pol_v2_id),
+        "batch_id": str(batch_v3_id),
+        "as_of": "2026-12-14",
+        "approved_by": str(checker_id),
+        "approved_at": "2026-12-14T08:00:00Z",
+        "source_kind": "approved_batch",
+    }
+    repo.policy_items[str(pol_v3_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "20.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "30.00"},
+    ]
+    repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_v3_id)
+    repo.jobs[str(job_v3_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(job_v3_id),
+        "kind": "recompute_calls",
+        "input_hash": "job-v3-hash",
+        "status": "queued",
+        "attempts": 0,
+        "payload": {
+            "policy_id": str(pol_v3_id),
+            "policy_version": 3,
+            "batch_id": str(batch_v3_id),
+            "as_of": "2026-12-14",
+        },
+        "last_error": None,
+        "created_at": "2026-12-14T08:00:00Z",
+    }
+
+    # Verify v2 has zero call snapshots and zero export artifacts before job_v2 runs.
+    assert not any(s["policy_id"] == str(pol_v2_id) for s in repo.call_snapshots.values())
+    assert not any(a["policy_id"] == str(pol_v2_id) for a in repo.export_artifacts.values())
+
+    # 4. If historical v2 publish fails, job_v2 MUST NOT be marked succeeded (re-queued for retry).
+    repo.fail_next_publish = True
+    with pytest.raises(DeskRepositoryError):
+        process_queued_job(job_v2_id, repo=repo, inputs=inputs_dec14)
+    assert repo.jobs[str(job_v2_id)]["status"] == "queued"
+    assert repo.jobs[str(job_v2_id)]["attempts"] == 1
+    assert not any(s["policy_id"] == str(pol_v2_id) for s in repo.call_snapshots.values())
+
+    # 5. Retry claims delayed job_v2 -> builds v2 historical artifacts first, then refreshes v3 current calls and completes job_v2.
+    job_res = process_queued_job(job_v2_id, repo=repo, inputs=inputs_dec14)
+    assert job_res["claimed"] is True
+    assert repo.jobs[str(job_v2_id)]["status"] == "succeeded"
+    assert repo.workspaces[str(ws_id)]["current_policy_id"] == str(pol_v3_id)
+
+    # 5. v2's historical call snapshot & approved_batch (historical_policy=True) package MUST now be exportable!
+    v2_snaps = [s for s in repo.call_snapshots.values() if s["policy_id"] == str(pol_v2_id)]
+    assert len(v2_snaps) == 1
+    assert v2_snaps[0]["as_of"] == "2026-12-11"
+    snap_v2_id = v2_snaps[0]["id"]
+
+    hist_v2_export = repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": ws_id,
+            "p_actor_id": maker_id,
+            "p_batch_id": batch_v2_id,
+            "p_call_snapshot_id": snap_v2_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    assert hist_v2_export["historical_policy"] is True
+    assert hist_v2_export["manifest"]["historical_policy"] is True
+    hist_v2_art = repo.export_artifacts[hist_v2_export["artifact_id"]]
+    for fname in APPROVED_BATCH_FILENAMES:
+        decode_and_verify_artifact_file(hist_v2_art["files"], hist_v2_art["manifest"], fname)
+
+    # 6. Current operational calls & exports for v3 MUST ALSO be built and exportable!
+    v3_snaps = [s for s in repo.call_snapshots.values() if s["policy_id"] == str(pol_v3_id)]
+    assert len(v3_snaps) == 1
+    assert v3_snaps[0]["as_of"] == "2026-12-14"
+    snap_v3_id = v3_snaps[0]["id"]
+
+    cur_v3_export = repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": ws_id,
+            "p_actor_id": maker_id,
+            "p_batch_id": batch_v3_id,
+            "p_call_snapshot_id": snap_v3_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    assert cur_v3_export["historical_policy"] is False
+    call_v3_export = repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": ws_id,
+            "p_actor_id": maker_id,
+            "p_batch_id": None,
+            "p_call_snapshot_id": snap_v3_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    assert call_v3_export["package_kind"] == "call_only"
+
+    # 7. Workspace source_run_id must point to the current v3 run (2026-12-14), not the older historical v2 run.
+    assert repo.workspaces[str(ws_id)]["source_run_id"] == job_res["result"]["published"]["run_id"]
+    assert repo.jobs[str(job_v3_id)]["status"] == "succeeded"  # coalesced only AFTER v2 historical + v3 current succeeded
+    assert job_res["historical_result"]["policy_id"] == str(pol_v2_id)
+    assert job_res["historical_result"]["effective_as_of"] == "2026-12-11"
+    assert job_res["result"]["policy_id"] == str(pol_v3_id)
+    assert job_res["result"]["effective_as_of"] == "2026-12-14"
+
+
+def test_concurrent_v3_approval_after_v2_claim_requeues_and_builds_v2_historical() -> None:
+    """HIGH regression: if v3 is approved right after job_v2 is claimed, job_v2 must NOT complete without v2 artifacts."""
+    from risk.desk.export import APPROVED_BATCH_FILENAMES, decode_and_verify_artifact_file
+    from scripts.build_desk_state import build_desk_state, process_queued_job
+
+    ws_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    maker_id = uuid.uuid4()
+    batch_v2_id, pol_v2_id, job_v2_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    batch_v3_id, pol_v3_id = uuid.uuid4(), uuid.uuid4()
+    as_of = date(2026, 12, 11)
+    inputs = _make_minimal_market_inputs(as_of)
+
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "demo")
+    v1_pub = build_desk_state(as_of, workspace_id=ws_id, repo=repo, inputs=inputs)
+    pol_v1_id = uuid.UUID(v1_pub["policy_id"])
+
+    # Approve v2 on as_of -> enqueue job_v2.
+    repo.policies[str(pol_v2_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(pol_v2_id),
+        "version": 2,
+        "parent_id": str(pol_v1_id),
+        "batch_id": str(batch_v2_id),
+        "as_of": as_of.isoformat(),
+        "approved_by": str(checker_id),
+        "approved_at": "2026-12-11T10:00:00Z",
+        "source_kind": "approved_batch",
+    }
+    repo.policy_items[str(pol_v2_id)] = [
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "30.00"},
+        {"workspace_id": str(ws_id), "policy_id": str(pol_v2_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "40.00"},
+    ]
+    repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_v2_id)
+    repo.jobs[str(job_v2_id)] = {
+        "workspace_id": str(ws_id),
+        "id": str(job_v2_id),
+        "kind": "recompute_calls",
+        "input_hash": "job-v2-race-hash",
+        "status": "queued",
+        "attempts": 0,
+        "payload": {
+            "policy_id": str(pol_v2_id),
+            "policy_version": 2,
+            "batch_id": str(batch_v2_id),
+            "as_of": as_of.isoformat(),
+        },
+        "last_error": None,
+        "created_at": "2026-12-11T10:00:00Z",
+    }
+
+    # Simulate checker approving v3 on the SAME as_of immediately AFTER desk_claim_job returns v2 as current.
+    orig_rpc = repo.rpc
+    injected_v3 = {"done": False}
+
+    def _rpc_with_midflight_v3(name: str, params: dict[str, Any]) -> Any:
+        res = orig_rpc(name, params)
+        if name == "desk_claim_job" and not injected_v3["done"]:
+            injected_v3["done"] = True
+            repo.policies[str(pol_v3_id)] = {
+                "workspace_id": str(ws_id),
+                "id": str(pol_v3_id),
+                "version": 3,
+                "parent_id": str(pol_v2_id),
+                "batch_id": str(batch_v3_id),
+                "as_of": as_of.isoformat(),
+                "approved_by": str(checker_id),
+                "approved_at": "2026-12-11T10:05:00Z",
+                "source_kind": "approved_batch",
+            }
+            repo.policy_items[str(pol_v3_id)] = [
+                {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
+                {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HOSE", "ticker": "AAA", "ratio_pct": "20.00"},
+                {"workspace_id": str(ws_id), "policy_id": str(pol_v3_id), "exchange": "HOSE", "ticker": "BBB", "ratio_pct": "30.00"},
+            ]
+            repo.workspaces[str(ws_id)]["current_policy_id"] = str(pol_v3_id)
+        return res
+
+    repo.rpc = _rpc_with_midflight_v3  # type: ignore[method-assign]
+
+    # First attempt must fail CAS (re-queueing job_v2) rather than building only v3 and marking job_v2 succeeded!
+    with pytest.raises((ValueError, DeskRepositoryError)):
+        process_queued_job(job_v2_id, repo=repo, inputs=inputs)
+    assert repo.jobs[str(job_v2_id)]["status"] == "queued"
+    assert repo.jobs[str(job_v2_id)]["attempts"] == 1
+
+    # Retry sees current_policy_id == v3 != job_policy_id (v2) -> builds v2 historical + v3 current!
+    retry_res = process_queued_job(job_v2_id, repo=repo, inputs=inputs)
+    assert retry_res["claimed"] is True
+    assert repo.jobs[str(job_v2_id)]["status"] == "succeeded"
+    assert retry_res["historical_result"]["policy_id"] == str(pol_v2_id)
+    assert retry_res["result"]["policy_id"] == str(pol_v3_id)
+
+    snap_v2_id = retry_res["historical_result"]["published"]["call_snapshot_id"]
+    hist_v2 = repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": ws_id,
+            "p_actor_id": maker_id,
+            "p_batch_id": batch_v2_id,
+            "p_call_snapshot_id": snap_v2_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    assert hist_v2["historical_policy"] is True
+    art_v2 = repo.export_artifacts[hist_v2["artifact_id"]]
+    for fname in APPROVED_BATCH_FILENAMES:
+        decode_and_verify_artifact_file(art_v2["files"], art_v2["manifest"], fname)
 
 
 def test_daily_publish_same_as_of_after_policy_approval_changes_input_hash() -> None:
@@ -2295,4 +3105,340 @@ def test_pg_abandoned_third_attempt_job_becomes_failed_without_other_queued_jobs
                 calls_view = cur.fetchone()[0]
                 assert calls_view["job_id"] == str(job_id)
                 assert calls_view["job_status"] == "failed"
+        conn.commit()
+
+
+def test_pg_held_price_correction_outside_universe_persists_updated_calls_and_exports(desk_pg_db: str) -> None:
+    """HIGH PG regression: correcting price of a held ticker outside active universe persists new call snapshot & export."""
+    import psycopg
+    from risk.desk.contracts import LoanBook, LoanBookSourceKind
+    from risk.desk.export import decode_and_verify_artifact_file
+    from scripts.build_desk_state import build_desk_state
+
+    as_of = date(2026, 12, 11)
+    demo_ws = uuid.uuid4()
+    pol_id = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    pg_repo = _PgServiceRepo(desk_pg_db)
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'demo', 1)", (demo_ws,))
+            cur.execute(
+                """
+                INSERT INTO public.policy_versions
+                    (workspace_id, id, version, as_of, approved_at, source_kind)
+                VALUES (%s, %s, 1, %s, (%s || 'T00:00:00Z')::timestamptz, 'bootstrap')
+                """,
+                (demo_ws, pol_id, as_of, as_of.isoformat()),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.policy_items (workspace_id, policy_id, exchange, ticker, ratio_pct)
+                VALUES
+                  (%s, %s, 'HNX', 'HBS', 0.00),
+                  (%s, %s, 'HOSE', 'AAA', 40.00),
+                  (%s, %s, 'HOSE', 'BBB', 40.00),
+                  (%s, %s, 'HOSE', 'OLD', 50.00)
+                """,
+                (demo_ws, pol_id, demo_ws, pol_id, demo_ws, pol_id, demo_ws, pol_id),
+            )
+            cur.execute("UPDATE public.workspaces SET current_policy_id = %s WHERE id = %s", (pol_id, demo_ws))
+        conn.commit()
+
+    inputs = _make_minimal_market_inputs(as_of)
+    old_dates = pd.bdate_range(end=pd.Timestamp(as_of), periods=35)
+    old_rows = [
+        {
+            "date": d,
+            "ticker": "OLD",
+            "exchange": "HOSE",
+            "open": 20.0,
+            "high": 20.2,
+            "low": 19.8,
+            "close": 20.0,
+            "adj_close": 20.0,
+            "volume": 200_000,
+            "value_vnd": 20.0 * 1000.0 * 200_000,
+        }
+        for d in old_dates
+    ]
+    inputs["ohlcv"] = pd.concat([inputs["ohlcv"], pd.DataFrame(old_rows)], ignore_index=True)
+
+    frozen_book = LoanBook(
+        workspace_id=demo_ws,
+        id=uuid.uuid4(),
+        as_of=as_of,
+        source_kind=LoanBookSourceKind.SYNTHETIC,
+        seed=42,
+        accounts=[
+            {
+                "account_id": "ACC-OUTSIDE-PG-1",
+                "base_as_of": as_of.isoformat(),
+                "loan_vnd": 1_200_000_000,
+                "cash_vnd": 0,
+                "positions": [{"ticker": "OLD", "exchange": "HOSE", "quantity": 100_000}],
+            }
+        ],
+        content_hash="c" * 64,
+    )
+
+    first = build_desk_state(as_of, workspace_id=demo_ws, repo=pg_repo, existing_book=frozen_book, inputs=inputs)
+    first_snap_id = first["published"]["call_snapshot_id"]
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute("SELECT public.desk_read_calls(%s, %s, NULL, 50)", (demo_ws, as_of))
+            calls_before = cur.fetchone()[0]
+        conn.commit()
+    assert calls_before["snapshot_id"] == first_snap_id
+    first_shortfall = calls_before["items"][0]["shortfall_vnd"]
+    assert first_shortfall > 0
+
+    corrected = dict(inputs)
+    ohlcv_corr = inputs["ohlcv"].copy()
+    old_latest = (ohlcv_corr["ticker"] == "OLD") & (pd.to_datetime(ohlcv_corr["date"]).dt.date == as_of)
+    ohlcv_corr.loc[old_latest, "close"] = 15.0
+    ohlcv_corr.loc[old_latest, "adj_close"] = 15.0
+    corrected["ohlcv"] = ohlcv_corr
+
+    second = build_desk_state(as_of, workspace_id=demo_ws, repo=pg_repo, existing_book=frozen_book, inputs=corrected)
+    second_snap_id = second["published"]["call_snapshot_id"]
+    assert second["hashes"]["input_hash"] != first["hashes"]["input_hash"]
+    assert second["published"]["run_created"] is True
+    assert second["published"]["run_id"] != first["published"]["run_id"]
+    assert second_snap_id != first_snap_id
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute("SELECT public.desk_read_calls(%s, %s, NULL, 50)", (demo_ws, as_of))
+            calls_after = cur.fetchone()[0]
+        conn.commit()
+    assert calls_after["snapshot_id"] == second_snap_id
+    second_shortfall = calls_after["items"][0]["shortfall_vnd"]
+    assert second_shortfall > first_shortfall
+
+    exp = pg_repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": demo_ws,
+            "p_actor_id": actor_id,
+            "p_batch_id": None,
+            "p_call_snapshot_id": second_snap_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute(
+                "SELECT files, manifest FROM public.export_artifacts WHERE workspace_id = %s AND id = %s",
+                (demo_ws, exp["artifact_id"]),
+            )
+            files_json, manifest = cur.fetchone()
+        conn.commit()
+    raw_calls, _ = decode_and_verify_artifact_file(files_json, manifest, "calls.json")
+    calls_doc = json.loads(raw_calls)
+    assert calls_doc["records"][0]["shortfall_vnd"] == second_shortfall
+
+
+def test_pg_delayed_v2_job_after_v3_approval_preserves_v2_historical_package(desk_pg_db: str) -> None:
+    """MEDIUM PG regression: v3 approved before v2's first worker execution still builds v2 historical package + v3 calls."""
+    import psycopg
+    from risk.desk.contracts import today_vn
+    from risk.desk.export import APPROVED_BATCH_FILENAMES, decode_and_verify_artifact_file
+    from scripts.build_desk_state import build_desk_state, process_queued_job
+
+    demo_ws = uuid.uuid4()
+    maker_id = uuid.uuid4()
+    checker_id = uuid.uuid4()
+    pg_repo = _PgServiceRepo(desk_pg_db)
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO public.workspaces (id, kind, generation) VALUES (%s, 'demo', 1)", (demo_ws,))
+            cur.execute(
+                "INSERT INTO public.workspace_members (workspace_id, user_id, role) VALUES (%s, %s, 'maker'), (%s, %s, 'checker')",
+                (demo_ws, maker_id, demo_ws, checker_id),
+            )
+        conn.commit()
+
+    as_of_d1 = max(date(2026, 12, 11), today_vn())
+    while as_of_d1.weekday() >= 5:
+        as_of_d1 += timedelta(days=1)
+    as_of_d2 = as_of_d1 + timedelta(days=1)
+    while as_of_d2.weekday() >= 5:
+        as_of_d2 += timedelta(days=1)
+
+    inputs_d1 = _make_minimal_market_inputs(as_of_d1)
+    inputs_d2 = _make_minimal_market_inputs(as_of_d2)
+    v1_pub = build_desk_state(as_of_d1, workspace_id=demo_ws, repo=pg_repo, inputs=inputs_d1)
+
+    def _approve_override(ticker: str, ratio_pct: str, base_pol_id: str, run_id: str) -> tuple[str, str, str]:
+        with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL ROLE service_role")
+                cur.execute(
+                    "SELECT id, revision FROM public.proposals WHERE workspace_id = %s AND ticker = %s "
+                    "AND status IN ('proposed', 'decided') ORDER BY revision DESC LIMIT 1",
+                    (demo_ws, ticker),
+                )
+                prop_id, prop_rev = cur.fetchone()
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        maker_id,
+                        json.dumps(
+                            {
+                                "kind": "decide_proposal",
+                                "entity_id": str(prop_id),
+                                "expected_revision": prop_rev,
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {"action": "override", "ratio_pct": ratio_pct, "reason": f"override {ticker}"},
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                dec_id = cur.fetchone()[0]["entity_id"]
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        maker_id,
+                        json.dumps(
+                            {
+                                "kind": "create_batch",
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {
+                                    "decision_ids": [dec_id],
+                                    "base_policy_id": base_pol_id,
+                                    "run_id": run_id,
+                                },
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                b_id = cur.fetchone()[0]["entity_id"]
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        maker_id,
+                        json.dumps(
+                            {
+                                "kind": "submit_batch",
+                                "entity_id": b_id,
+                                "expected_revision": 1,
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {},
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                cur.execute(
+                    "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
+                    (
+                        demo_ws,
+                        checker_id,
+                        json.dumps(
+                            {
+                                "kind": "review_batch",
+                                "entity_id": b_id,
+                                "expected_revision": 2,
+                                "idempotency_key": str(uuid.uuid4()),
+                                "payload": {"action": "approve", "reason": f"approve {ticker}"},
+                            }
+                        ),
+                        uuid.uuid4(),
+                    ),
+                )
+                appr = cur.fetchone()[0]
+            conn.commit()
+        return b_id, appr["policy_version"]["id"], appr["job_id"]
+
+    # 1. Approve v2 on d1 -> enqueues job_v2, but DO NOT run worker yet!
+    batch_v2_id, pol_v2_id, job_v2_id = _approve_override("AAA", "30.00", v1_pub["published"]["policy_id"], v1_pub["published"]["run_id"])
+
+    # 2. Next-day EOD publish on d2 refreshes proposals against v2 (without building d1 approved_batch artifacts),
+    #    and checker approves v3 on d2 BEFORE job_v2's first worker execution!
+    d2_eod = build_desk_state(as_of_d2, workspace_id=demo_ws, repo=pg_repo, inputs=inputs_d2)
+    batch_v3_id, pol_v3_id, job_v3_id = _approve_override("BBB", "30.00", pol_v2_id, d2_eod["published"]["run_id"])
+    assert pol_v3_id != pol_v2_id
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute(
+                "SELECT count(*) FROM public.export_artifacts "
+                "WHERE workspace_id = %s AND policy_id = %s AND package_kind = 'approved_batch'",
+                (demo_ws, pol_v2_id),
+            )
+            assert cur.fetchone()[0] == 0
+        conn.commit()
+
+    # 3. Now process delayed job_v2 -> MUST persist v2's d1 historical snapshot + artifact AND v3's d2 current calls + artifacts!
+    res = process_queued_job(uuid.UUID(job_v2_id), repo=pg_repo, inputs=inputs_d2)
+    assert res["claimed"] is True
+    assert res["historical_result"]["policy_id"] == pol_v2_id
+    assert res["historical_result"]["effective_as_of"] == as_of_d1.isoformat()
+    assert res["result"]["policy_id"] == pol_v3_id
+    assert res["result"]["effective_as_of"] == as_of_d2.isoformat()
+    snap_v2_id = res["historical_result"]["published"]["call_snapshot_id"]
+    snap_v3_id = res["result"]["published"]["call_snapshot_id"]
+
+    # 4. Register historical export of v2 AFTER v3 is current -> MUST succeed with historical_policy=True!
+    hist_v2_export = pg_repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": demo_ws,
+            "p_actor_id": maker_id,
+            "p_batch_id": batch_v2_id,
+            "p_call_snapshot_id": snap_v2_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    assert hist_v2_export["status_code"] == 201
+    assert hist_v2_export["historical_policy"] is True
+    assert hist_v2_export["manifest"]["historical_policy"] is True
+
+    # 5. Current operational calls & v3 export are ALSO ready!
+    cur_v3_export = pg_repo.rpc(
+        "desk_register_export",
+        {
+            "p_workspace_id": demo_ws,
+            "p_actor_id": maker_id,
+            "p_batch_id": batch_v3_id,
+            "p_call_snapshot_id": snap_v3_id,
+            "p_idempotency_key": uuid.uuid4(),
+        },
+    )
+    assert cur_v3_export["status_code"] == 201
+    assert cur_v3_export["historical_policy"] is False
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SET LOCAL ROLE service_role")
+            cur.execute("SELECT public.desk_read_calls(%s, %s, NULL, 50)", (demo_ws, as_of_d2))
+            calls_v3 = cur.fetchone()[0]
+            assert calls_v3["status"] == "ready"
+            assert calls_v3["policy_id"] == pol_v3_id
+            assert calls_v3["policy_version"] == 3
+
+            cur.execute("SELECT source_run_id FROM public.workspaces WHERE id = %s", (demo_ws,))
+            ws_source_run_id = str(cur.fetchone()[0])
+            assert ws_source_run_id != res["historical_result"]["published"]["run_id"]
+
+            cur.execute(
+                "SELECT files, manifest FROM public.export_artifacts WHERE workspace_id = %s AND id = %s",
+                (demo_ws, hist_v2_export["artifact_id"]),
+            )
+            files_json, manifest = cur.fetchone()
+            for fname in APPROVED_BATCH_FILENAMES:
+                decode_and_verify_artifact_file(files_json, manifest, fname)
         conn.commit()

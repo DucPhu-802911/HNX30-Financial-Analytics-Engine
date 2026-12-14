@@ -176,6 +176,7 @@ class _PriceObservation:
     close: Decimal
     data_mode: str
     explicit_row_mode: str | None
+    obs_date: date | None = None
 
 
 def _is_positive_finite(value: Any) -> bool:
@@ -469,6 +470,7 @@ def _extract_price_observations(
     if df.empty:
         return by_exch_ticker, by_ticker, exch_by_ticker
 
+    dates_iter = df["_parsed_date"].tolist()
     tickers_iter = df["ticker"].tolist()
     closes_iter = df["close_num"].tolist()
     exchanges_iter = df["exchange"].tolist() if has_exchange else [None] * len(df)
@@ -476,15 +478,20 @@ def _extract_price_observations(
     vols_iter = pd.to_numeric(df["volume"], errors="coerce").tolist() if has_vol else [None] * len(df)
     vals_iter = pd.to_numeric(df["value_vnd"], errors="coerce").tolist() if has_val else [None] * len(df)
 
-    for raw_tk, raw_close, raw_ex, raw_mode, raw_vol, raw_val in zip(
-        tickers_iter, closes_iter, exchanges_iter, modes_iter, vols_iter, vals_iter
+    for obs_d, raw_tk, raw_close, raw_ex, raw_mode, raw_vol, raw_val in zip(
+        dates_iter, tickers_iter, closes_iter, exchanges_iter, modes_iter, vols_iter, vals_iter
     ):
         if raw_tk is None or pd.isna(raw_tk) or not math.isfinite(float(raw_close)) or float(raw_close) <= 0.0:
             continue
         tk = validate_ticker(str(raw_tk))
         close_dec = Decimal(str(float(raw_close)))
         obs_mode, exp_mode = _resolve_observation_mode(raw_mode, raw_vol, raw_val)
-        obs = _PriceObservation(close=close_dec, data_mode=obs_mode, explicit_row_mode=exp_mode)
+        obs = _PriceObservation(
+            close=close_dec,
+            data_mode=obs_mode,
+            explicit_row_mode=exp_mode,
+            obs_date=obs_d,
+        )
         by_ticker[tk] = obs
         if has_exchange and raw_ex is not None and not pd.isna(raw_ex) and str(raw_ex).strip():
             try:
@@ -495,6 +502,49 @@ def _extract_price_observations(
             exch_by_ticker[tk] = ex
 
     return by_exch_ticker, by_ticker, exch_by_ticker
+
+
+def extract_held_price_observations(
+    as_of: date,
+    accounts: Sequence[Mapping[str, Any]],
+    prices: pd.DataFrame | None,
+    policy: PolicySnapshot | None = None,
+) -> list[dict[str, Any]]:
+    """Return canonical sorted causal price observations used by every held position in ``accounts``.
+
+    Matches ``build_call_list`` exchange and price resolution strictly for VN ``date <= as_of``
+    so run hashing captures price/mode corrections even for frozen-book holdings outside the active universe.
+    """
+    as_of_d = _to_date(as_of)
+    policy_exch_by_tk: dict[str, str] = {}
+    if policy is not None:
+        for item in policy.items:
+            policy_exch_by_tk[item.ticker] = item.exchange
+
+    obs_by_exch_tk, obs_by_tk, price_exch_by_tk = _extract_price_observations(prices, as_of_d)
+
+    held_keys: set[tuple[str, str]] = set()
+    for acc in accounts:
+        for pos in acc.get("positions") or ():
+            tk = validate_ticker(str(pos["ticker"]))
+            raw_ex = pos.get("exchange") or policy_exch_by_tk.get(tk) or price_exch_by_tk.get(tk) or "HNX"
+            ex = _normalize_exchange(raw_ex)
+            held_keys.add((ex, tk))
+
+    records: list[dict[str, Any]] = []
+    for ex, tk in sorted(held_keys):
+        obs = obs_by_exch_tk.get((ex, tk)) or obs_by_tk.get(tk)
+        records.append(
+            {
+                "exchange": ex,
+                "ticker": tk,
+                "obs_date": obs.obs_date.isoformat() if (obs is not None and obs.obs_date is not None) else None,
+                "close": str(obs.close) if obs is not None else None,
+                "data_mode": obs.data_mode if obs is not None else None,
+                "explicit_row_mode": obs.explicit_row_mode if obs is not None else None,
+            }
+        )
+    return records
 
 
 def _extract_raw_close_prices(

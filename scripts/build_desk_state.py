@@ -196,13 +196,23 @@ def _load_policy_snapshot_from_repo(repo: Any, workspace_id: UUID, policy_id: UU
     return PolicySnapshot(version=version, items=tuple(items))
 
 
-def _load_latest_loan_book_from_repo(repo: Any, workspace_id: UUID) -> Any | None:
+def _load_latest_loan_book_from_repo(
+    repo: Any,
+    workspace_id: UUID,
+    *,
+    max_as_of: date | None = None,
+) -> Any | None:
     from risk.desk.contracts import LoanBook
 
-    page = repo.page("loan_books", workspace_id, cursor=None, limit=1)
+    page = repo.page("loan_books", workspace_id, cursor=None, limit=20)
     items = page.get("items") or []
     if not items:
         return None
+    if max_as_of is not None:
+        for raw in items:
+            book = LoanBook.model_validate(raw)
+            if book.as_of <= max_as_of:
+                return book
     return LoanBook.model_validate(items[0])
 
 
@@ -270,6 +280,8 @@ def build_desk_state(
     current_policy: Any | None = None,
     existing_book: Any | None = None,
     now: datetime | None = None,
+    expected_policy_id: UUID | None = None,
+    historical_policy_only: bool = False,
 ) -> dict[str, Any]:
     """Build (and optionally publish) full-universe desk state for ``workspace_id`` at ``as_of``.
 
@@ -289,7 +301,7 @@ def build_desk_state(
     )
     from ingestion.margin_lists.store import DEFAULT_LISTS_PATH, load_lists
     from risk.config import load_risk_config, load_universe_config
-    from risk.desk.calls import build_call_list, freeze_synthetic_loan_book
+    from risk.desk.calls import build_call_list, extract_held_price_observations, freeze_synthetic_loan_book
     from risk.desk.contracts import (
         EXPORT_SCHEMA_VERSION,
         PolicySnapshot,
@@ -318,6 +330,7 @@ def build_desk_state(
     requested_as_of = _to_date(as_of)
     ws_uuid = workspace_id if isinstance(workspace_id, UUID) else UUID(str(workspace_id))
     job_uuid = None if job_id is None else (job_id if isinstance(job_id, UUID) else UUID(str(job_id)))
+    is_recompute = (job_uuid is not None) or bool(historical_policy_only)
     ts_now = ensure_utc(now) if now is not None else datetime.now(UTC)
 
     inp = dict(inputs or {})
@@ -422,13 +435,18 @@ def build_desk_state(
     if active_repo is None and not dry_run:
         active_repo = DeskRepository()
 
-    # Resolve current approved policy (never overwrite demo approvals) or bootstrap v1.
+    # Resolve target approved policy (never overwrite demo approvals) or bootstrap v1.
     policy_snapshot: PolicySnapshot | None = current_policy
-    expected_policy_id: UUID | None = None
+    resolved_expected_policy_id: UUID | None = (
+        None
+        if expected_policy_id is None
+        else (expected_policy_id if isinstance(expected_policy_id, UUID) else UUID(str(expected_policy_id)))
+    )
     bootstrap_policy_payload: dict[str, Any] | None = None
 
     if policy_snapshot is not None:
-        expected_policy_id = policy_snapshot.version.id
+        if resolved_expected_policy_id is None:
+            resolved_expected_policy_id = policy_snapshot.version.id
     elif active_repo is not None:
         ws_page = active_repo.page("workspaces", ws_uuid, cursor=None, limit=1)
         ws_items = ws_page.get("items") or []
@@ -436,8 +454,15 @@ def build_desk_state(
             raise ValueError(f"Workspace {ws_uuid} not found")
         ws_row = ws_items[0]
         if ws_row.get("current_policy_id"):
-            expected_policy_id = UUID(str(ws_row["current_policy_id"]))
-            policy_snapshot = _load_policy_snapshot_from_repo(active_repo, ws_uuid, expected_policy_id)
+            ws_current_policy_id = UUID(str(ws_row["current_policy_id"]))
+            if resolved_expected_policy_id is None:
+                resolved_expected_policy_id = ws_current_policy_id
+            elif resolved_expected_policy_id != ws_current_policy_id:
+                raise ValueError(
+                    f"Workspace policy changed concurrently: expected {resolved_expected_policy_id}, "
+                    f"actual {ws_current_policy_id}"
+                )
+            policy_snapshot = _load_policy_snapshot_from_repo(active_repo, ws_uuid, ws_current_policy_id)
 
     if policy_snapshot is None:
         bootstrap_pol_id = uuid5(NAMESPACE_URL, f"desk:bootstrap-policy:{ws_uuid}:{effective_as_of.isoformat()}")
@@ -473,7 +498,7 @@ def build_desk_state(
     # Resolve frozen synthetic loan book (reuse existing workspace book across policy changes).
     loan_book = existing_book
     if loan_book is None and active_repo is not None:
-        loan_book = _load_latest_loan_book_from_repo(active_repo, ws_uuid)
+        loan_book = _load_latest_loan_book_from_repo(active_repo, ws_uuid, max_as_of=effective_as_of)
     if loan_book is None:
         scorecard = _build_scorecard_from_tiers(tiers, u_cfg)
         loan_book = freeze_synthetic_loan_book(
@@ -564,10 +589,10 @@ def build_desk_state(
     )
     disclosure_digest = _canonical_sha256(causal_disclosures)
 
-    # Build proposals on daily publish (job_id is None); skip proposal refresh on approval call-recompute jobs.
+    # Build proposals on daily publish; skip proposal refresh on approval call-recompute / historical jobs.
     proposal_drafts = None
     proposal_rows: list[dict[str, Any]] | None = None
-    if job_uuid is None:
+    if not is_recompute:
         proposal_drafts = build_proposals(
             effective_as_of,
             tiers,
@@ -580,6 +605,14 @@ def build_desk_state(
         )
         proposal_rows = [draft.to_rpc_row() for draft in proposal_drafts]
 
+    held_price_records = extract_held_price_observations(
+        effective_as_of,
+        loan_book.accounts,
+        ohlcv_cut,
+        policy_snapshot,
+    )
+    held_price_digest = _canonical_sha256(held_price_records)
+
     hash_payload: dict[str, Any] = {
         "effective_as_of": effective_as_of.isoformat(),
         "config_hash": config_hash,
@@ -588,10 +621,11 @@ def build_desk_state(
         "tier_digest": tier_digest,
         "score_digest": score_digest,
         "disclosure_digest": disclosure_digest,
+        "held_price_digest": held_price_digest,
         "official_ineligible": inelig_records,
         "official_list_coverage": official_list_coverage,
     }
-    if job_uuid is None:
+    if not is_recompute:
         hash_payload["base_policy_id"] = str(policy_snapshot.version.id)
         hash_payload["proposal_digest"] = _canonical_sha256(proposal_rows)
     input_hash = _canonical_sha256(hash_payload)
@@ -651,62 +685,95 @@ def build_desk_state(
         data_mode=inp.get("data_mode"),
         created_at=snapshot_created_at,
         allow_post_session_approval=(
-            job_uuid is not None and policy_snapshot.version.source_kind == PolicySourceKind.APPROVED_BATCH
+            is_recompute and policy_snapshot.version.source_kind == PolicySourceKind.APPROVED_BATCH
         ),
     )
 
     # Prebuild immutable export artifacts (never downloadable until registered in exports).
     export_artifacts_payload: list[dict[str, Any]] = []
-    call_only_artifact = build_export(
-        policy_snapshot,
-        call_snapshot,
-        batch_id=None,
-        schema_version=EXPORT_SCHEMA_VERSION,
-        config_hash=config_hash,
-        model_version=model_version,
-        created_at=snapshot_created_at,
-    )
-    export_artifacts_payload.append(
-        {
-            "id": str(call_only_artifact.id),
-            "package_kind": call_only_artifact.package_kind.value,
-            "batch_id": None,
-            "policy_id": str(call_only_artifact.policy_id),
-            "call_snapshot_id": str(call_only_artifact.call_snapshot_id),
-            "schema_version": call_only_artifact.schema_version,
-            "files": encode_artifact_files(call_only_artifact.files),
-            "manifest": call_only_artifact.manifest,
-        }
-    )
+    if historical_policy_only:
+        if not (
+            policy_snapshot.version.source_kind == PolicySourceKind.APPROVED_BATCH
+            and policy_snapshot.version.batch_id is not None
+            and policy_snapshot.version.as_of == call_snapshot.as_of
+        ):
+            raise ValueError(
+                f"historical_policy_only requires an approved_batch policy matching call snapshot as_of "
+                f"({call_snapshot.as_of.isoformat()})"
+            )
+        hist_artifact = build_export(
+            policy_snapshot,
+            call_snapshot,
+            batch_id=policy_snapshot.version.batch_id,
+            schema_version=EXPORT_SCHEMA_VERSION,
+            config_hash=config_hash,
+            model_version=model_version,
+            historical_policy=True,
+            created_at=snapshot_created_at,
+        )
+        export_artifacts_payload.append(
+            {
+                "id": str(hist_artifact.id),
+                "package_kind": hist_artifact.package_kind.value,
+                "batch_id": str(hist_artifact.batch_id),
+                "policy_id": str(hist_artifact.policy_id),
+                "call_snapshot_id": str(hist_artifact.call_snapshot_id),
+                "schema_version": hist_artifact.schema_version,
+                "files": encode_artifact_files(hist_artifact.files),
+                "manifest": hist_artifact.manifest,
+            }
+        )
+    else:
+        call_only_artifact = build_export(
+            policy_snapshot,
+            call_snapshot,
+            batch_id=None,
+            schema_version=EXPORT_SCHEMA_VERSION,
+            config_hash=config_hash,
+            model_version=model_version,
+            created_at=snapshot_created_at,
+        )
+        export_artifacts_payload.append(
+            {
+                "id": str(call_only_artifact.id),
+                "package_kind": call_only_artifact.package_kind.value,
+                "batch_id": None,
+                "policy_id": str(call_only_artifact.policy_id),
+                "call_snapshot_id": str(call_only_artifact.call_snapshot_id),
+                "schema_version": call_only_artifact.schema_version,
+                "files": encode_artifact_files(call_only_artifact.files),
+                "manifest": call_only_artifact.manifest,
+            }
+        )
 
-    if (
-        policy_snapshot.version.source_kind == PolicySourceKind.APPROVED_BATCH
-        and policy_snapshot.version.batch_id is not None
-        and policy_snapshot.version.as_of == call_snapshot.as_of
-    ):
-        for historical_flag in (False, True):
-            batch_artifact = build_export(
-                policy_snapshot,
-                call_snapshot,
-                batch_id=policy_snapshot.version.batch_id,
-                schema_version=EXPORT_SCHEMA_VERSION,
-                config_hash=config_hash,
-                model_version=model_version,
-                historical_policy=historical_flag,
-                created_at=snapshot_created_at,
-            )
-            export_artifacts_payload.append(
-                {
-                    "id": str(batch_artifact.id),
-                    "package_kind": batch_artifact.package_kind.value,
-                    "batch_id": str(batch_artifact.batch_id),
-                    "policy_id": str(batch_artifact.policy_id),
-                    "call_snapshot_id": str(batch_artifact.call_snapshot_id),
-                    "schema_version": batch_artifact.schema_version,
-                    "files": encode_artifact_files(batch_artifact.files),
-                    "manifest": batch_artifact.manifest,
-                }
-            )
+        if (
+            policy_snapshot.version.source_kind == PolicySourceKind.APPROVED_BATCH
+            and policy_snapshot.version.batch_id is not None
+            and policy_snapshot.version.as_of == call_snapshot.as_of
+        ):
+            for historical_flag in (False, True):
+                batch_artifact = build_export(
+                    policy_snapshot,
+                    call_snapshot,
+                    batch_id=policy_snapshot.version.batch_id,
+                    schema_version=EXPORT_SCHEMA_VERSION,
+                    config_hash=config_hash,
+                    model_version=model_version,
+                    historical_policy=historical_flag,
+                    created_at=snapshot_created_at,
+                )
+                export_artifacts_payload.append(
+                    {
+                        "id": str(batch_artifact.id),
+                        "package_kind": batch_artifact.package_kind.value,
+                        "batch_id": str(batch_artifact.batch_id),
+                        "policy_id": str(batch_artifact.policy_id),
+                        "call_snapshot_id": str(batch_artifact.call_snapshot_id),
+                        "schema_version": batch_artifact.schema_version,
+                        "files": encode_artifact_files(batch_artifact.files),
+                        "manifest": batch_artifact.manifest,
+                    }
+                )
 
     evidence = {
         "requested_as_of": requested_as_of.isoformat(),
@@ -798,7 +865,7 @@ def build_desk_state(
         {
             "p_workspace_id": ws_uuid,
             "p_payload": publish_payload,
-            "p_expected_policy_id": expected_policy_id,
+            "p_expected_policy_id": resolved_expected_policy_id,
         },
     )
     summary["published"] = published
@@ -852,7 +919,7 @@ def process_queued_job(
     inputs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Claim one queued desk job atomically and recompute its call snapshot + export artifacts."""
-    from risk.desk.contracts import today_vn
+    from risk.desk.contracts import PolicySourceKind, today_vn
     from risk.desk.repository import DeskRepository
 
     active_repo = repo if repo is not None else DeskRepository()
@@ -865,6 +932,7 @@ def process_queued_job(
     ws_id = UUID(str(job["workspace_id"]))
     job_payload = job.get("payload") or {}
     policy_ver = claim.get("policy_version") or {}
+    ws_obj = claim.get("workspace") if isinstance(claim.get("workspace"), Mapping) else {}
     policy_as_of_raw = policy_ver.get("as_of") if isinstance(policy_ver, Mapping) else None
     job_as_of_raw = job_payload.get("as_of")
     if policy_as_of_raw and job_as_of_raw:
@@ -876,7 +944,35 @@ def process_queued_job(
     else:
         target_as_of = today_vn()
 
+    raw_job_policy_id = job_payload.get("policy_id")
+    job_policy_id = UUID(str(raw_job_policy_id)) if raw_job_policy_id else None
+    raw_current_policy_id = (
+        policy_ver.get("id")
+        if isinstance(policy_ver, Mapping) and policy_ver.get("id")
+        else ws_obj.get("current_policy_id")
+    )
+    current_policy_id = UUID(str(raw_current_policy_id)) if raw_current_policy_id else None
+
     try:
+        historical_result: dict[str, Any] | None = None
+        if job_policy_id is not None and current_policy_id is not None and job_policy_id != current_policy_id:
+            job_policy = _load_policy_snapshot_from_repo(active_repo, ws_id, job_policy_id)
+            if (
+                job_policy.version.source_kind == PolicySourceKind.APPROVED_BATCH
+                and job_policy.version.batch_id is not None
+            ):
+                historical_result = build_desk_state(
+                    job_policy.version.as_of,
+                    workspace_id=ws_id,
+                    job_id=None,
+                    dry_run=False,
+                    repo=active_repo,
+                    inputs=inputs,
+                    current_policy=job_policy,
+                    expected_policy_id=current_policy_id,
+                    historical_policy_only=True,
+                )
+
         result = build_desk_state(
             target_as_of,
             workspace_id=ws_id,
@@ -884,6 +980,7 @@ def process_queued_job(
             dry_run=False,
             repo=active_repo,
             inputs=inputs,
+            expected_policy_id=current_policy_id,
         )
     except Exception as exc:  # noqa: BLE001
         active_repo.rpc(
@@ -895,7 +992,10 @@ def process_queued_job(
             },
         )
         raise
-    return {"claimed": True, "job_id": str(claimed_job_id), "result": result}
+    out: dict[str, Any] = {"claimed": True, "job_id": str(claimed_job_id), "result": result}
+    if historical_result is not None:
+        out["historical_result"] = historical_result
+    return out
 
 
 def _write_github_output(values: Mapping[str, str]) -> None:
