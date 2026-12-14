@@ -37,6 +37,7 @@ from local_env import load_local_env  # noqa: E402
 
 load_local_env()  # local dev: GEMINI_API_KEY etc. from gitignored .env (real env vars always win)
 
+from api.desk_routes import desk_router  # noqa: E402
 from brief.llm_summary import (  # noqa: E402
     extract_numeric_tokens,
     gemini_generate,
@@ -647,6 +648,9 @@ def api_runtime_manifest() -> JSONResponse:
         content={"same_origin_api": True},
         headers={"Cache-Control": "no-store"},
     )
+
+
+app.include_router(desk_router)
 
 
 @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

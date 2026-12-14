@@ -77,6 +77,7 @@ ALLOWED_RPCS: frozenset[str] = frozenset(
     {
         "desk_refresh_proposals",
         "desk_transition",
+        "desk_read_calls",
         "desk_register_export",
         "desk_publish_run",
         "desk_claim_job",
@@ -311,3 +312,22 @@ class DeskRepository:
             "limit": limit,
             "workspace_id": str(ws_uuid),
         }
+
+    def get_active_demo_workspace(self) -> dict[str, Any] | None:
+        """Read the single active public demo workspace row (never returns system workspaces)."""
+        params = {
+            "kind": "eq.demo",
+            "retired_at": "is.null",
+            "order": "generation.desc,id.asc",
+            "limit": "1",
+        }
+        url = f"{self._url}/rest/v1/workspaces"
+        resp = self._session.get(url, headers=self._headers(), params=params, timeout=self._timeout)
+        self._raise_for_status(resp, "workspaces")
+        rows = resp.json()
+        if not isinstance(rows, list):
+            raise DeskRepositoryError(
+                f"Expected JSON list from workspaces, got {type(rows).__name__}",
+                status_code=int(resp.status_code),
+            )
+        return rows[0] if rows else None

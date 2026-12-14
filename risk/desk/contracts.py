@@ -217,6 +217,13 @@ class DeskJobStatus(str, Enum):
     PAUSED = "paused"
 
 
+class TransitionKind(str, Enum):
+    DECIDE_PROPOSAL = "decide_proposal"
+    CREATE_BATCH = "create_batch"
+    SUBMIT_BATCH = "submit_batch"
+    REVIEW_BATCH = "review_batch"
+
+
 # ---------------------------------------------------------------------------
 # Workflow state transition rules (pure-Python, mirrors SQL invariants)
 # ---------------------------------------------------------------------------
@@ -791,3 +798,85 @@ class PageResult(DeskModel):
     next_cursor: str | None = None
     limit: int = Field(ge=1, le=200)
     workspace_id: UUID
+
+
+class DeskActor(DeskModel):
+    user_id: UUID | None = None
+    email: str | None = None
+    role: Literal["maker", "checker", "visitor"]
+    workspace_id: UUID
+    authenticated: bool
+
+    @model_validator(mode="after")
+    def _privileged_role_requires_identity(self) -> DeskActor:
+        if self.role in ("maker", "checker"):
+            if not self.authenticated or self.user_id is None:
+                raise ValueError("maker and checker actors must be authenticated with a user_id")
+        return self
+
+
+class TransitionCommand(DeskModel):
+    kind: TransitionKind
+    entity_id: UUID | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
+    idempotency_key: UUID
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _entity_and_revision_requirements(self) -> TransitionCommand:
+        if self.kind in {
+            TransitionKind.DECIDE_PROPOSAL,
+            TransitionKind.SUBMIT_BATCH,
+            TransitionKind.REVIEW_BATCH,
+        }:
+            if self.entity_id is None:
+                raise ValueError(f"{self.kind.value} requires entity_id")
+            if self.expected_revision is None:
+                raise ValueError(f"{self.kind.value} requires expected_revision")
+        return self
+
+
+class TransitionResult(DeskModel):
+    workspace_id: UUID
+    kind: TransitionKind
+    status_code: int = Field(ge=200, le=299)
+    replayed: bool = False
+    entity_type: str
+    entity_id: UUID
+    entity: dict[str, Any]
+    policy_version: dict[str, Any] | None = None
+    job_id: UUID | None = None
+    audit_event_ids: list[UUID] = Field(default_factory=list)
+    request_id: UUID
+
+
+class CallPage(DeskModel):
+    workspace_id: UUID
+    status: Literal["ready", "recomputing"]
+    as_of: date | None = None
+    policy_id: UUID | None = None
+    policy_version: int | None = None
+    policy_source_kind: str | None = None
+    snapshot_id: UUID | None = None
+    book_id: UUID | None = None
+    run_id: UUID | None = None
+    data_mode: str | None = None
+    ltv_basis: str = LtvBasis.APPROVED_COLLATERAL.value
+    synthetic: bool = True
+    items: list[dict[str, Any]] = Field(default_factory=list)
+    next_cursor: str | None = None
+    limit: int = Field(default=100, ge=1, le=200)
+    total_rows: int = Field(default=0, ge=0)
+    job_id: UUID | None = None
+    job_status: str | None = None
+
+
+class DemoLoginInfo(DeskModel):
+    enabled: bool = False
+    maker_email: str | None = None
+    maker_password: str | None = None
+    checker_email: str | None = None
+    checker_password: str | None = None
+    supabase_url: str | None = None
+    supabase_anon_key: str | None = None
+    reset_schedule: str = "Nightly at 00:17 ICT (17:17 UTC); retired demo workspaces retained 7 days"

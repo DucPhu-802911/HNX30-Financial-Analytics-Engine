@@ -141,6 +141,7 @@ def desk_pg_db(desk_pg_admin_url: str) -> Iterator[str]:
         migration_sql = MIGRATION_SQL_PATH.read_text(encoding="utf-8")
         with psycopg.connect(db_url, autocommit=True) as conn:
             conn.execute(migration_sql)
+            conn.execute((MIGRATION_SQL_PATH.parent / "20261214_desk_transitions.sql").read_text(encoding="utf-8"))
         yield db_url
     finally:
         drop_disposable_database(desk_pg_admin_url, db_name)
