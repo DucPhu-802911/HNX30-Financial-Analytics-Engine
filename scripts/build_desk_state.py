@@ -648,7 +648,7 @@ def build_desk_state(
         book_id=loan_book.id,
         run_id=run_id,
         snapshot_id=existing_snapshot_id,
-        data_mode=data_mode,
+        data_mode=inp.get("data_mode"),
         created_at=snapshot_created_at,
         allow_post_session_approval=(
             job_uuid is not None and policy_snapshot.version.source_kind == PolicySourceKind.APPROVED_BATCH
@@ -729,6 +729,7 @@ def build_desk_state(
         "is_stale_session": is_stale_session,
         "session_lag_days": session_lag_days,
         "data_mode": data_mode,
+        "call_data_mode": call_snapshot.data_mode,
         "model_version": model_version,
         "policy_id": str(policy_snapshot.version.id),
         "policy_version": int(policy_snapshot.version.version),

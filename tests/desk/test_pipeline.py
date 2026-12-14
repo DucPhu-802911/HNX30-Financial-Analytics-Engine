@@ -1271,6 +1271,130 @@ def test_recovery_precheck_detects_abandoned_third_attempt_job_and_marks_failed(
     assert queued_check["pending_count"] == 1
 
 
+def test_build_desk_state_allows_zero_volume_held_ticker_in_full_market_live() -> None:
+    """HIGH regression: zero-volume/suspended held ticker must not crash build_desk_state."""
+    from risk.desk.contracts import LoanBook, LoanBookSourceKind
+    from scripts.build_desk_state import build_desk_state
+
+    ws_id = uuid.uuid4()
+    as_of = date(2026, 12, 11)
+    inputs = _make_minimal_market_inputs(as_of)
+
+    # Full-market OHLCV has no data_mode column; simulate AAA having volume=0 and value_vnd=0
+    # on its latest bar <= effective_as_of (e.g., suspended or zero-volume session) while
+    # other rows in OHLCV still have positive volume/value (so tiers["data_mode"] is full_market_live).
+    ohlcv = inputs["ohlcv"].copy()
+    assert "data_mode" not in ohlcv.columns
+    latest_aaa = (ohlcv["ticker"] == "AAA") & (pd.to_datetime(ohlcv["date"]).dt.date == as_of)
+    assert int(latest_aaa.sum()) == 1
+    ohlcv.loc[latest_aaa, "volume"] = 0
+    ohlcv.loc[latest_aaa, "value_vnd"] = 0.0
+    inputs["ohlcv"] = ohlcv
+
+    frozen_book = LoanBook(
+        workspace_id=ws_id,
+        id=uuid.uuid4(),
+        as_of=as_of,
+        source_kind=LoanBookSourceKind.SYNTHETIC,
+        seed=42,
+        accounts=[
+            {
+                "account_id": "ACC-0001",
+                "base_as_of": as_of.isoformat(),
+                "loan_vnd": 100_000_000,
+                "cash_vnd": 0,
+                "positions": [
+                    {"ticker": "AAA", "exchange": "HOSE", "quantity": 10_000},
+                    {"ticker": "BBB", "exchange": "HOSE", "quantity": 5_000},
+                ],
+            }
+        ],
+        content_hash="a" * 64,
+    )
+
+    # 1. Dry-run succeeds and reports both tier/run data_mode and resolved call_data_mode.
+    dry = build_desk_state(
+        as_of,
+        workspace_id=ws_id,
+        dry_run=True,
+        existing_book=frozen_book,
+        inputs=inputs,
+    )
+    assert dry["data_mode"] == "full_market_live"
+    assert dry["call_data_mode"] == "eod_close_proxy"
+
+    # 2. EOD publish succeeds and preserves call_snapshot.data_mode in payload, summary, and export artifact.
+    from risk.desk.export import decode_and_verify_artifact_file
+
+    repo = _InMemoryLifecycleRepo()
+    repo.add_workspace(ws_id, "system")
+    pub = build_desk_state(
+        as_of,
+        workspace_id=ws_id,
+        dry_run=False,
+        repo=repo,
+        existing_book=frozen_book,
+        inputs=inputs,
+    )
+    assert pub["data_mode"] == "full_market_live"
+    assert pub["call_data_mode"] == "eod_close_proxy"
+    eod_payload = repo.rpc_calls[-1][1]["p_payload"]
+    assert eod_payload["run"]["data_mode"] == "full_market_live"
+    assert eod_payload["call_snapshot"]["data_mode"] == "eod_close_proxy"
+    call_art = eod_payload["export_artifacts"][0]
+    raw_calls, _ = decode_and_verify_artifact_file(call_art["files"], call_art["manifest"], "calls.json")
+    calls_json = json.loads(raw_calls)
+    assert calls_json["data_mode"] == "eod_close_proxy"
+
+    # 3. Queued approval call-recompute job also succeeds without ValueError.
+    job_res = build_desk_state(
+        as_of,
+        workspace_id=ws_id,
+        job_id=uuid.uuid4(),
+        dry_run=False,
+        repo=repo,
+        existing_book=frozen_book,
+        inputs=inputs,
+    )
+    assert job_res["data_mode"] == "full_market_live"
+    assert job_res["call_data_mode"] == "eod_close_proxy"
+    job_payload = repo.rpc_calls[-1][1]["p_payload"]
+    assert job_payload["call_snapshot"]["data_mode"] == "eod_close_proxy"
+
+    # 4. Explicit caller override inputs["data_mode"] = "full_market_live" still raises on contradiction.
+    explicit_inputs = dict(inputs)
+    explicit_inputs["data_mode"] = "full_market_live"
+    with pytest.raises(ValueError, match="contradicts used price observations"):
+        build_desk_state(
+            as_of,
+            workspace_id=ws_id,
+            dry_run=True,
+            existing_book=frozen_book,
+            inputs=explicit_inputs,
+        )
+
+
+def test_desk_publish_run_relies_on_bootstrap_trigger_without_duplicate_audit() -> None:
+    """LOW regression: desk_publish_run must not emit a duplicate policy_bootstrapped audit row."""
+    transitions_sql = (REPO_ROOT / "supabase" / "migrations" / "20261214_desk_transitions.sql").read_text(encoding="utf-8")
+    assert "trg_desk_audit_bootstrap" in transitions_sql
+    assert "'policy_bootstrapped'" in transitions_sql
+
+    for label, path in (
+        ("lifecycle migration", LIFECYCLE_MIGRATION_PATH),
+        ("schema.sql", SCHEMA_SQL_PATH),
+    ):
+        sql_text = path.read_text(encoding="utf-8")
+        publish_fn = sql_text.split("create or replace function public.desk_publish_run(")[1].split(
+            "create or replace function public.desk_claim_job("
+        )[0]
+        assert "'bootstrap'" in publish_fn, f"{label}: desk_publish_run must still insert bootstrap policy_versions"
+        assert "policy_bootstrapped" not in publish_fn, (
+            f"{label}: desk_publish_run must rely on trg_desk_audit_bootstrap instead of calling "
+            "desk_append_audit for policy_bootstrapped a second time"
+        )
+
+
 def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
     """Task 6 PG test: idempotent publish, rollback on failure, v2 approval refresh job & retry, CAS & rate limits."""
     import psycopg
@@ -1418,6 +1542,14 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
                 assert cur.fetchone()[0] == 1
                 cur.execute("SELECT count(*) FROM public.proposals WHERE workspace_id = %s", (sys_ws,))
                 assert cur.fetchone()[0] == 2
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT count(*) FROM public.audit_log "
+                "WHERE workspace_id = %s AND entity_id = %s::uuid AND action = 'policy_bootstrapped'",
+                (sys_ws, sys_pol_id),
+            )
+            assert cur.fetchone()[0] == 1
 
         # 2. Failure before commit (e.g., invalid proposal ratio mismatch) preserves prior state cleanly.
         bad_payload = _publish_payload("2026-12-12", "hash-dec12-bad", include_bootstrap=False, policy_id=sys_pol_id)

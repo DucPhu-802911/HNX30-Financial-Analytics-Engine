@@ -3653,27 +3653,7 @@ begin
     set current_policy_id = v_policy_id
     where id = p_workspace_id;
 
-    perform public.desk_append_audit(
-      p_workspace_id,
-      jsonb_build_object(
-        'entity_type', 'policy',
-        'entity_id', v_policy_id::text,
-        'action', 'policy_bootstrapped',
-        'actor_id', v_system_actor_id::text,
-        'actor_role', 'system',
-        'before_state', null,
-        'after_state', jsonb_build_object(
-          'policy_id', v_policy_id::text,
-          'version', 1,
-          'source_kind', 'bootstrap',
-          'as_of', coalesce((v_bp->>'as_of')::date, v_run_as_of)::text,
-          'item_count', jsonb_array_length(v_bp->'items')
-        ),
-        'reason', 'bootstrap policy v1 baseline; not human approval',
-        'request_id', v_request_id::text
-      )
-    );
-
+    -- Bootstrap audit event is emitted by trg_desk_audit_bootstrap on public.policy_versions.
     v_policy_created := true;
   end if;
 
