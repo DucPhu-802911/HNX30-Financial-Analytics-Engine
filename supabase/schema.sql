@@ -5728,7 +5728,7 @@ as $$
     else pg_catalog.regexp_replace(
       pg_catalog.btrim(
         p_text,
-        E' \t\n\r\f\v'
+        E' \t\n\r\f' || pg_catalog.chr(11)
           || pg_catalog.chr(28)
           || pg_catalog.chr(29)
           || pg_catalog.chr(30)
