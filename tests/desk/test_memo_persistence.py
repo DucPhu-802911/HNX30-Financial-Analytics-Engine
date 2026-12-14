@@ -465,6 +465,21 @@ def test_memo_workflow_local_validation_and_error_mapping() -> None:
     assert MemoGuardMeta.model_validate(sent_gm).source == "maker_edit"
     repo.calls.clear()
 
+    # Review finding #2 (impl_6): title edits are rejected locally with 422 to preserve immutable title history.
+    with pytest.raises(DeskValidationError) as exc_title:
+        wf.memo_transition(
+            maker,
+            TransitionCommand(
+                kind=TransitionKind.EDIT_MEMO,
+                entity_id=memo_id,
+                expected_revision=1,
+                idempotency_key=uuid.uuid4(),
+                payload={"sections": _sample_sections(), "title": "Tiêu đề bị thay đổi"},
+            ),
+        )
+    assert exc_title.value.status_code == 422
+    assert not repo.calls
+
     # Non-memo transition kind rejected on memo_transition.
     with pytest.raises(DeskValidationError):
         wf.memo_transition(
@@ -589,7 +604,8 @@ def test_memo_migration_sql_parity_and_security() -> None:
     assert "superseded_by_memo_id" in publish_fn
     assert "superseded by republished memo" in publish_fn
 
-    # Review finding #1 (impl_4): review_memo checks immutable memo_revisions authorship, not just current maker_id.
+    # Review finding #1 (impl_4 + impl_7): review_memo checks immutable memo_revisions authorship,
+    # blocking both maker revisions and initial human publishers (revision = 1) regardless of role.
     transition_fn = lower.split("create or replace function public.desk_memo_transition(")[1].split(
         "create or replace function public.desk_rotate_demo("
     )[0]
@@ -597,6 +613,8 @@ def test_memo_migration_sql_parity_and_security() -> None:
     assert "from public.memo_revisions" in review_block
     assert "mr.editor_id = p_actor_id" in review_block
     assert "mr.editor_role = 'maker'" in review_block
+    assert "mr.revision = 1" in review_block
+    assert "not in ('system', 'maintenance')" in review_block
 
     # Review finding #2 (impl_4): desk_publish_memo validates run.as_of and policy effective/approval dates <= memo as_of.
     assert "v_run.as_of > v_as_of" in publish_fn
@@ -616,6 +634,25 @@ def test_memo_migration_sql_parity_and_security() -> None:
     assert "public.desk_validate_memo_guard_meta(" in transition_fn
     assert "alter function public.desk_validate_memo_guard_meta(jsonb) owner to desk_owner" in lower
     assert "revoke all on function public.desk_validate_memo_guard_meta(jsonb)" in lower
+
+    # Review finding #1 (impl_6): SQL helpers validate sections, citations, and allowed_numbers elements against Python contracts.
+    for helper in (
+        "desk_validate_memo_sections",
+        "desk_validate_memo_citations",
+        "desk_validate_memo_allowed_numbers",
+    ):
+        assert f"create or replace function public.{helper}(" in lower, helper
+        assert f"public.{helper}(" in publish_fn, helper
+        assert f"alter function public.{helper}(jsonb) owner to desk_owner" in lower, helper
+        assert f"revoke all on function public.{helper}(jsonb)" in lower, helper
+    assert "public.desk_validate_memo_sections(" in transition_fn
+
+    # Review finding #2 (impl_6): edit_memo rejects title overwrites to preserve original published title.
+    edit_block = transition_fn.split("if v_kind = 'edit_memo' then")[1].split(
+        "if v_kind = 'submit_memo' then"
+    )[0]
+    assert "title is immutable" in edit_block
+    assert "title = v_title" not in edit_block
 
 
 # ---------------------------------------------------------------------------
@@ -1385,6 +1422,7 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
     maker_a = uuid.uuid4()
     maker_b = uuid.uuid4()
     checker_c = uuid.uuid4()
+    checker_d = uuid.uuid4()
 
     with psycopg.connect(desk_pg_db, autocommit=False) as conn:
         sys_env = _seed_ws_for_memo(conn, sys_ws, kind="system", generation=1, as_of="2026-12-11")
@@ -1396,6 +1434,7 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
             as_of="2026-12-11",
             maker_id=maker_a,
             checker1_id=checker_c,
+            checker2_id=checker_d,
         )
         with conn.cursor() as cur:
             cur.execute(
@@ -1404,11 +1443,24 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
             )
         conn.commit()
 
-        # 1. Invalid guard_meta={} is rejected by desk_publish_memo with 22023.
+        # 1. Invalid guard_meta={}, citations=[{}], allowed_numbers=[40], or unknown section fields rejected with 22023.
         bad_pub = _publish_memo_payload(run_id=demo_env["run_id"], policy_id=demo_env["pol_id"])
         bad_pub["guard_meta"] = {}
         with pytest.raises(errors.InvalidParameterValue):
             _call_publish_memo(conn, demo_ws, bad_pub)
+
+        for field_name, bad_value in (
+            ("citations", [{}]),
+            ("citations", [{"ref": 0, "chunk_id": "c1", "citation": "87/QĐ-UBCK"}]),
+            ("citations", [{"ref": 1, "chunk_id": "c1", "citation": "87/QĐ-UBCK", "unknown_col": "x"}]),
+            ("allowed_numbers", [40]),
+            ("allowed_numbers", ["40", None]),
+            ("sections", [{"id": "s1", "title": "T1", "body": "B1", "unexpected": True}]),
+        ):
+            bad_arr_pub = _publish_memo_payload(run_id=demo_env["run_id"], policy_id=demo_env["pol_id"])
+            bad_arr_pub[field_name] = bad_value
+            with pytest.raises(errors.InvalidParameterValue):
+                _call_publish_memo(conn, demo_ws, bad_arr_pub)
 
         # 2. Future run / future policy effective date / future policy approval date rejected with 22023.
         future_run_id = uuid.uuid4()
@@ -1454,13 +1506,20 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
                 _publish_memo_payload(as_of="2026-12-11", run_id=demo_env["run_id"], policy_id=future_pol_app_id),
             )
 
-        # 3. Publish valid memo, reject edit with guard_meta={} at SQL boundary (22023).
+        # 3. Publish valid memo (without idempotency_key), validate against Memo contract, reject invalid guard_meta and title edit (22023).
+        original_title = "Bản tin rủi ro ký quỹ gốc 2026-12-11"
         pub = _call_publish_memo(
             conn,
             demo_ws,
-            _publish_memo_payload(as_of="2026-12-11", run_id=demo_env["run_id"], policy_id=demo_env["pol_id"]),
+            _publish_memo_payload(
+                as_of="2026-12-11",
+                run_id=demo_env["run_id"],
+                policy_id=demo_env["pol_id"],
+                title=original_title,
+            ),
         )
         memo_id = pub["memo_id"]
+        assert Memo.model_validate(pub["memo"]).title == original_title
 
         with pytest.raises(errors.InvalidParameterValue):
             _call_memo_transition(
@@ -1475,6 +1534,28 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
                     "payload": {"sections": _sample_sections(), "guard_meta": {}},
                 },
             )
+
+        with pytest.raises(errors.InvalidParameterValue):
+            _call_memo_transition(
+                conn,
+                demo_ws,
+                maker_a,
+                {
+                    "kind": "edit_memo",
+                    "entity_id": memo_id,
+                    "expected_revision": 1,
+                    "idempotency_key": str(uuid.uuid4()),
+                    "payload": {"sections": _sample_sections(), "title": "Tiêu đề đã sửa"},
+                },
+            )
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT title, revision FROM public.memos WHERE workspace_id = %s AND id = %s",
+                (demo_ws, uuid.UUID(memo_id)),
+            )
+            assert cur.fetchone() == (original_title, 1)
+        conn.commit()
 
         # 4. Two-maker self-check regression: Maker A edits rev 2, Maker B submits rev 3, Maker A promoted to checker -> STILL blocked (42501).
         edited = _sample_sections()
@@ -1538,6 +1619,85 @@ def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(d
         assert app["entity"]["status"] == "approved"
         # Resulting guard_meta validates cleanly against MemoGuardMeta.
         assert MemoGuardMeta.model_validate(app["entity"]["guard_meta"]).source == "maker_edit"
+
+        # 4b. Checker-publisher self-review regression (impl_7):
+        # Checker C publishes a draft, Maker B submits it -> Checker C is STILL blocked from reviewing (42501),
+        # while independent Checker D can reject and subsequently approve after Maker B re-submits.
+        checker_pub_payload = _publish_memo_payload(
+            as_of="2026-12-12",
+            run_id=demo_env["run_id"],
+            policy_id=demo_env["pol_id"],
+            prompt_hash="checker-published-draft",
+        )
+        checker_pub_payload["actor_id"] = str(checker_c)
+        checker_pub_payload["actor_role"] = "checker"
+        checker_pub = _call_publish_memo(conn, demo_ws, checker_pub_payload)
+        checker_memo_id = checker_pub["memo_id"]
+
+        _call_memo_transition(
+            conn,
+            demo_ws,
+            maker_b,
+            {
+                "kind": "submit_memo",
+                "entity_id": checker_memo_id,
+                "expected_revision": 1,
+                "idempotency_key": str(uuid.uuid4()),
+                "payload": {},
+            },
+        )
+        with pytest.raises(errors.InsufficientPrivilege):
+            _call_memo_transition(
+                conn,
+                demo_ws,
+                checker_c,
+                {
+                    "kind": "review_memo",
+                    "entity_id": checker_memo_id,
+                    "expected_revision": 2,
+                    "idempotency_key": str(uuid.uuid4()),
+                    "payload": {"action": "approve"},
+                },
+            )
+        # Independent Checker D rejects, Maker B re-submits, and Checker D approves on repeat review.
+        _call_memo_transition(
+            conn,
+            demo_ws,
+            checker_d,
+            {
+                "kind": "review_memo",
+                "entity_id": checker_memo_id,
+                "expected_revision": 2,
+                "idempotency_key": str(uuid.uuid4()),
+                "payload": {"action": "reject", "reason": "cần xác nhận lại số liệu"},
+            },
+        )
+        _call_memo_transition(
+            conn,
+            demo_ws,
+            maker_b,
+            {
+                "kind": "submit_memo",
+                "entity_id": checker_memo_id,
+                "expected_revision": 3,
+                "idempotency_key": str(uuid.uuid4()),
+                "payload": {},
+            },
+        )
+        repeat_app = _call_memo_transition(
+            conn,
+            demo_ws,
+            checker_d,
+            {
+                "kind": "review_memo",
+                "entity_id": checker_memo_id,
+                "expected_revision": 4,
+                "idempotency_key": str(uuid.uuid4()),
+                "payload": {"action": "approve", "reason": "đã xác nhận"},
+            },
+        )
+        assert repeat_app["entity"]["status"] == "approved"
+        assert repeat_app["entity"]["checker_id"] == str(checker_d)
 
         # 5. Rotation policy mismatch regression: system memo tied to P1 while current system policy is P2 -> rotation raises 55000.
         _call_publish_memo(

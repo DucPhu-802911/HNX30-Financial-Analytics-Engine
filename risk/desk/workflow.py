@@ -276,9 +276,7 @@ def _validate_memo_command_locally(actor: DeskActor, command: TransitionCommand)
             )
 
         if "title" in payload and payload["title"] is not None:
-            if not isinstance(payload["title"], str) or not payload["title"].strip():
-                raise DeskValidationError("title must be non-empty text")
-            out["title"] = payload["title"].strip()
+            raise DeskValidationError("Memo title is immutable after publication and cannot be changed via edit_memo")
 
         if "guard_meta" in payload and payload["guard_meta"] is not None:
             try:

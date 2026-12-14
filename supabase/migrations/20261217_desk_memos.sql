@@ -247,6 +247,183 @@ begin
 end;
 $$;
 
+create or replace function public.desk_validate_memo_sections(
+  p_sections jsonb
+)
+returns jsonb
+language plpgsql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_elem record;
+  v_key  text;
+begin
+  if p_sections is null or jsonb_typeof(p_sections) <> 'array' or jsonb_array_length(p_sections) = 0 then
+    raise exception '[DESK_VALIDATION] Memo sections must be a non-empty JSON array'
+      using errcode = '22023';
+  end if;
+
+  for v_elem in select elem from jsonb_array_elements(p_sections) as t(elem) loop
+    if jsonb_typeof(v_elem.elem) <> 'object' then
+      raise exception '[DESK_VALIDATION] Each memo section must be a JSON object'
+        using errcode = '22023';
+    end if;
+
+    for v_key in select jsonb_object_keys(v_elem.elem) loop
+      if v_key not in ('id', 'title', 'body') then
+        raise exception '[DESK_VALIDATION] Unknown memo section field: %', v_key
+          using errcode = '22023';
+      end if;
+    end loop;
+
+    if not (v_elem.elem ? 'id') or jsonb_typeof(v_elem.elem->'id') <> 'string'
+       or nullif(btrim(v_elem.elem->>'id'), '') is null
+       or not (v_elem.elem ? 'title') or jsonb_typeof(v_elem.elem->'title') <> 'string'
+       or nullif(btrim(v_elem.elem->>'title'), '') is null
+       or not (v_elem.elem ? 'body') or jsonb_typeof(v_elem.elem->'body') <> 'string'
+       or nullif(btrim(v_elem.elem->>'body'), '') is null then
+      raise exception '[DESK_VALIDATION] Each memo section requires non-empty string id, title, and body'
+        using errcode = '22023';
+    end if;
+  end loop;
+
+  return p_sections;
+end;
+$$;
+
+create or replace function public.desk_validate_memo_citations(
+  p_citations jsonb
+)
+returns jsonb
+language plpgsql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_elem    record;
+  v_key     text;
+  v_opt_str text;
+  v_opt_int text;
+begin
+  if p_citations is null or jsonb_typeof(p_citations) <> 'array' then
+    raise exception '[DESK_VALIDATION] Memo citations must be a JSON array'
+      using errcode = '22023';
+  end if;
+
+  for v_elem in select elem from jsonb_array_elements(p_citations) as t(elem) loop
+    if jsonb_typeof(v_elem.elem) <> 'object' then
+      raise exception '[DESK_VALIDATION] Each memo citation must be a JSON object'
+        using errcode = '22023';
+    end if;
+
+    for v_key in select jsonb_object_keys(v_elem.elem) loop
+      if v_key not in (
+        'ref',
+        'chunk_id',
+        'doc_id',
+        'citation',
+        'doc_title',
+        'doc_number',
+        'issuer',
+        'url',
+        'accessed',
+        'status_note',
+        'text',
+        'score',
+        'bm25_rank',
+        'vector_rank'
+      ) then
+        raise exception '[DESK_VALIDATION] Unknown memo citation field: %', v_key
+          using errcode = '22023';
+      end if;
+    end loop;
+
+    if not (v_elem.elem ? 'ref')
+       or jsonb_typeof(v_elem.elem->'ref') <> 'number'
+       or (v_elem.elem->>'ref') !~ '^[0-9]+$' then
+      raise exception '[DESK_VALIDATION] Each memo citation requires integer ref >= 1'
+        using errcode = '22023';
+    end if;
+    begin
+      if (v_elem.elem->>'ref')::integer < 1 then
+        raise exception '[DESK_VALIDATION] Each memo citation requires integer ref >= 1'
+          using errcode = '22023';
+      end if;
+    exception when numeric_value_out_of_range then
+      raise exception '[DESK_VALIDATION] Memo citation ref is out of range'
+        using errcode = '22023';
+    end;
+
+    if not (v_elem.elem ? 'chunk_id') or jsonb_typeof(v_elem.elem->'chunk_id') <> 'string'
+       or nullif(btrim(v_elem.elem->>'chunk_id'), '') is null
+       or not (v_elem.elem ? 'citation') or jsonb_typeof(v_elem.elem->'citation') <> 'string'
+       or nullif(btrim(v_elem.elem->>'citation'), '') is null then
+      raise exception '[DESK_VALIDATION] Each memo citation requires non-empty string chunk_id and citation'
+        using errcode = '22023';
+    end if;
+
+    foreach v_opt_str in array array[
+      'doc_id', 'doc_title', 'doc_number', 'issuer', 'url', 'accessed', 'status_note', 'text'
+    ] loop
+      if v_elem.elem ? v_opt_str and v_elem.elem->v_opt_str <> 'null'::jsonb
+         and jsonb_typeof(v_elem.elem->v_opt_str) <> 'string' then
+        raise exception '[DESK_VALIDATION] Memo citation % must be a string or null', v_opt_str
+          using errcode = '22023';
+      end if;
+    end loop;
+
+    if v_elem.elem ? 'score' and v_elem.elem->'score' <> 'null'::jsonb
+       and jsonb_typeof(v_elem.elem->'score') <> 'number' then
+      raise exception '[DESK_VALIDATION] Memo citation score must be a number or null'
+        using errcode = '22023';
+    end if;
+
+    foreach v_opt_int in array array['bm25_rank', 'vector_rank'] loop
+      if v_elem.elem ? v_opt_int and v_elem.elem->v_opt_int <> 'null'::jsonb then
+        if jsonb_typeof(v_elem.elem->v_opt_int) <> 'number'
+           or (v_elem.elem->>v_opt_int) !~ '^-?[0-9]+$' then
+          raise exception '[DESK_VALIDATION] Memo citation % must be an integer or null', v_opt_int
+            using errcode = '22023';
+        end if;
+      end if;
+    end loop;
+  end loop;
+
+  return p_citations;
+end;
+$$;
+
+create or replace function public.desk_validate_memo_allowed_numbers(
+  p_allowed_numbers jsonb
+)
+returns jsonb
+language plpgsql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_elem record;
+begin
+  if p_allowed_numbers is null or jsonb_typeof(p_allowed_numbers) <> 'array' then
+    raise exception '[DESK_VALIDATION] Memo allowed_numbers must be a JSON array of strings'
+      using errcode = '22023';
+  end if;
+
+  for v_elem in select elem from jsonb_array_elements(p_allowed_numbers) as t(elem) loop
+    if jsonb_typeof(v_elem.elem) <> 'string' then
+      raise exception '[DESK_VALIDATION] Memo allowed_numbers elements must be strings'
+        using errcode = '22023';
+    end if;
+  end loop;
+
+  return p_allowed_numbers;
+end;
+$$;
+
 -- -----------------------------------------------------------------------------
 -- 3. Idempotent daily memo publisher (system or demo workspace)
 -- -----------------------------------------------------------------------------
@@ -286,7 +463,6 @@ declare
   v_req_fingerprint   jsonb;
   v_payload_hash      text;
   v_idem              public.desk_transition_idempotency%rowtype;
-  v_elem              record;
   v_protected         public.memos%rowtype;
   v_existing          public.memos%rowtype;
   v_sup               public.memos%rowtype;
@@ -445,26 +621,9 @@ begin
       using errcode = '22023';
   end if;
 
-  if jsonb_typeof(v_sections) <> 'array' or jsonb_array_length(v_sections) = 0 then
-    raise exception '[DESK_VALIDATION] desk_publish_memo requires non-empty sections array'
-      using errcode = '22023';
-  end if;
-
-  for v_elem in select elem from jsonb_array_elements(v_sections) as t(elem) loop
-    if jsonb_typeof(v_elem.elem) <> 'object'
-       or nullif(btrim(coalesce(v_elem.elem->>'id', '')), '') is null
-       or nullif(btrim(coalesce(v_elem.elem->>'title', '')), '') is null
-       or nullif(btrim(coalesce(v_elem.elem->>'body', '')), '') is null then
-      raise exception '[DESK_VALIDATION] Each memo section requires non-empty id, title, and body'
-        using errcode = '22023';
-    end if;
-  end loop;
-
-  if jsonb_typeof(v_citations) <> 'array'
-     or jsonb_typeof(v_allowed_numbers) <> 'array' then
-    raise exception '[DESK_VALIDATION] citations and allowed_numbers must be JSON arrays'
-      using errcode = '22023';
-  end if;
+  v_sections := public.desk_validate_memo_sections(v_sections);
+  v_citations := public.desk_validate_memo_citations(v_citations);
+  v_allowed_numbers := public.desk_validate_memo_allowed_numbers(v_allowed_numbers);
 
   v_actor_role := coalesce(nullif(btrim(coalesce(p_payload->>'actor_role', '')), ''), 'system');
   if v_actor_role not in ('system', 'maker', 'checker', 'maintenance') then
@@ -786,6 +945,7 @@ begin
         'revision', v_memo.revision,
         'status', v_memo.status,
         'source_kind', v_memo.source_kind,
+        'title', v_memo.title,
         'prompt_hash', v_memo.prompt_hash,
         'section_count', jsonb_array_length(v_sections),
         'citation_count', jsonb_array_length(v_citations)
@@ -857,14 +1017,12 @@ declare
   v_old_source_kind   text;
   v_sections          jsonb;
   v_rendered_markdown text;
-  v_title             text;
   v_guard_meta        jsonb;
   v_edit_note         text;
   v_action            text;
   v_reason            text;
   v_new_status        text;
   v_audit_action      text;
-  v_elem              record;
   v_event_id          uuid;
   v_response          jsonb;
 begin
@@ -1040,21 +1198,12 @@ begin
         using errcode = '55000';
     end if;
 
-    v_sections := v_payload->'sections';
-    if v_sections is null or jsonb_typeof(v_sections) <> 'array' or jsonb_array_length(v_sections) = 0 then
-      raise exception '[DESK_VALIDATION] edit_memo requires a non-empty sections array'
+    if v_payload ? 'title' and v_payload->'title' <> 'null'::jsonb then
+      raise exception '[DESK_VALIDATION] Memo title is immutable after publication and cannot be changed via edit_memo'
         using errcode = '22023';
     end if;
 
-    for v_elem in select elem from jsonb_array_elements(v_sections) as t(elem) loop
-      if jsonb_typeof(v_elem.elem) <> 'object'
-         or nullif(btrim(coalesce(v_elem.elem->>'id', '')), '') is null
-         or nullif(btrim(coalesce(v_elem.elem->>'title', '')), '') is null
-         or nullif(btrim(coalesce(v_elem.elem->>'body', '')), '') is null then
-        raise exception '[DESK_VALIDATION] Each memo section requires non-empty id, title, and body'
-          using errcode = '22023';
-      end if;
-    end loop;
+    v_sections := public.desk_validate_memo_sections(v_payload->'sections');
 
     if v_payload ? 'rendered_markdown' and v_payload->'rendered_markdown' <> 'null'::jsonb then
       v_rendered_markdown := nullif(btrim(coalesce(v_payload->>'rendered_markdown', '')), '');
@@ -1066,16 +1215,6 @@ begin
       select string_agg('## ' || btrim(elem->>'title') || E'\n\n' || btrim(elem->>'body'), E'\n\n' order by ord)
       into v_rendered_markdown
       from jsonb_array_elements(v_sections) with ordinality as t(elem, ord);
-    end if;
-
-    if v_payload ? 'title' and v_payload->'title' <> 'null'::jsonb then
-      v_title := nullif(btrim(coalesce(v_payload->>'title', '')), '');
-      if v_title is null then
-        raise exception '[DESK_VALIDATION] title must be non-empty when provided'
-          using errcode = '22023';
-      end if;
-    else
-      v_title := v_memo.title;
     end if;
 
     if v_payload ? 'guard_meta' and v_payload->'guard_meta' <> 'null'::jsonb then
@@ -1096,7 +1235,6 @@ begin
     set status = 'draft',
         revision = v_memo.revision + 1,
         source_kind = 'maker_edit',
-        title = v_title,
         sections = v_sections,
         rendered_markdown = v_rendered_markdown,
         guard_meta = v_guard_meta,
@@ -1326,8 +1464,9 @@ begin
         using errcode = '22023';
     end if;
 
-    -- Self-check prohibition (enforced across both current maker_id and immutable revision authorship,
-    -- even if an earlier authoring/submitting maker was later promoted to checker).
+    -- Self-check prohibition (enforced across current maker_id, immutable maker revisions,
+    -- and the initial human publisher at revision 1 regardless of role, while preserving
+    -- repeat reviews by independent checkers who only reviewed revision >= 2).
     if (v_memo.maker_id is not null and v_memo.maker_id = p_actor_id)
        or exists (
          select 1
@@ -1335,9 +1474,12 @@ begin
          where mr.workspace_id = p_workspace_id
            and mr.memo_id = v_memo.id
            and mr.editor_id = p_actor_id
-           and mr.editor_role = 'maker'
+           and (
+             mr.editor_role = 'maker'
+             or (mr.revision = 1 and mr.editor_role not in ('system', 'maintenance'))
+           )
        ) then
-      raise exception '[DESK_FORBIDDEN] Maker cannot check a memo they authored, edited, or submitted (%)', v_memo.id
+      raise exception '[DESK_FORBIDDEN] Actor cannot check a memo they authored, published, edited, or submitted (%)', v_memo.id
         using errcode = '42501';
     end if;
 
@@ -2115,6 +2257,9 @@ grant select on table public.memos, public.memo_revisions to service_role;
 
 alter function public.desk_reject_memo_revision_mutation() owner to desk_owner;
 alter function public.desk_validate_memo_guard_meta(jsonb) owner to desk_owner;
+alter function public.desk_validate_memo_sections(jsonb) owner to desk_owner;
+alter function public.desk_validate_memo_citations(jsonb) owner to desk_owner;
+alter function public.desk_validate_memo_allowed_numbers(jsonb) owner to desk_owner;
 alter function public.desk_publish_memo(uuid, jsonb) owner to desk_owner;
 alter function public.desk_memo_transition(uuid, uuid, jsonb, uuid) owner to desk_owner;
 alter function public.desk_rotate_demo(timestamptz) owner to desk_owner;
@@ -2123,6 +2268,12 @@ alter function public.desk_purge_retired_demo(timestamptz) owner to desk_owner;
 revoke all on function public.desk_reject_memo_revision_mutation()
   from public, anon, authenticated, service_role, desk_maintenance;
 revoke all on function public.desk_validate_memo_guard_meta(jsonb)
+  from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_validate_memo_sections(jsonb)
+  from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_validate_memo_citations(jsonb)
+  from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_validate_memo_allowed_numbers(jsonb)
   from public, anon, authenticated, service_role, desk_maintenance;
 
 revoke all on function public.desk_publish_memo(uuid, jsonb)
