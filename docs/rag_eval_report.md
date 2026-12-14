@@ -6,8 +6,8 @@ Index: **619** chunks, `gemini-embedding-001` (768d), corpus hash `46cc357098cb6
 | Retriever | Hit@1 | Hit@3 | Hit@5 | MRR@10 | p50 latency (ms) |
 |---|---:|---:|---:|---:|---:|
 | BM25 (syllable uni+bigrams, diacritic folding) | 60.0% | 71.4% | 74.3% | 0.671 | 1.3 |
-| Dense vector (Qdrant, cosine) | 88.6% | 100.0% | 100.0% | 0.938 | 4.5 |
-| Hybrid (Reciprocal Rank Fusion) | 65.7% | 80.0% | 88.6% | 0.760 | 4.7 |
+| Dense vector (Qdrant, cosine) | 88.6% | 100.0% | 100.0% | 0.938 | 4.1 |
+| Hybrid (Reciprocal Rank Fusion) | 65.7% | 80.0% | 88.6% | 0.760 | 4.1 |
 
 Latency excludes the query-embedding API call (cached vectors); it measures local ranking only.
 
