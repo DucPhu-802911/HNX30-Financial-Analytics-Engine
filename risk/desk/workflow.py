@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 from risk.desk.contracts import (
     DeskActor,
+    MemoGuardMeta,
     MemoSection,
     TransitionCommand,
     TransitionKind,
@@ -280,9 +281,15 @@ def _validate_memo_command_locally(actor: DeskActor, command: TransitionCommand)
             out["title"] = payload["title"].strip()
 
         if "guard_meta" in payload and payload["guard_meta"] is not None:
-            if not isinstance(payload["guard_meta"], Mapping):
-                raise DeskValidationError("guard_meta must be a JSON object")
-            out["guard_meta"] = dict(payload["guard_meta"])
+            try:
+                gm = (
+                    payload["guard_meta"]
+                    if isinstance(payload["guard_meta"], MemoGuardMeta)
+                    else MemoGuardMeta.model_validate(payload["guard_meta"])
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise DeskValidationError(f"Invalid guard_meta: {exc}") from exc
+            out["guard_meta"] = gm.model_dump(mode="json")
 
         edit_note = payload.get("edit_note")
         if edit_note is not None:

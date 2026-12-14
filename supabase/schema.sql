@@ -5708,6 +5708,119 @@ end
 $$;
 
 -- -----------------------------------------------------------------------------
+-- 2b. MemoGuardMeta-compatible guard_meta validator (owner-only internal helper)
+-- -----------------------------------------------------------------------------
+create or replace function public.desk_validate_memo_guard_meta(
+  p_guard_meta jsonb
+)
+returns jsonb
+language plpgsql
+immutable
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_key              text;
+  v_source           text;
+  v_guard_passed     boolean := true;
+  v_repaired         boolean := false;
+  v_rejected_numbers jsonb := '[]'::jsonb;
+  v_citation_errors  jsonb := '[]'::jsonb;
+  v_missing_sections jsonb := '[]'::jsonb;
+  v_mode_used        text := 'bm25';
+  v_arr_key          text;
+  v_arr_val          jsonb;
+  v_elem             record;
+begin
+  if p_guard_meta is null or jsonb_typeof(p_guard_meta) <> 'object' then
+    raise exception '[DESK_VALIDATION] guard_meta must be a JSON object'
+      using errcode = '22023';
+  end if;
+
+  for v_key in select jsonb_object_keys(p_guard_meta) loop
+    if v_key not in (
+      'source',
+      'guard_passed',
+      'repaired',
+      'rejected_numbers',
+      'citation_errors',
+      'missing_sections',
+      'mode_used'
+    ) then
+      raise exception '[DESK_VALIDATION] Unknown guard_meta field: %', v_key
+        using errcode = '22023';
+    end if;
+  end loop;
+
+  if not (p_guard_meta ? 'source')
+     or jsonb_typeof(p_guard_meta->'source') <> 'string'
+     or nullif(btrim(p_guard_meta->>'source'), '') is null then
+    raise exception '[DESK_VALIDATION] guard_meta.source must be a non-empty string'
+      using errcode = '22023';
+  end if;
+  v_source := btrim(p_guard_meta->>'source');
+
+  if p_guard_meta ? 'guard_passed' then
+    if jsonb_typeof(p_guard_meta->'guard_passed') <> 'boolean' then
+      raise exception '[DESK_VALIDATION] guard_meta.guard_passed must be a boolean'
+        using errcode = '22023';
+    end if;
+    v_guard_passed := (p_guard_meta->>'guard_passed')::boolean;
+  end if;
+
+  if p_guard_meta ? 'repaired' then
+    if jsonb_typeof(p_guard_meta->'repaired') <> 'boolean' then
+      raise exception '[DESK_VALIDATION] guard_meta.repaired must be a boolean'
+        using errcode = '22023';
+    end if;
+    v_repaired := (p_guard_meta->>'repaired')::boolean;
+  end if;
+
+  foreach v_arr_key in array array['rejected_numbers', 'citation_errors', 'missing_sections'] loop
+    if p_guard_meta ? v_arr_key then
+      v_arr_val := p_guard_meta->v_arr_key;
+      if jsonb_typeof(v_arr_val) <> 'array' then
+        raise exception '[DESK_VALIDATION] guard_meta.% must be a JSON array of strings', v_arr_key
+          using errcode = '22023';
+      end if;
+      for v_elem in select elem from jsonb_array_elements(v_arr_val) as t(elem) loop
+        if jsonb_typeof(v_elem.elem) <> 'string' then
+          raise exception '[DESK_VALIDATION] guard_meta.% elements must be strings', v_arr_key
+            using errcode = '22023';
+        end if;
+      end loop;
+      if v_arr_key = 'rejected_numbers' then
+        v_rejected_numbers := v_arr_val;
+      elsif v_arr_key = 'citation_errors' then
+        v_citation_errors := v_arr_val;
+      else
+        v_missing_sections := v_arr_val;
+      end if;
+    end if;
+  end loop;
+
+  if p_guard_meta ? 'mode_used' then
+    if jsonb_typeof(p_guard_meta->'mode_used') <> 'string'
+       or nullif(btrim(p_guard_meta->>'mode_used'), '') is null then
+      raise exception '[DESK_VALIDATION] guard_meta.mode_used must be a non-empty string'
+        using errcode = '22023';
+    end if;
+    v_mode_used := btrim(p_guard_meta->>'mode_used');
+  end if;
+
+  return jsonb_build_object(
+    'source', v_source,
+    'guard_passed', v_guard_passed,
+    'repaired', v_repaired,
+    'rejected_numbers', v_rejected_numbers,
+    'citation_errors', v_citation_errors,
+    'missing_sections', v_missing_sections,
+    'mode_used', v_mode_used
+  );
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- 3. Idempotent daily memo publisher (system or demo workspace)
 -- -----------------------------------------------------------------------------
 create or replace function public.desk_publish_memo(
@@ -5722,6 +5835,9 @@ as $$
 declare
   v_system_actor_id   constant uuid := '00000000-0000-0000-0000-000000000001'::uuid;
   v_ws                public.workspaces%rowtype;
+  v_run               public.desk_runs%rowtype;
+  v_policy            public.policy_versions%rowtype;
+  v_policy_approved_date date;
   v_active_demo_id    uuid;
   v_as_of             date;
   v_run_id            uuid;
@@ -5838,18 +5954,44 @@ begin
     raise exception '[DESK_VALIDATION] desk_publish_memo requires run_id and policy_id' using errcode = '22023';
   end if;
 
-  if not exists (
-    select 1 from public.desk_runs where workspace_id = p_workspace_id and id = v_run_id
-  ) then
+  select *
+  into v_run
+  from public.desk_runs
+  where workspace_id = p_workspace_id
+    and id = v_run_id;
+
+  if not found then
     raise exception '[DESK_NOT_FOUND] Unknown run_id % in workspace %', v_run_id, p_workspace_id
       using errcode = 'P0002';
   end if;
 
-  if not exists (
-    select 1 from public.policy_versions where workspace_id = p_workspace_id and id = v_policy_id
-  ) then
+  if v_run.as_of > v_as_of then
+    raise exception '[DESK_VALIDATION] Run as_of (%) exceeds memo cutoff as_of (%)', v_run.as_of, v_as_of
+      using errcode = '22023';
+  end if;
+
+  select *
+  into v_policy
+  from public.policy_versions
+  where workspace_id = p_workspace_id
+    and id = v_policy_id;
+
+  if not found then
     raise exception '[DESK_NOT_FOUND] Unknown policy_id % in workspace %', v_policy_id, p_workspace_id
       using errcode = 'P0002';
+  end if;
+
+  if v_policy.as_of > v_as_of then
+    raise exception '[DESK_VALIDATION] Policy effective date as_of (%) exceeds memo cutoff as_of (%)',
+      v_policy.as_of, v_as_of
+      using errcode = '22023';
+  end if;
+
+  v_policy_approved_date := (v_policy.approved_at at time zone 'Asia/Ho_Chi_Minh')::date;
+  if v_policy_approved_date > v_as_of then
+    raise exception '[DESK_VALIDATION] Policy approval business date (%) exceeds memo cutoff as_of (%)',
+      v_policy_approved_date, v_as_of
+      using errcode = '22023';
   end if;
 
   v_source_kind := coalesce(nullif(btrim(coalesce(p_payload->>'source_kind', '')), ''), 'deterministic_template');
@@ -5863,7 +6005,11 @@ begin
   v_rendered_markdown := nullif(btrim(coalesce(p_payload->>'rendered_markdown', '')), '');
   v_citations := coalesce(p_payload->'citations', '[]'::jsonb);
   v_allowed_numbers := coalesce(p_payload->'allowed_numbers', '[]'::jsonb);
-  v_guard_meta := coalesce(p_payload->'guard_meta', '{}'::jsonb);
+  if p_payload ? 'guard_meta' then
+    v_guard_meta := public.desk_validate_memo_guard_meta(p_payload->'guard_meta');
+  else
+    v_guard_meta := public.desk_validate_memo_guard_meta(jsonb_build_object('source', v_source_kind));
+  end if;
   v_prompt_hash := nullif(btrim(coalesce(p_payload->>'prompt_hash', '')), '');
   v_edit_note := nullif(btrim(coalesce(p_payload->>'edit_note', '')), '');
 
@@ -5888,9 +6034,8 @@ begin
   end loop;
 
   if jsonb_typeof(v_citations) <> 'array'
-     or jsonb_typeof(v_allowed_numbers) <> 'array'
-     or jsonb_typeof(v_guard_meta) <> 'object' then
-    raise exception '[DESK_VALIDATION] citations/allowed_numbers must be JSON arrays and guard_meta must be a JSON object'
+     or jsonb_typeof(v_allowed_numbers) <> 'array' then
+    raise exception '[DESK_VALIDATION] citations and allowed_numbers must be JSON arrays'
       using errcode = '22023';
   end if;
 
@@ -6507,13 +6652,11 @@ begin
     end if;
 
     if v_payload ? 'guard_meta' and v_payload->'guard_meta' <> 'null'::jsonb then
-      if jsonb_typeof(v_payload->'guard_meta') <> 'object' then
-        raise exception '[DESK_VALIDATION] guard_meta must be a JSON object'
-          using errcode = '22023';
-      end if;
-      v_guard_meta := v_payload->'guard_meta';
+      v_guard_meta := public.desk_validate_memo_guard_meta(v_payload->'guard_meta');
     else
-      v_guard_meta := coalesce(v_memo.guard_meta, '{}'::jsonb) || jsonb_build_object('source', 'maker_edit');
+      v_guard_meta := public.desk_validate_memo_guard_meta(
+        coalesce(v_memo.guard_meta, '{}'::jsonb) || jsonb_build_object('source', 'maker_edit')
+      );
     end if;
 
     v_edit_note := case
@@ -6756,9 +6899,18 @@ begin
         using errcode = '22023';
     end if;
 
-    -- Self-check prohibition (enforced even if a maker's role was later promoted to checker).
-    if v_memo.maker_id is not null and v_memo.maker_id = p_actor_id then
-      raise exception '[DESK_FORBIDDEN] Maker cannot check their own memo %', v_memo.id
+    -- Self-check prohibition (enforced across both current maker_id and immutable revision authorship,
+    -- even if an earlier authoring/submitting maker was later promoted to checker).
+    if (v_memo.maker_id is not null and v_memo.maker_id = p_actor_id)
+       or exists (
+         select 1
+         from public.memo_revisions mr
+         where mr.workspace_id = p_workspace_id
+           and mr.memo_id = v_memo.id
+           and mr.editor_id = p_actor_id
+           and mr.editor_role = 'maker'
+       ) then
+      raise exception '[DESK_FORBIDDEN] Maker cannot check a memo they authored, edited, or submitted (%)', v_memo.id
         using errcode = '42501';
     end if;
 
@@ -7191,18 +7343,44 @@ begin
     returning id into v_new_snap_id;
   end if;
 
-  -- Clone latest system memo for v_sys_run.id as a fresh draft revision 1 with maintenance provenance.
+  -- Clone latest system memo for v_sys_run.id + v_sys_policy.id as a fresh draft revision 1
+  -- with maintenance provenance. Fail closed if an active memo for v_sys_run.id was generated under
+  -- a different policy than v_sys_policy.id (never misrepresent the policy underlying memo figures).
   select *
   into v_sys_memo
   from public.memos
   where workspace_id = v_sys_ws.id
     and run_id = v_sys_run.id
+    and policy_id = v_sys_policy.id
     and status in ('draft', 'submitted', 'approved')
   order by as_of desc, revision desc, created_at desc, id asc
   limit 1;
   v_has_sys_memo := found;
 
+  if not v_has_sys_memo then
+    select *
+    into v_sys_memo
+    from public.memos
+    where workspace_id = v_sys_ws.id
+      and run_id = v_sys_run.id
+      and status in ('draft', 'submitted', 'approved')
+    order by as_of desc, revision desc, created_at desc, id asc
+    limit 1;
+
+    if found and v_sys_memo.policy_id <> v_sys_policy.id then
+      raise exception '[DESK_CONFLICT] System memo % references policy_id % which differs from current policy %; refusing to clone memo under mismatched policy',
+        v_sys_memo.id, v_sys_memo.policy_id, v_sys_policy.id
+        using errcode = '55000';
+    end if;
+  end if;
+
   if v_has_sys_memo then
+    if v_sys_memo.policy_id <> v_sys_policy.id then
+      raise exception '[DESK_CONFLICT] System memo % policy_id % does not match system current policy %',
+        v_sys_memo.id, v_sys_memo.policy_id, v_sys_policy.id
+        using errcode = '55000';
+    end if;
+
     v_cloned_memo_source := case
       when v_sys_memo.source_kind = 'maker_edit' then 'deterministic_template'
       else v_sys_memo.source_kind
@@ -7509,12 +7687,15 @@ revoke all on table public.memos, public.memo_revisions
 grant select on table public.memos, public.memo_revisions to service_role;
 
 alter function public.desk_reject_memo_revision_mutation() owner to desk_owner;
+alter function public.desk_validate_memo_guard_meta(jsonb) owner to desk_owner;
 alter function public.desk_publish_memo(uuid, jsonb) owner to desk_owner;
 alter function public.desk_memo_transition(uuid, uuid, jsonb, uuid) owner to desk_owner;
 alter function public.desk_rotate_demo(timestamptz) owner to desk_owner;
 alter function public.desk_purge_retired_demo(timestamptz) owner to desk_owner;
 
 revoke all on function public.desk_reject_memo_revision_mutation()
+  from public, anon, authenticated, service_role, desk_maintenance;
+revoke all on function public.desk_validate_memo_guard_meta(jsonb)
   from public, anon, authenticated, service_role, desk_maintenance;
 
 revoke all on function public.desk_publish_memo(uuid, jsonb)

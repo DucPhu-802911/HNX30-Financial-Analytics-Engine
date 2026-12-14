@@ -433,6 +433,38 @@ def test_memo_workflow_local_validation_and_error_mapping() -> None:
     assert exc_es.value.status_code == 422
     assert not repo.calls
 
+    # Review finding #4: edit_memo with guard_meta={} (missing required source) or unknown keys fails fast with 422.
+    for bad_gm in ({}, {"source": "   "}, {"source": "maker_edit", "unknown_field": True}):
+        with pytest.raises(DeskValidationError) as exc_gm:
+            wf.memo_transition(
+                maker,
+                TransitionCommand(
+                    kind=TransitionKind.EDIT_MEMO,
+                    entity_id=memo_id,
+                    expected_revision=1,
+                    idempotency_key=uuid.uuid4(),
+                    payload={"sections": _sample_sections(), "guard_meta": bad_gm},
+                ),
+            )
+        assert exc_gm.value.status_code == 422
+    assert not repo.calls
+
+    # Valid edit_memo with minimal MemoGuardMeta normalizes defaults before dispatch.
+    edit_ok = wf.memo_transition(
+        maker,
+        TransitionCommand(
+            kind=TransitionKind.EDIT_MEMO,
+            entity_id=memo_id,
+            expected_revision=1,
+            idempotency_key=uuid.uuid4(),
+            payload={"sections": _sample_sections(), "guard_meta": {"source": "maker_edit"}},
+        ),
+    )
+    assert edit_ok.kind == TransitionKind.EDIT_MEMO
+    sent_gm = repo.calls[-1][1]["p_command"]["payload"]["guard_meta"]
+    assert MemoGuardMeta.model_validate(sent_gm).source == "maker_edit"
+    repo.calls.clear()
+
     # Non-memo transition kind rejected on memo_transition.
     with pytest.raises(DeskValidationError):
         wf.memo_transition(
@@ -556,6 +588,34 @@ def test_memo_migration_sql_parity_and_security() -> None:
     assert "'action', 'memo_superseded'" in publish_fn
     assert "superseded_by_memo_id" in publish_fn
     assert "superseded by republished memo" in publish_fn
+
+    # Review finding #1 (impl_4): review_memo checks immutable memo_revisions authorship, not just current maker_id.
+    transition_fn = lower.split("create or replace function public.desk_memo_transition(")[1].split(
+        "create or replace function public.desk_rotate_demo("
+    )[0]
+    review_block = transition_fn.split("if v_kind = 'review_memo' then")[1]
+    assert "from public.memo_revisions" in review_block
+    assert "mr.editor_id = p_actor_id" in review_block
+    assert "mr.editor_role = 'maker'" in review_block
+
+    # Review finding #2 (impl_4): desk_publish_memo validates run.as_of and policy effective/approval dates <= memo as_of.
+    assert "v_run.as_of > v_as_of" in publish_fn
+    assert "v_policy.as_of > v_as_of" in publish_fn
+    assert "v_policy_approved_date > v_as_of" in publish_fn
+
+    # Review finding #3 (impl_4): desk_rotate_demo verifies cloned memo policy matches system current policy.
+    rotate_fn = lower.split("create or replace function public.desk_rotate_demo(")[1].split(
+        "create or replace function public.desk_purge_retired_demo("
+    )[0]
+    assert "policy_id = v_sys_policy.id" in rotate_fn
+    assert "v_sys_memo.policy_id <> v_sys_policy.id" in rotate_fn
+
+    # Review finding #4 (impl_4): SQL helper validates guard_meta compatibly with MemoGuardMeta in both RPCs.
+    assert "create or replace function public.desk_validate_memo_guard_meta(" in lower
+    assert "public.desk_validate_memo_guard_meta(" in publish_fn
+    assert "public.desk_validate_memo_guard_meta(" in transition_fn
+    assert "alter function public.desk_validate_memo_guard_meta(jsonb) owner to desk_owner" in lower
+    assert "revoke all on function public.desk_validate_memo_guard_meta(jsonb)" in lower
 
 
 # ---------------------------------------------------------------------------
@@ -1313,3 +1373,203 @@ def test_memo_idempotency_and_concurrency(desk_pg_db: str) -> None:
                 (ws_id, uuid.UUID(memo_id)),
             )
             assert cur.fetchone()[0] == 1
+
+
+def test_memo_two_maker_authorship_causal_dates_policy_rotation_and_guard_meta(desk_pg_db: str) -> None:
+    """Regressions for two-maker self-check, point-in-time dates, policy-mismatched rotation, and guard_meta."""
+    import psycopg
+    from psycopg import errors
+
+    sys_ws = uuid.uuid4()
+    demo_ws = uuid.uuid4()
+    maker_a = uuid.uuid4()
+    maker_b = uuid.uuid4()
+    checker_c = uuid.uuid4()
+
+    with psycopg.connect(desk_pg_db, autocommit=False) as conn:
+        sys_env = _seed_ws_for_memo(conn, sys_ws, kind="system", generation=1, as_of="2026-12-11")
+        demo_env = _seed_ws_for_memo(
+            conn,
+            demo_ws,
+            kind="demo",
+            generation=1,
+            as_of="2026-12-11",
+            maker_id=maker_a,
+            checker1_id=checker_c,
+        )
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO public.workspace_members (workspace_id, user_id, role) VALUES (%s, %s, 'maker')",
+                (demo_ws, maker_b),
+            )
+        conn.commit()
+
+        # 1. Invalid guard_meta={} is rejected by desk_publish_memo with 22023.
+        bad_pub = _publish_memo_payload(run_id=demo_env["run_id"], policy_id=demo_env["pol_id"])
+        bad_pub["guard_meta"] = {}
+        with pytest.raises(errors.InvalidParameterValue):
+            _call_publish_memo(conn, demo_ws, bad_pub)
+
+        # 2. Future run / future policy effective date / future policy approval date rejected with 22023.
+        future_run_id = uuid.uuid4()
+        future_pol_eff_id = uuid.uuid4()
+        future_pol_app_id = uuid.uuid4()
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO public.desk_runs
+                        (workspace_id, id, as_of, input_hash, evidence, data_mode, model_version, config_hash)
+                    VALUES (%s, %s, '2026-12-12', 'hash-future-run', '{}'::jsonb, 'full_market_live', 'v1', 'cfg-1')
+                    """,
+                    (demo_ws, future_run_id),
+                )
+                cur.execute(
+                    """
+                    INSERT INTO public.policy_versions
+                        (workspace_id, id, version, as_of, approved_at, source_kind)
+                    VALUES
+                        (%s, %s, 2, '2026-12-12', '2026-12-12T00:00:00Z'::timestamptz, 'bootstrap'),
+                        (%s, %s, 3, '2026-12-11', '2026-12-12T00:00:00Z'::timestamptz, 'bootstrap')
+                    """,
+                    (demo_ws, future_pol_eff_id, demo_ws, future_pol_app_id),
+                )
+
+        with pytest.raises(errors.InvalidParameterValue):
+            _call_publish_memo(
+                conn,
+                demo_ws,
+                _publish_memo_payload(as_of="2026-12-11", run_id=future_run_id, policy_id=demo_env["pol_id"]),
+            )
+        with pytest.raises(errors.InvalidParameterValue):
+            _call_publish_memo(
+                conn,
+                demo_ws,
+                _publish_memo_payload(as_of="2026-12-11", run_id=demo_env["run_id"], policy_id=future_pol_eff_id),
+            )
+        with pytest.raises(errors.InvalidParameterValue):
+            _call_publish_memo(
+                conn,
+                demo_ws,
+                _publish_memo_payload(as_of="2026-12-11", run_id=demo_env["run_id"], policy_id=future_pol_app_id),
+            )
+
+        # 3. Publish valid memo, reject edit with guard_meta={} at SQL boundary (22023).
+        pub = _call_publish_memo(
+            conn,
+            demo_ws,
+            _publish_memo_payload(as_of="2026-12-11", run_id=demo_env["run_id"], policy_id=demo_env["pol_id"]),
+        )
+        memo_id = pub["memo_id"]
+
+        with pytest.raises(errors.InvalidParameterValue):
+            _call_memo_transition(
+                conn,
+                demo_ws,
+                maker_a,
+                {
+                    "kind": "edit_memo",
+                    "entity_id": memo_id,
+                    "expected_revision": 1,
+                    "idempotency_key": str(uuid.uuid4()),
+                    "payload": {"sections": _sample_sections(), "guard_meta": {}},
+                },
+            )
+
+        # 4. Two-maker self-check regression: Maker A edits rev 2, Maker B submits rev 3, Maker A promoted to checker -> STILL blocked (42501).
+        edited = _sample_sections()
+        edited[0]["body"] = "Maker A chỉnh sửa nội dung bản tin phiên 2026-12-11."
+        _call_memo_transition(
+            conn,
+            demo_ws,
+            maker_a,
+            {
+                "kind": "edit_memo",
+                "entity_id": memo_id,
+                "expected_revision": 1,
+                "idempotency_key": str(uuid.uuid4()),
+                "payload": {"sections": edited, "rendered_markdown": _sample_markdown(edited)},
+            },
+        )
+        _call_memo_transition(
+            conn,
+            demo_ws,
+            maker_b,
+            {
+                "kind": "submit_memo",
+                "entity_id": memo_id,
+                "expected_revision": 2,
+                "idempotency_key": str(uuid.uuid4()),
+                "payload": {},
+            },
+        )
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE public.workspace_members SET role = 'checker' WHERE workspace_id = %s AND user_id = %s",
+                    (demo_ws, maker_a),
+                )
+        with pytest.raises(errors.InsufficientPrivilege):
+            _call_memo_transition(
+                conn,
+                demo_ws,
+                maker_a,
+                {
+                    "kind": "review_memo",
+                    "entity_id": memo_id,
+                    "expected_revision": 3,
+                    "idempotency_key": str(uuid.uuid4()),
+                    "payload": {"action": "approve"},
+                },
+            )
+        # Independent Checker C can still approve cleanly.
+        app = _call_memo_transition(
+            conn,
+            demo_ws,
+            checker_c,
+            {
+                "kind": "review_memo",
+                "entity_id": memo_id,
+                "expected_revision": 3,
+                "idempotency_key": str(uuid.uuid4()),
+                "payload": {"action": "approve"},
+            },
+        )
+        assert app["entity"]["status"] == "approved"
+        # Resulting guard_meta validates cleanly against MemoGuardMeta.
+        assert MemoGuardMeta.model_validate(app["entity"]["guard_meta"]).source == "maker_edit"
+
+        # 5. Rotation policy mismatch regression: system memo tied to P1 while current system policy is P2 -> rotation raises 55000.
+        _call_publish_memo(
+            conn,
+            sys_ws,
+            _publish_memo_payload(as_of="2026-12-11", run_id=sys_env["run_id"], policy_id=sys_env["pol_id"]),
+        )
+        sys_pol_p2 = uuid.uuid4()
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO public.policy_versions
+                        (workspace_id, id, version, parent_id, as_of, approved_at, source_kind)
+                    VALUES (%s, %s, 2, %s, '2026-12-11', '2026-12-11T00:00:00Z'::timestamptz, 'bootstrap')
+                    """,
+                    (sys_ws, sys_pol_p2, sys_env["pol_id"]),
+                )
+                cur.execute(
+                    "INSERT INTO public.policy_items (workspace_id, policy_id, exchange, ticker, ratio_pct) VALUES (%s, %s, 'HOSE', 'AAA', 30.00)",
+                    (sys_ws, sys_pol_p2),
+                )
+                cur.execute(
+                    "UPDATE public.workspaces SET current_policy_id = %s WHERE id = %s",
+                    (sys_pol_p2, sys_ws),
+                )
+
+        with pytest.raises(errors.ObjectNotInPrerequisiteState) as exc_rot:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT public.desk_rotate_demo(%s)",
+                        (datetime(2026, 12, 13, 17, 17, 0, tzinfo=timezone.utc),),
+                    )
+        assert exc_rot.value.sqlstate == "55000"
