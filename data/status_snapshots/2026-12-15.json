@@ -1,0 +1,4292 @@
+{
+  "snapshot_date": "2026-12-15",
+  "fetched_at": "2026-12-15T06:48:46Z",
+  "ticker_count": 714,
+  "non_normal_count": 80,
+  "statuses": {
+    "AAA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AAM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AAN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AAT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ABR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ABS": {
+      "exchange": "HOSE",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ABT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ACB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ACC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ACG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ACL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ADC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ADG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ADP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ADS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AFX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AGG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AGR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ALT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AMC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AME": {
+      "exchange": "HNX",
+      "adminStatus": "RES",
+      "tradingStatus": "TFR",
+      "stockType": "s"
+    },
+    "AMV": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AMY": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ANT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ANV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "APG": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "APH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "API": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "APS": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ARM": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ASG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ASM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ASP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "AST": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ATS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BAB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BAF": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BAX": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BBS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BCC": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BCE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BCF": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BCM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BED": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BFC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BHN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BIC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BID": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BKC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BKG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BMC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BMI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BMJ": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BMP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BNA": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "S",
+      "stockType": "s"
+    },
+    "BPC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BRC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BSI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BSR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BTP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BTS": {
+      "exchange": "HNX",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BTT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BTW": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BVB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BVH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BVS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BWE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "BXH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "C32": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "C47": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "C69": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CAG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CAN": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CAP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CAR": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CCC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CCI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CCL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CCR": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CDC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CDN": {
+      "exchange": "HNX",
+      "adminStatus": "WID",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CEO": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CET": {
+      "exchange": "HNX",
+      "adminStatus": "RES",
+      "tradingStatus": "TFR",
+      "stockType": "s"
+    },
+    "CHP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CIA": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CIG": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CII": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CJC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CKG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CKV": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CLC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CLH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CLL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CLM": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CLW": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CMC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CMG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CMS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CMV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CMX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CNG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "COM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CPC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CRC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CRE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CRV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CSC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CSM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CST": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CSV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTF": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CTT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CVT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "CX8": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "D11": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "D2D": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DAD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DAE": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DAH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DAT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DBC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DBD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DBT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DC2": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DC4": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DCL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DCM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DGC": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DGW": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DHA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DHC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DHG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DHM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DHP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DHT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DIG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DIH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DL1": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DLG": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DMC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DMX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DNC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DNP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DP3": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DPG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DPM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DPR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DQC": {
+      "exchange": "HOSE",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DRC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DRH": {
+      "exchange": "HOSE",
+      "adminStatus": "RES",
+      "tradingStatus": "S",
+      "stockType": "s"
+    },
+    "DRL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DS3": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DSC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DSE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DSH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DSN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DST": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DTA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DTD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DTG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DTK": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DTL": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DTT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DVM": {
+      "exchange": "HNX",
+      "adminStatus": "RES",
+      "tradingStatus": "TFR",
+      "stockType": "s"
+    },
+    "DVP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DVV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DXG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DXP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DXS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "DXV": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "EBS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ECI": {
+      "exchange": "HNX",
+      "adminStatus": "C&R",
+      "tradingStatus": "S",
+      "stockType": "s"
+    },
+    "ECO": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "EIB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "EID": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ELC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "EVE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "EVF": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "EVG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "EVS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FCM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FCN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FDC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FID": {
+      "exchange": "HNX",
+      "adminStatus": "RES",
+      "tradingStatus": "S",
+      "stockType": "s"
+    },
+    "FIR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FIT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FMC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FPT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FRT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FTS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "FUCTVGF4": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "m"
+    },
+    "FUCTVGF5": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "m"
+    },
+    "FUCVREIT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "m"
+    },
+    "GAS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GDA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GDT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GDW": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GEE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GEG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GEL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GEX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GHC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GIC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GIL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GKM": {
+      "exchange": "HNX",
+      "adminStatus": "C&R",
+      "tradingStatus": "S",
+      "stockType": "s"
+    },
+    "GLT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GMA": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GMD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GMH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GMX": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GSP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GTA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "GVR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAS": {
+      "exchange": "HOSE",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HAX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HBS": {
+      "exchange": "HNX",
+      "adminStatus": "RES",
+      "tradingStatus": "S",
+      "stockType": "s"
+    },
+    "HCC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HCD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HCM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HCT": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HDA": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HDB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HDC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HDG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HEV": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HGM": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HHC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HHP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HHS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HHV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HID": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HII": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HIO": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HJS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HKT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HLC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HLD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HMC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HMH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HMR": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HNA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HOM": {
+      "exchange": "HNX",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HPA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HPG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HPX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HQC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HRC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HSG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HSL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HT1": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HTC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HTG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HTI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HTL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HTN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HTV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HU1": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HUB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HUT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HVH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HVN": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "HVT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ICG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ICT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IDC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IDI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IDJ": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IDV": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IJC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ILB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IMP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "INC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "INN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IPA": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ITC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ITD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ITQ": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "IVS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "JVC": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KBC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KDC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KDH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KDM": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KHG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KHP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KHS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KKC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KLB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KMR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KMT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KOS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KSB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KSD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KSF": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KST": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KSV": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "KTS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "L10": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "L14": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "L18": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "L40": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LAF": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LAS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LBE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LBM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LCD": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LCG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LDG": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LDP": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LGC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LGL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LHC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LHG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LIG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LIX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LM8": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LPB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LPS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "LSS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MAC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MAS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MBB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MBG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MBS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MCC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MCF": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MCH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MCM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MCO": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MCP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MDC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MDG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MED": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MEL": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MHC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MIC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MIG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MKV": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MSB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MSH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MSN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MST": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MVB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MWG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "MZG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NAB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NAF": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NAG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NAP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NAV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NBB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NBC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NBP": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NBW": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NCT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NDN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NDX": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NET": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NFC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NHA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NHC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NHH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NHT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NKG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NLG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NNC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NO1": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NRC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NSC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NSH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NST": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NT2": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NTC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NTH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NTL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NTP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NVB": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NVL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "NVT": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "OCB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "OCH": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "OGC": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ONE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "OPC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ORS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PAC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PAN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PBP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PC1": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PCE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PCH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PCT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PDB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PDN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PDR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PDV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PEN": {
+      "exchange": "HNX",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PET": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PGC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PGD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PGI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PGN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PGS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PGT": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PGV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PHC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PHN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PHR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PIA": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PIC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PIT": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PJC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PJT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PLC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PLP": {
+      "exchange": "HOSE",
+      "adminStatus": "RES",
+      "tradingStatus": "RT",
+      "stockType": "s"
+    },
+    "PLX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PMB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PMC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PMG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PMP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PMS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PNC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PNJ": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "POT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "POW": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PPC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PPE": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PPP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PPS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PPT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PPY": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PRC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PRE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PSC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PSD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PSE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PSI": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PSW": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PTB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PTC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PTD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PTI": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PTL": {
+      "exchange": "HOSE",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PTS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PTX": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PV2": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVI": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "PVT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "QCG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "QHD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "QNP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "QST": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "QTC": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "RAL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "RCL": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "REE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "RYG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "S4A": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "S55": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "S99": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SAB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SAF": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SAM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SAV": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SBA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SBG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SBT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SBV": {
+      "exchange": "HOSE",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SC5": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SCG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SCI": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SCR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SCS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SD5": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SD9": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SDC": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SDG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SDN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SDU": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SEB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SED": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SFC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SFG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SFI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SFN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SGC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SGD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SGH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SGN": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SGR": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SGT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SHA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SHB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SHE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SHI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SHN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SHP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SHS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SIP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SJ1": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SJD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SJE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SJS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SKG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SLS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SMA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SMB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SMC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SMN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SMT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SPC": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SPM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SRA": {
+      "exchange": "HNX",
+      "adminStatus": "C&R",
+      "tradingStatus": "TFR",
+      "stockType": "s"
+    },
+    "SRC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SRF": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SSB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SSC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SSI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SSM": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "ST8": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "STB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "STC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "STG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "STK": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "STP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SVC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SVD": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SVN": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SVT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SZB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SZC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "SZL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TA9": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TAL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TBC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCO": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCR": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TCX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TD6": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TDC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TDG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TDH": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TDM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TDP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TDT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TDW": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TEG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TET": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TFC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "THB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "THD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "THG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "THS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "THT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TIG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TIP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TIX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TJC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TKU": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TLD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TLG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TLH": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TMB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TMC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TMP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TMS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TMT": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TMX": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TN1": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TNC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TNG": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TNH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TNI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TNT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TOT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TPB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TPC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TPP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TRA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TRC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TSA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TSB": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TSC": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TTA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TTC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TTE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TTF": {
+      "exchange": "HOSE",
+      "adminStatus": "RES",
+      "tradingStatus": "RT",
+      "stockType": "s"
+    },
+    "TTH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TTL": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TTT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TV2": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TV3": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TV4": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TVB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TVC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TVD": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TVS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TVT": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TXM": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "TYA": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "UIC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "UNI": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "V12": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "V21": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VAB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VBB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VBC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VC1": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VC2": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VC3": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VC6": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VC7": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VC9": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCA": {
+      "exchange": "HOSE",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCF": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCK": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCM": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VCS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VDL": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VDP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VDS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VE1": {
+      "exchange": "HNX",
+      "adminStatus": "CTR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VE3": {
+      "exchange": "HNX",
+      "adminStatus": "RES",
+      "tradingStatus": "TFR",
+      "stockType": "s"
+    },
+    "VE4": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VFG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VFS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VGC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VGP": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VGS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VHC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VHE": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VHL": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VHM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VIB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VIC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VID": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VIF": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VIG": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VIP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VIT": {
+      "exchange": "HNX",
+      "adminStatus": "WID",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VIX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VJC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VLA": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VMC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VMD": {
+      "exchange": "HOSE",
+      "adminStatus": "RES",
+      "tradingStatus": "RT",
+      "stockType": "s"
+    },
+    "VMS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VND": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNF": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNM": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNR": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VNT": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VOS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VPB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VPD": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VPG": {
+      "exchange": "HOSE",
+      "adminStatus": "RES",
+      "tradingStatus": "RT",
+      "stockType": "s"
+    },
+    "VPH": {
+      "exchange": "HOSE",
+      "adminStatus": "WID",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VPI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VPL": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VPS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VPX": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VRC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VRE": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VSA": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VSC": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VSH": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VSI": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VSM": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTB": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTC": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTH": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTJ": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTO": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTP": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTV": {
+      "exchange": "HNX",
+      "adminStatus": "WOV",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VTZ": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "VVS": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "WCS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "WSS": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "X20": {
+      "exchange": "HNX",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "YBM": {
+      "exchange": "HOSE",
+      "adminStatus": "WFR",
+      "tradingStatus": "N",
+      "stockType": "s"
+    },
+    "YEG": {
+      "exchange": "HOSE",
+      "adminStatus": "NRM",
+      "tradingStatus": "N",
+      "stockType": "s"
+    }
+  }
+}

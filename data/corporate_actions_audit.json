@@ -1,14 +1,18 @@
 {
-  "generated_at_utc": "2026-12-12T07:06:27Z",
+  "generated_at_utc": "2026-12-15T06:51:38Z",
+  "mode": "incremental",
+  "as_of": "2026-12-15",
+  "lookback_days": 30,
+  "all_tickers": false,
   "source": "cafef_corporate_actions",
   "endpoint": "https://cafef.vn/du-lieu/Ajax/Events_RelatedNews_New.aspx",
   "since": "2018-01-01",
   "max_rps": 1.0,
   "max_pages": 5,
-  "tickers_requested": 711,
+  "tickers_requested": 134,
   "tickers_with_actions": 667,
-  "cached_tickers": 711,
-  "fetched_live_pages": 0,
+  "fetched_live_pages": 134,
+  "new_rows": 0,
   "total_rows": 5854,
   "unique_tickers": 667,
   "date_range": [
@@ -27,8 +31,8 @@
     "ohlcv_path": "data/vn_market_ohlcv.csv.gz",
     "tol_pct": 0.75,
     "evaluated_ex_dates": 728,
-    "matches_count": 703,
-    "mismatches_count": 25,
+    "matches_count": 704,
+    "mismatches_count": 24,
     "mismatches": [
       {
         "ticker": "LPB",
@@ -437,25 +441,8 @@
         "tol_pct": 0.75,
         "status": "MISMATCH",
         "source_url": "https://cafef.vn/du-lieu/MWG-2983890/mwg-7102026-ngay-gdkhq-chi-tra-co-tuc-dot-2-nam-2025-bang-tien-1000-dcp.chn?utm_source=du-lieu.chn"
-      },
-      {
-        "ticker": "BVS",
-        "ex_date": "2026-12-11",
-        "prev_date": "2026-12-10",
-        "action_type": "cash_dividend",
-        "ratio_or_amount": "1000 VND/share",
-        "prev_close": 25.0,
-        "ex_close": 24.69,
-        "prev_adj_close": 24.0,
-        "ex_adj_close": 23.7,
-        "observed_k_ratio": 1.0001,
-        "theoretical_k_ratio": 0.96,
-        "abs_err_pct": 4.1772,
-        "tol_pct": 0.75,
-        "status": "MISMATCH",
-        "source_url": "https://cafef.vn/du-lieu/BVS-3035148/bvs-11122026-ngay-gdkhq-lay-y-kien-co-dong-bang-van-ban-tra-co-tuc-bang-tien-mat-1000dcp.chn?utm_source=du-lieu.chn"
       }
     ]
   },
-  "crawl_seconds": 3.9
+  "crawl_seconds": 135.3
 }

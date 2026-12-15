@@ -1,123 +1,124 @@
 {
-  "generated_at_utc": "2026-12-12T04:51:40Z",
-  "issuer_since": "2025-05-05",
-  "violations_since": "2021-12-22",
-  "until": "2026-12-12",
+  "generated_at_utc": "2026-12-15T06:48:46Z",
+  "mode": "daily",
+  "issuer_since": "2026-12-01",
+  "violations_since": "2026-12-01",
+  "until": "2026-12-15",
   "min_year": 2018,
-  "disclosure_events_total": 4064,
+  "disclosure_events_total": 4144,
   "disclosure_events_unique_tickers": 607,
   "rows_by_event_type": {
     "audit_disclaimer": 1,
     "audit_qualified": 25,
-    "control": 62,
+    "control": 80,
     "late_filing": 744,
     "loss_after_tax": 2978,
-    "restriction": 41,
-    "suspension": 20,
-    "warning": 193
+    "restriction": 50,
+    "suspension": 26,
+    "warning": 240
   },
   "rows_by_source": {
-    "ssi_iboard": 80,
-    "hsx_violations": 740,
+    "ssi_iboard": 160,
+    "hsx_violations": 3,
+    "hsx_issuer_news": 954,
     "hsx_stock_status": 49,
-    "hsx_issuer_news": 217,
     "vietcap_iq": 2978
   },
   "rows_by_feed_raw": {
-    "hsx_issuer_news": 217,
-    "hsx_violations": 740,
-    "hsx_stock_status": 49,
+    "hsx_issuer_news": 0,
+    "hsx_violations": 3,
+    "hsx_stock_status": 48,
     "ssi_iboard": 80,
-    "vietcap_iq": 2978
+    "vietcap_iq": 0
   },
   "hsx_news_query_meta": {
     "issuer_warning": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "diện cảnh báo",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 167,
-      "fetched_items": 167
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 1,
+      "fetched_items": 1
     },
     "issuer_control": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "diện kiểm soát",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 67,
-      "fetched_items": 67
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 0,
+      "fetched_items": 0
     },
     "issuer_restriction": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "hạn chế giao dịch",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 32,
-      "fetched_items": 32
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 1,
+      "fetched_items": 1
     },
     "issuer_suspension": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "đình chỉ giao dịch",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 15,
-      "fetched_items": 15
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 0,
+      "fetched_items": 0
     },
     "issuer_audit_qualified_1": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "ý kiến ngoại trừ",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 12,
-      "fetched_items": 12
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 0,
+      "fetched_items": 0
     },
     "issuer_audit_qualified_2": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "kiểm toán ngoại trừ",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 7,
-      "fetched_items": 7
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 0,
+      "fetched_items": 0
     },
     "issuer_audit_disclaimer": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "từ chối",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 2,
-      "fetched_items": 2
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 0,
+      "fetched_items": 0
     },
     "issuer_audit_adverse": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "trái ngược",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
+      "since": "2026-12-01",
+      "until": "2026-12-15",
       "total_count": 0,
       "fetched_items": 0
     },
     "issuer_late_filing": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "chậm công bố",
-      "since": "2025-05-05",
-      "until": "2026-12-12",
-      "total_count": 11,
-      "fetched_items": 11
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 0,
+      "fetched_items": 0
     },
     "violations_all": {
       "alias_cate": "tin-tuc/tin-tuc-vi-pham",
       "title_kw": "",
-      "since": "2021-12-22",
-      "until": "2026-12-12",
-      "total_count": 740,
-      "fetched_items": 740
+      "since": "2026-12-01",
+      "until": "2026-12-15",
+      "total_count": 3,
+      "fetched_items": 3
     }
   },
   "ssi_snapshot": {
-    "snapshot_date": "2026-12-12",
+    "snapshot_date": "2026-12-15",
     "tickers_captured": 714,
-    "written": false,
-    "path": "",
-    "latest_snapshot": "data/status_snapshots/2026-12-12.json"
+    "written": true,
+    "path": "data/status_snapshots/2026-12-15.json",
+    "latest_snapshot": "data/status_snapshots/2026-12-15.json"
   },
   "financials_coverage": {
     "tickers_requested": 711,
