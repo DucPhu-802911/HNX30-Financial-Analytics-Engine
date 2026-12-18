@@ -1,10 +1,10 @@
 {
   "embedding_model": "gemini-embedding-001",
   "dim": 768,
-  "n_chunks": 619,
-  "corpus_hash": "46cc357098cb6359",
+  "n_chunks": 601,
+  "corpus_hash": "44364e184501654b",
   "max_chunk_chars": 1800,
-  "built_at_utc": "2026-12-14T17:59:27Z",
+  "built_at_utc": "2026-12-18T17:58:23Z",
   "docs": [
     "hnx_quy_dinh_gd_2025",
     "hose_quy_dinh_gd_2025",
