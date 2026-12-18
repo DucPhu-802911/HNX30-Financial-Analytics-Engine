@@ -475,10 +475,10 @@
     }
   ],
   "hose": {
-    "generated_at_utc": "2026-12-15T06:48:46Z",
+    "generated_at_utc": "2026-12-18T18:23:50Z",
     "mode": "daily",
     "exchange": "HOSE",
-    "as_of": "2026-12-15",
+    "as_of": "2026-12-18",
     "since": "2026-12-02",
     "last_announce_date_before": "2026-12-02",
     "new_notice_rows": 0,
@@ -762,5 +762,16 @@
       }
     ],
     "quarantine_count": 7
+  },
+  "last_incremental_check": {
+    "ran_at_utc": "2026-12-18T18:23:39Z",
+    "since": "2026-09-24",
+    "until": "2026-12-18",
+    "fetched_rows": 0,
+    "new_rows": 0,
+    "warnings": [
+      "HNX cookie refresh failed: SSLError: HTTPSConnectionPool(host='hnx.vn', port=443): Max retries exceeded with url: /co-phieu-etfs/chung-khoan-ny-khong-ky-quy.html (Caused by SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)')))",
+      "HNX request failed after 3 attempts (https://hnx.vn/ModuleReportStockETFs/Report_Stock_ETFs_ListStocks/SearchForTinCKKKQ_Listed): HTTPSConnectionPool(host='hnx.vn', port=443): Max retries exceeded with url: /ModuleReportStockETFs/Report_Stock_ETFs_ListStocks/SearchForTinCKKKQ_Listed (Caused by SSLError(SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)')))"
+    ]
   }
 }

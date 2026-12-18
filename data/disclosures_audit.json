@@ -1,9 +1,9 @@
 {
-  "generated_at_utc": "2026-12-15T06:48:46Z",
+  "generated_at_utc": "2026-12-18T18:23:51Z",
   "mode": "daily",
-  "issuer_since": "2026-12-01",
-  "violations_since": "2026-12-01",
-  "until": "2026-12-15",
+  "issuer_since": "2026-12-04",
+  "violations_since": "2026-12-04",
+  "until": "2026-12-18",
   "min_year": 2018,
   "disclosure_events_total": 4144,
   "disclosure_events_unique_tickers": 607,
@@ -28,96 +28,96 @@
     "hsx_issuer_news": 0,
     "hsx_violations": 3,
     "hsx_stock_status": 48,
-    "ssi_iboard": 80,
+    "ssi_iboard": 0,
     "vietcap_iq": 0
   },
   "hsx_news_query_meta": {
     "issuer_warning": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "diện cảnh báo",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 1,
       "fetched_items": 1
     },
     "issuer_control": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "diện kiểm soát",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 0,
       "fetched_items": 0
     },
     "issuer_restriction": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "hạn chế giao dịch",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
-      "total_count": 1,
-      "fetched_items": 1
+      "since": "2026-12-04",
+      "until": "2026-12-18",
+      "total_count": 0,
+      "fetched_items": 0
     },
     "issuer_suspension": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "đình chỉ giao dịch",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 0,
       "fetched_items": 0
     },
     "issuer_audit_qualified_1": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "ý kiến ngoại trừ",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 0,
       "fetched_items": 0
     },
     "issuer_audit_qualified_2": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "kiểm toán ngoại trừ",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 0,
       "fetched_items": 0
     },
     "issuer_audit_disclaimer": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "từ chối",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 0,
       "fetched_items": 0
     },
     "issuer_audit_adverse": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "trái ngược",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 0,
       "fetched_items": 0
     },
     "issuer_late_filing": {
       "alias_cate": "tin-tuc/tin-to-chuc-niem-yet",
       "title_kw": "chậm công bố",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 0,
       "fetched_items": 0
     },
     "violations_all": {
       "alias_cate": "tin-tuc/tin-tuc-vi-pham",
       "title_kw": "",
-      "since": "2026-12-01",
-      "until": "2026-12-15",
+      "since": "2026-12-04",
+      "until": "2026-12-18",
       "total_count": 3,
       "fetched_items": 3
     }
   },
   "ssi_snapshot": {
-    "snapshot_date": "2026-12-15",
-    "tickers_captured": 714,
-    "written": true,
-    "path": "data/status_snapshots/2026-12-15.json",
+    "snapshot_date": "2026-12-18",
+    "tickers_captured": 0,
+    "written": false,
+    "path": "",
     "latest_snapshot": "data/status_snapshots/2026-12-15.json"
   },
   "financials_coverage": {
@@ -135,7 +135,25 @@
     "max_year": "2025",
     "loss_event_rows": 2978
   },
-  "failures_count": 0,
-  "failures": [],
-  "warnings": []
+  "failures_count": 2,
+  "failures": [
+    {
+      "source": "ssi_iboard",
+      "exchange": "HOSE",
+      "url": "https://iboard-query.ssi.com.vn/stock/exchange/hose",
+      "http_status": 403,
+      "reason": "http_403"
+    },
+    {
+      "source": "ssi_iboard",
+      "exchange": "HNX",
+      "url": "https://iboard-query.ssi.com.vn/stock/exchange/hnx",
+      "http_status": 403,
+      "reason": "http_403"
+    }
+  ],
+  "warnings": [
+    "GET returned HTTP 403 (https://iboard-query.ssi.com.vn/stock/exchange/hose)",
+    "GET returned HTTP 403 (https://iboard-query.ssi.com.vn/stock/exchange/hnx)"
+  ]
 }
