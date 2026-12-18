@@ -166,5 +166,8 @@ jobs:
           fi
           COUNT=$(python -c "import json; print(json.load(open('data/full_market_audit.json', encoding='utf-8'))['tickers_with_history'])")
           git commit -m "chore(data): backfill full-market OHLCV parquets (${COUNT} tickers)"
+          # Only the staged artifacts are published; drop any other working-tree edits (e.g. wall-clock-only
+          # audit rewrites) so the rebase is not refused with "You have unstaged changes".
+          git checkout -- .
           git pull --rebase origin main
           git push origin HEAD:main
