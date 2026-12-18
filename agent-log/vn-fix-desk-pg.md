@@ -35,7 +35,11 @@ Root-cause classification and fix record for the 5 PostgreSQL-backed desk test f
   - The test bootstrapped Policy v1 with `base_policy_id: null` and no `bootstrap_policy.id`, then retried the same `input_hash` with `base_policy_id` set to the DB-generated policy id. The two requests carry different proposal payloads under one run hash, so `desk_refresh_proposals` correctly rejects the retry with `22023`.
   - The real publisher cannot produce that pair: `scripts/build_desk_state.py` derives the bootstrap id deterministically (`uuid5(NAMESPACE_URL, "desk:bootstrap-policy:{ws}:{as_of}")`, line ~496), sends it as `bootstrap_policy.id` (line ~518), and includes `base_policy_id` and the proposal digest in the run hash (lines ~657-658). A same-hash retry therefore always resends identical proposal rows.
   - A first-round attempt to relax the SQL idempotency hash (canonicalising resolved rows, new migration) was rejected by cross-vendor review: it changed the production contract, broke exact replays across policy changes and legacy bootstrap retries, and made the hash DateStyle-dependent. It was reverted; no migration is added.
+- **Attribution (git log -S):** the replay check that raises 22023 came with `faaccf6` (vn-p3-t2, `desk_refresh_proposals` in `20261213_desk_workflow.sql`); the test and its null-`base_policy_id` bootstrap fixture, together with the publisher's deterministic `desk:bootstrap-policy` id, came with `65b61e6` (vn-p3-t6); the proposal digest in the run hash came with `9db19b0` (vn-p3-t6). So Failure 5 started at vn-p3-t6, after Failures 1-4 (vn-p3-t4: `25dc011`, `de74b0e`).
 - **Fix:** the test now builds the bootstrap payload like the publisher (deterministic `bootstrap_policy.id`, proposal rows carrying that id) for both the system and demo workspace, and asserts the returned policy id equals the deterministic id. The existing negative case (a genuinely different payload under an existing run) still raises.
 
 ## Result
-`pytest tests/desk -q` with `DESK_TEST_DATABASE_URL` set (local PostgreSQL 16): 194 passed, 0 failed, 0 skipped. No production SQL, grants or schema changed.
+- `pytest tests/desk -q` with `DESK_TEST_DATABASE_URL` set (local PostgreSQL 16): 194 passed, 0 failed, 0 skipped.
+- Full suite `pytest -q` (same environment): 596 passed, 0 failed.
+- `python scripts/secret_scan.py`: `secret-scan: OK - 0 findings in 556 tracked file(s).`
+- No production SQL, grants or schema changed.
