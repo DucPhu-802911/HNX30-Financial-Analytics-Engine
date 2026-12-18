@@ -135,6 +135,9 @@ jobs:
             exit 0
           fi
           git commit -m "chore(data): seed HOSE non-marginable lists via OCR"
+          # Only the staged artifacts are published; drop any other working-tree edits (e.g. wall-clock-only
+          # audit rewrites) so the rebase is not refused with "You have unstaged changes".
+          git checkout -- .
           git pull --rebase origin main
           git push origin HEAD:main
 
