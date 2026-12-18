@@ -1,13 +1,13 @@
 # RAG Retrieval Evaluation
 
 Labelled set: **35** Vietnamese/English questions about margin trading, price bands, trading rules, the Securities Law and the platform's own methodology (`data/rag/eval/questions.jsonl`). Relevance is labelled at article/section level.
-Index: **619** chunks, `gemini-embedding-001` (768d), corpus hash `46cc357098cb6359`.
+Index: **601** chunks, `gemini-embedding-001` (768d), corpus hash `44364e184501654b`.
 
 | Retriever | Hit@1 | Hit@3 | Hit@5 | MRR@10 | p50 latency (ms) |
 |---|---:|---:|---:|---:|---:|
-| BM25 (syllable uni+bigrams, diacritic folding) | 60.0% | 71.4% | 74.3% | 0.671 | 1.3 |
-| Dense vector (Qdrant, cosine) | 88.6% | 100.0% | 100.0% | 0.938 | 4.1 |
-| Hybrid (Reciprocal Rank Fusion) | 65.7% | 80.0% | 88.6% | 0.760 | 4.1 |
+| BM25 (syllable uni+bigrams, diacritic folding) | 60.0% | 71.4% | 74.3% | 0.670 | 2.1 |
+| Dense vector (Qdrant, cosine) | 88.6% | 100.0% | 100.0% | 0.938 | 6.3 |
+| Hybrid (Reciprocal Rank Fusion) | 65.7% | 80.0% | 88.6% | 0.761 | 6.1 |
 
 Latency excludes the query-embedding API call (cached vectors); it measures local ranking only.
 
@@ -28,7 +28,7 @@ Latency excludes the query-embedding API call (cached vectors); it measures loca
 | q11 | margin | Ai lựa chọn và công bố danh sách cổ phiếu được phép giao dịch ký quỹ? | 1 | 1 | 1 |
 | q12 | margin | Công ty chứng khoán có nghĩa vụ báo cáo gì về hoạt động cho vay ký quỹ? | 1 | 1 | 1 |
 | q13 | price_band | Biên độ dao động giá cổ phiếu trong ngày trên sàn HOSE là bao nhiêu? | 1 | 2 | 2 |
-| q14 | price_band | Cổ phiếu niêm yết trên Sở giao dịch Hà Nội được phép tăng giảm tối đa bao nhiêu phần trăm mỗi phiên? | — | 1 | 7 |
+| q14 | price_band | Cổ phiếu niêm yết trên Sở giao dịch Hà Nội được phép tăng giảm tối đa bao nhiêu phần trăm mỗi phiên? | — | 1 | 6 |
 | q15 | price_band | bien do gia ngay giao dich dau tien cua co phieu moi niem yet tren HOSE | 1 | 1 | 1 |
 | q16 | price_band | Giá trần và giá sàn của một mã cổ phiếu được tính như thế nào? | 1 | 1 | 1 |
 | q17 | trading | Giá tham chiếu của cổ phiếu được xác định ra sao? | 1 | 1 | 1 |
@@ -40,7 +40,7 @@ Latency excludes the query-embedding API call (cached vectors); it measures loca
 | q23 | trading | Giao dịch cổ phiếu lô lẻ tại HNX được quy định như thế nào? | 1 | 1 | 1 |
 | q24 | trading | Cơ chế ngắt mạch thị trường chứng khoán là gì? | 1 | 1 | 1 |
 | q25 | trading | Nhà đầu tư được mua và bán cùng một mã trong ngày (T+0) khi nào? | 5 | 2 | 4 |
-| q26 | trading | Short selling có bảo đảm được quy định ra sao ở Việt Nam? | 7 | 1 | 2 |
+| q26 | trading | Short selling có bảo đảm được quy định ra sao ở Việt Nam? | 8 | 1 | 2 |
 | q27 | law | Luật Chứng khoán 2019 nghiêm cấm những hành vi nào trong hoạt động chứng khoán? | 2 | 1 | 1 |
 | q28 | internal | What bad-event label is used to validate the margin risk scorecard out of sample? | 1 | 1 | 1 |
 | q29 | internal | Sáu yếu tố rủi ro dùng để tính điểm rủi ro ký quỹ là những yếu tố nào? | — | 1 | 9 |
