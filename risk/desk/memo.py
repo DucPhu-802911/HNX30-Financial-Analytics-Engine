@@ -282,6 +282,27 @@ def _to_float_or_none(value: Any) -> float | None:
     return num if math.isfinite(num) else None
 
 
+_TRUE_STRINGS = frozenset({"true", "t", "1", "yes", "y"})
+_FALSE_STRINGS = frozenset({"false", "f", "0", "no", "n", ""})
+
+
+def _parse_bool_flag(value: Any) -> bool | None:
+    """Strict boolean parse for serialized flags; ``None`` means invalid/unknown (never truthiness)."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return bool(value) if value in (0, 1) else None
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in _TRUE_STRINGS:
+            return True
+        if low in _FALSE_STRINGS:
+            return False
+    return None
+
+
 def _to_nonneg_int_or_none(value: Any) -> int | None:
     num = _to_float_or_none(value)
     if num is None or num < 0:
@@ -307,16 +328,27 @@ def _fmt_ratio(value: int | float | None) -> str:
     return f"{float(value):.2f}%"
 
 
+def _fmt_bn(value: float) -> str:
+    """Billion-VND amount at the facts' precision (4 dp), trimmed to at least 2 dp.
+
+    Facts keep 4 decimals; printing only 2 turned a 1 million VND shortfall into "0.00".
+    """
+    txt = f"{float(value):.4f}"
+    while txt.endswith("0") and len(txt.split(".")[1]) > 2:
+        txt = txt[:-1]
+    return txt
+
+
 def _fmt_delta_vi(delta: int | float, unit: str = "", *, decimals: int = 0) -> str:
     """Format a signed delta in Vietnamese consistent with ``verify_numeric_grounding``."""
     suffix = f" {unit}".rstrip() if unit else ""
     if abs(float(delta)) < 1e-9:
-        zero_str = f"{0.0:.{decimals}f}" if decimals > 0 else "0"
+        zero_str = _fmt_bn(0.0) if decimals == 4 else (f"{0.0:.{decimals}f}" if decimals > 0 else "0")
         return f"không đổi ({zero_str}{suffix})"
     if float(delta) > 0:
-        mag = f"{float(delta):.{decimals}f}" if decimals > 0 else str(int(round(float(delta))))
+        mag = _fmt_bn(float(delta)) if decimals == 4 else (f"{float(delta):.{decimals}f}" if decimals > 0 else str(int(round(float(delta)))))
         return f"tăng {mag}{suffix}"
-    mag = f"{abs(float(delta)):.{decimals}f}" if decimals > 0 else str(int(round(abs(float(delta)))))
+    mag = _fmt_bn(abs(float(delta))) if decimals == 4 else (f"{abs(float(delta)):.{decimals}f}" if decimals > 0 else str(int(round(abs(float(delta))))))
     return f"giảm {mag}{suffix}"
 
 
@@ -380,7 +412,53 @@ def _redact_account_identifiers(text: str, known_ids: Iterable[str] = ()) -> str
     return out
 
 
-def _contains_account_pii(text: str, *, forbidden_ids: Iterable[str] = ()) -> bool:
+def _reject_unsupported_account_ids(known_ids: Iterable[str]) -> None:
+    """Fail closed on identifiers the redaction/guard cannot match safely (1-char non-numeric IDs).
+
+    A single letter (e.g. "A") cannot be redacted from prose without destroying tier labels and
+    words, and skipping it would let it reach the prompt facts / LLM prompt, so the memo refuses
+    to build instead of silently leaking it.
+    """
+    bad = sorted({t for t in (str(x or "").strip() for x in known_ids) if t and not t.isdigit() and len(t) < 2})
+    if bad:
+        raise ValueError(
+            f"Unsupported account identifier format ({len(bad)} id(s) shorter than 2 non-numeric characters); "
+            "refusing to build the memo"
+        )
+
+
+def _scrub_diagnostics(items: Iterable[Any], known_ids: Iterable[str]) -> list[str]:
+    """Drop diagnostic entries (e.g. rejected numbers) that contain or equal a known account identifier."""
+    ids = tuple(str(x or "").strip() for x in known_ids if str(x or "").strip())
+    id_set = set(ids)
+    out: list[str] = []
+    for item in items:
+        text = str(item)
+        stripped = text.strip()
+        if stripped in id_set or _contains_account_pii(text, forbidden_ids=ids):
+            continue
+        if any(tok.isdigit() and re.search(rf"(?<![0-9]){re.escape(tok)}(?![0-9])", text) for tok in ids):
+            continue
+        out.append(text)
+    return out
+
+
+def _strip_valid_citation_markers(text: str, citations: Sequence[Any]) -> str:
+    """Remove trusted ``[n]`` markers that refer to real citations before the account-ID scan."""
+    valid = {int(getattr(c, "ref", -1)) for c in citations}
+    return _CITATION_REF_RE.sub(lambda m: " " if int(m.group(1)) in valid else m.group(0), text)
+
+
+def _contains_account_pii(
+    text: str, *, forbidden_ids: Iterable[str] = (), numeric_requires_cue: bool = False
+) -> bool:
+    """Detect account identifiers in text.
+
+    ``numeric_requires_cue`` is for trusted template prose (the deterministic memo), whose bare small
+    integers are generated counts: a numeric ID then only counts as leaked when an account cue
+    ("tài khoản", "khách hàng", "#", ...) precedes it. Free text from sources is redacted earlier,
+    and LLM output is always checked strictly.
+    """
     if _ACCOUNT_KEY_RE.search(text) or _ACC_TOKEN_RE.search(text):
         return True
     for raw_id in forbidden_ids:
@@ -389,7 +467,10 @@ def _contains_account_pii(text: str, *, forbidden_ids: Iterable[str] = ()) -> bo
             continue
         if tok.isdigit():
             for m in re.finditer(rf"(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])", text):
-                if _is_numeric_id_occurrence(text, m.start(), m.end()):
+                if numeric_requires_cue:
+                    if _ACCOUNT_CUE_PREFIX_RE.search(text[max(0, m.start() - 35):m.start()]):
+                        return True
+                elif _is_numeric_id_occurrence(text, m.start(), m.end()):
                     return True
         elif len(tok) >= 2:
             if re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])", text):
@@ -475,6 +556,9 @@ def _normalize_proposal_rows(
 
     for raw in proposals:
         d = _row_to_dict(raw)
+        if d.get("as_of") is None and (expected_date is not None or strict_before is not None):
+            # An undated row cannot be placed in a trading session: never let it bypass the checks.
+            raise ValueError(f"{snapshot_label} contains a row without an explicit as_of snapshot date")
         if d.get("as_of") is not None:
             row_date = _to_date(d["as_of"])
             seen_dates.add(row_date)
@@ -547,12 +631,22 @@ def _normalize_proposal_rows(
     return normalized, proposal_ids
 
 
+def _previous_weekday(day: date) -> date:
+    """Previous Mon-Fri date. Callers with an exchange calendar pass ``prev_session_date`` instead;
+    around holidays this conservative default makes the comparison unavailable rather than wrong."""
+    prev = day - timedelta(days=1)
+    while prev.weekday() >= 5:
+        prev -= timedelta(days=1)
+    return prev
+
+
 def _summarize_proposals_and_decisions(
     proposals: Sequence[Mapping[str, Any] | Proposal | ProposalDraft],
     decisions: Sequence[Mapping[str, Any] | Decision],
     prev_proposals: Sequence[Mapping[str, Any] | Proposal | ProposalDraft] | None,
     as_of: date,
     max_proposals: int,
+    prev_session_date: date | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], set[str]]:
     cur_rows, cur_proposal_ids = _normalize_proposal_rows(
         proposals,
@@ -566,8 +660,13 @@ def _summarize_proposals_and_decisions(
     missing_ratio_count = 0
     trigger_codes: set[str] = set()
 
+    invalid_action_count = 0
     for row in cur_rows:
+        # Normalize the action once; counts and the actionable list must use the same value.
         act = row["action"] if row["action"] in counts else "no_change"
+        if row["action"] not in counts:
+            invalid_action_count += 1
+        row["action_normalized"] = act
         counts[act] += 1
         if act == "remove" and row["is_regulatory"]:
             regulatory_remove_count += 1
@@ -589,7 +688,7 @@ def _summarize_proposals_and_decisions(
             return -1.0
         return float(cur_r) - float(prop_r)
 
-    actionable_rows = [r for r in cur_rows if r["action"] != "no_change"]
+    actionable_rows = [r for r in cur_rows if r["action_normalized"] != "no_change"]
     actionable_rows.sort(
         key=lambda r: (
             _ACTION_ORDER.get(r["action"], 9),
@@ -611,14 +710,34 @@ def _summarize_proposals_and_decisions(
         for r in actionable_rows[:max_proposals]
     ]
 
-    # Deltas vs previous trading-session snapshot (strictly < as_of)
-    has_prev = prev_proposals is not None
+    # Deltas vs the previous trading-session snapshot. The comparison is reported only when the
+    # snapshot is explicitly dated AND is the expected previous session; otherwise it is unavailable.
+    prev_rows: list[dict[str, Any]] | None = None
+    prev_unavailable_reason: str | None = None
     if prev_proposals is not None:
-        prev_rows, _ = _normalize_proposal_rows(
-            prev_proposals,
-            snapshot_label="prev_proposals",
-            strict_before=as_of,
-        )
+        expected_prev = prev_session_date or _previous_weekday(as_of)
+        try:
+            prev_rows, _ = _normalize_proposal_rows(
+                prev_proposals,
+                snapshot_label="prev_proposals",
+                strict_before=as_of,
+            )
+            prev_dates = {_to_date(_row_to_dict(r)["as_of"]) for r in prev_proposals}
+            if prev_rows and prev_dates != {expected_prev}:
+                prev_unavailable_reason = (
+                    f"previous snapshot dated {sorted(d.isoformat() for d in prev_dates)} is not the expected "
+                    f"previous trading session {expected_prev.isoformat()}"
+                )
+                prev_rows = None
+        except ValueError as exc:
+            # Corrupt snapshots (current-day rows, mixed dates) still fail closed; only a snapshot whose
+            # session cannot be established (undated) makes the comparison unavailable.
+            if "without an explicit as_of" not in str(exc):
+                raise
+            prev_unavailable_reason = str(exc)
+            prev_rows = None
+    has_prev = prev_rows is not None
+    if prev_rows is not None:
         prev_counts = {"remove": 0, "cut_ratio": 0, "restore": 0, "no_change": 0}
         prev_by_action: dict[str, set[str]] = {"remove": set(), "cut_ratio": set(), "restore": set()}
         for r in prev_rows:
@@ -652,6 +771,7 @@ def _summarize_proposals_and_decisions(
     proposals_summary = {
         "total_proposals": len(cur_rows),
         "actionable_count": counts["remove"] + counts["cut_ratio"] + counts["restore"],
+        "invalid_action_count": invalid_action_count,
         "remove_count": counts["remove"],
         "regulatory_remove_count": regulatory_remove_count,
         "cut_ratio_count": counts["cut_ratio"],
@@ -660,6 +780,7 @@ def _summarize_proposals_and_decisions(
         "missing_ratio_count": missing_ratio_count,
         "by_exchange": {k: by_exchange[k] for k in sorted(by_exchange)},
         "has_previous_session": has_prev,
+        "previous_session_unavailable_reason": prev_unavailable_reason,
         "delta_actionable_count": delta_actionable,
         "delta_remove_count": delta_remove,
         "delta_cut_ratio_count": delta_cut,
@@ -672,6 +793,7 @@ def _summarize_proposals_and_decisions(
 
     approve_count = 0
     override_count = 0
+    unattributed_decisions = 0
     for raw_dec in decisions:
         dec = _row_to_dict(raw_dec)
 
@@ -686,14 +808,23 @@ def _summarize_proposals_and_decisions(
         if dec_date is not None and dec_date > as_of:
             continue
 
-        # Scope to current session proposals when proposal_id linkage is present.
+        # Positive session attribution is required (never "counted unless proven otherwise"):
+        #  - linked decisions count only when they point at a proposal of the current session
+        #    (with an empty current proposal set, no linked decision can belong to it);
+        #  - unlinked decisions count only when explicitly dated to the target session
+        #    (session as_of or a decision timestamp on that business date).
         raw_pid = dec.get("proposal_id")
-        if cur_proposal_ids and raw_pid is not None and str(raw_pid).strip():
+        linked = raw_pid is not None and str(raw_pid).strip() != ""
+        if linked:
             if str(raw_pid).strip() not in cur_proposal_ids:
                 continue
-        elif dec_date is not None and dec_date < as_of:
-            # Unlinked decision from an earlier trading session does not belong to target session.
-            continue
+        else:
+            session_attributed = (dec.get("as_of") is not None and _to_date(dec["as_of"]) == as_of) or (
+                dec_date is not None and dec_date == as_of
+            )
+            if not session_attributed:
+                unattributed_decisions += 1
+                continue
 
         act = _enum_str(dec.get("action")).strip().lower()
         if act == "approve":
@@ -705,6 +836,8 @@ def _summarize_proposals_and_decisions(
         "total_decisions": approve_count + override_count,
         "approve_count": approve_count,
         "override_count": override_count,
+        # Decisions that could not be attributed to the target session are reported, not counted.
+        "unattributed_decision_count": unattributed_decisions,
     }
     return proposals_summary, decisions_summary, trigger_codes
 
@@ -729,8 +862,11 @@ def _aggregate_call_rows(
     total_shortfall_vnd = 0
     by_exchange: dict[str, dict[str, Any]] = {}
 
+    unpriced_ids: set[str] = set()
+    unpriced_without_id = 0
     for raw in rows:
         d = _row_to_dict(raw)
+        raw_id = ""
         if d.get("account_id") is not None:
             raw_id = str(d["account_id"]).strip()
             if raw_id:
@@ -751,7 +887,11 @@ def _aggregate_call_rows(
             and st_stress in _VALID_CALL_STATUSES
         )
         is_explicit_missing = dq == "DATA_MISSING" or st_now == "DATA_MISSING" or st_stress == "DATA_MISSING"
-        is_missing = (not has_valid_fields) or is_explicit_missing or (shortfall_val is None)
+        newly_flag = _parse_bool_flag(d.get("newly_crossing"))
+        zero_flag = _parse_bool_flag(d.get("zero_capacity"))
+        # An unparseable flag makes the row's risk classification untrustworthy -> count it as missing.
+        invalid_flags = newly_flag is None or zero_flag is None
+        is_missing = (not has_valid_fields) or is_explicit_missing or (shortfall_val is None) or invalid_flags
 
         is_force = (not is_missing) and (st_now == "FORCE_SELL" or st_stress == "FORCE_SELL")
         is_call = (not is_missing) and (not is_force) and (st_now == "MARGIN_CALL" or st_stress == "MARGIN_CALL")
@@ -759,6 +899,10 @@ def _aggregate_call_rows(
         shortfall = 0 if is_missing else (shortfall_val or 0)
         if is_missing:
             data_missing_count += 1
+            if raw_id:
+                unpriced_ids.add(raw_id)
+            else:
+                unpriced_without_id += 1
         elif is_force:
             force_sell_count += 1
         elif is_call:
@@ -766,9 +910,9 @@ def _aggregate_call_rows(
         else:
             ok_count += 1
 
-        if not is_missing and bool(d.get("newly_crossing")):
+        if not is_missing and newly_flag:
             newly_crossing_count += 1
-        if bool(d.get("zero_capacity")):
+        if zero_flag:
             zero_capacity_count += 1
         total_shortfall_vnd += shortfall
 
@@ -811,7 +955,10 @@ def _aggregate_call_rows(
         "newly_crossing_count": newly_crossing_count,
         "zero_capacity_count": zero_capacity_count,
         "total_shortfall_bn_vnd": round(total_shortfall_vnd / 1_000_000_000, 4),
+        # total_shortfall_bn_vnd covers priced accounts only; unpriced ones are counted in data_missing_count.
+        "shortfall_scope": "priced_accounts_only" if data_missing_count else "all_accounts",
         "by_exchange": ex_summary,
+        "_unpriced_key": (frozenset(unpriced_ids), unpriced_without_id),
     }
     return summary, raw_account_ids
 
@@ -829,8 +976,15 @@ def _summarize_early_warning(
         cur["delta_force_sell_count"] = cur["force_sell_count"] - prev["force_sell_count"]
         cur["delta_warning_count"] = cur["warning_count"] - prev["warning_count"]
         cur["delta_data_missing_count"] = cur["data_missing_count"] - prev["data_missing_count"]
-        cur["delta_shortfall_bn_vnd"] = round(
-            cur["total_shortfall_bn_vnd"] - prev["total_shortfall_bn_vnd"], 4
+        # Unpriced accounts contribute 0 to the priced subtotal, so a portfolio delta is only meaningful
+        # when valuation coverage is complete on both sessions; otherwise withhold it.
+        # Comparable only when the same accounts are unpriced on both sessions (rows without an id
+        # cannot be matched, so any of them makes coverage unverifiable).
+        cur_key, prev_key = cur["_unpriced_key"], prev["_unpriced_key"]
+        comparable = cur_key[1] == 0 and prev_key[1] == 0 and cur_key[0] == prev_key[0]
+        cur["shortfall_delta_comparable"] = comparable
+        cur["delta_shortfall_bn_vnd"] = (
+            round(cur["total_shortfall_bn_vnd"] - prev["total_shortfall_bn_vnd"], 4) if comparable else None
         )
     else:
         cur["has_previous_session"] = False
@@ -839,6 +993,8 @@ def _summarize_early_warning(
         cur["delta_warning_count"] = None
         cur["delta_data_missing_count"] = None
         cur["delta_shortfall_bn_vnd"] = None
+        cur["shortfall_delta_comparable"] = False
+    cur.pop("_unpriced_key", None)
     return cur, raw_ids
 
 
@@ -1055,7 +1211,12 @@ def _retrieve_citations(
         for doc_id, meta in retriever.index.sources.items()
         if str(meta.get("kind") or "").lower() == "regulation"
     )
-    doc_filter = reg_doc_ids if reg_doc_ids else None
+    # No regulation sources -> no regulatory citations (callers then return insufficient evidence).
+    # Never fall back to an unfiltered search: a corporate disclosure must not become the legal basis.
+    if not reg_doc_ids:
+        return [], str(rag_mode)
+    doc_filter = reg_doc_ids
+    reg_doc_set = set(reg_doc_ids)
 
     best_hit_by_cid: dict[str, Hit] = {}
     per_query_cids: list[list[str]] = []
@@ -1071,6 +1232,9 @@ def _retrieve_citations(
                 continue
             cid = str(hit.chunk.get("chunk_id") or "").strip()
             if not cid:
+                continue
+            # Defence in depth: keep only hits whose source is a regulation, whatever the retriever did.
+            if str(hit.chunk.get("doc_id") or "") not in reg_doc_set:
                 continue
             if cid not in best_hit_by_cid or hit.score > best_hit_by_cid[cid].score:
                 best_hit_by_cid[cid] = hit
@@ -1133,6 +1297,22 @@ def _retrieve_citations(
 # ---------------------------------------------------------------------------
 # Public API: context builder, allowed numbers, validator, deterministic & LLM
 # ---------------------------------------------------------------------------
+def _default_memo_retriever(rag_mode: str) -> HybridRetriever:
+    """Configured retriever: real query embeddings for hybrid/vector modes when a Gemini key exists.
+
+    Falls back to BM25 only when embeddings are unavailable (no key, or the retriever's own
+    per-query degradation on quota/network errors).
+    """
+    embed = None
+    if str(rag_mode).lower() != "bm25":
+        key = (get_gemini_api_key() or "").strip()
+        if key:
+            from rag.embeddings import GeminiEmbedder
+
+            embed = GeminiEmbedder(key).embed_query
+    return HybridRetriever(load_index(), embed_query=embed)
+
+
 def build_memo_context(
     as_of: date,
     *,
@@ -1146,6 +1326,7 @@ def build_memo_context(
     retriever: HybridRetriever | None = None,
     desk_cfg: Mapping[str, Any] | None = None,
     rag_mode: str | None = None,
+    prev_session_date: date | None = None,
 ) -> MemoContext:
     """Build causal, PII-free structured facts and retrieved regulation citations for ``as_of``."""
     as_of_d = _to_date(as_of)
@@ -1159,6 +1340,7 @@ def build_memo_context(
     # Aggregate call rows first so known account identifiers can be redacted from free-text feeds.
     early_warning_summary, raw_account_ids = _summarize_early_warning(call_rows, prev_call_rows)
     known_ids_tuple = tuple(sorted(raw_account_ids))
+    _reject_unsupported_account_ids(known_ids_tuple)
 
     proposals_summary, decisions_summary, prop_triggers = _summarize_proposals_and_decisions(
         proposals,
@@ -1166,6 +1348,7 @@ def build_memo_context(
         prev_proposals,
         as_of_d,
         max_proposals,
+        prev_session_date=_to_date(prev_session_date) if prev_session_date is not None else None,
     )
     official_summary, list_triggers = _summarize_official_lists(
         official_lists, as_of_d, max_proposals
@@ -1199,7 +1382,7 @@ def build_memo_context(
         all_triggers,
     )
 
-    active_retriever = retriever if retriever is not None else HybridRetriever(load_index(), embed_query=None)
+    active_retriever = retriever if retriever is not None else _default_memo_retriever(effective_rag_mode)
     citations, mode_used = _retrieve_citations(
         active_retriever,
         queries,
@@ -1254,6 +1437,60 @@ def collect_memo_allowed_numbers(ctx: MemoContext) -> list[str]:
     return deduped
 
 
+# Count measures whose figures must be bound to the measure named next to them (not just "some
+# grounded number"): a draft that swaps margin-call and force-sell counts must fail validation.
+_BOUND_MEASURES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("margin_call_count", re.compile(r"gọi\s*ký\s*quỹ", re.IGNORECASE | re.UNICODE)),
+    ("force_sell_count", re.compile(r"giải\s*chấp", re.IGNORECASE | re.UNICODE)),
+    ("data_missing_count", re.compile(r"thiếu\s*dữ\s*liệu", re.IGNORECASE | re.UNICODE)),
+)
+_BOUND_NUM_BEFORE_RE = re.compile(
+    r"(?<![\d.,])(\d+(?:[.,]\d+)*)\s*(?:tài\s*khoản\s*)?(?:đang\s*|bị\s*|cần\s*)?$", re.IGNORECASE | re.UNICODE
+)
+_BOUND_NUM_AFTER_RE = re.compile(r"^\s*(?:[:=]|là)?\s*(\d+(?:[.,]\d+)*)(?!\d|[.,]\d|\s*%)", re.IGNORECASE | re.UNICODE)
+
+
+def collect_bound_measure_values(facts: Any) -> dict[str, set[float]]:
+    """Every value each bound count measure takes anywhere in the facts (total, per exchange, previous)."""
+    out: dict[str, set[float]] = {name: set() for name, _ in _BOUND_MEASURES}
+
+    def _walk(obj: Any) -> None:
+        if isinstance(obj, Mapping):
+            for k, v in obj.items():
+                if k in out and not isinstance(v, bool):
+                    num = _to_float_or_none(v)
+                    if num is not None:
+                        out[k].add(num)
+                _walk(v)
+        elif isinstance(obj, (list, tuple)):
+            for item in obj:
+                _walk(item)
+
+    _walk(facts)
+    return out
+
+
+def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]]) -> list[str]:
+    errors: list[str] = []
+    for name, kw_re in _BOUND_MEASURES:
+        allowed = bound_values.get(name)
+        if not allowed:
+            continue
+        for m in kw_re.finditer(unit):
+            candidates = []
+            before = _BOUND_NUM_BEFORE_RE.search(unit[: m.start()])
+            if before:
+                candidates.append(before.group(1))
+            after = _BOUND_NUM_AFTER_RE.match(unit[m.end():])
+            if after:
+                candidates.append(after.group(1))
+            for raw in candidates:
+                num = _to_float_or_none(raw.replace(",", "").rstrip("."))
+                if num is not None and not any(abs(num - a) < 1e-9 for a in allowed):
+                    errors.append(f"{name}={raw}")
+    return errors
+
+
 def render_memo_markdown(sections: Sequence[MemoSection]) -> str:
     """Render memo sections into canonical Vietnamese Markdown."""
     return "\n\n".join(f"## {sec.title}\n\n{sec.body}" for sec in sections)
@@ -1281,6 +1518,7 @@ def validate_memo_output(
     sections: Sequence[MemoSection | Mapping[str, Any]],
     allowed_numbers: Iterable[str | int | float],
     citations: Sequence[MemoCitation | Mapping[str, Any]],
+    bound_values: Mapping[str, set[float]] | None = None,
 ) -> MemoValidationResult:
     """Verify fixed sections, numeric grounding (with sign), citation resolution, and legal claim citations."""
     normalized_sections: list[MemoSection] = []
@@ -1313,11 +1551,14 @@ def validate_memo_output(
                 missing_sections.append(required_id)
 
     valid_refs: set[int] = set()
+    passage_by_ref: dict[int, str] = {}
     for raw_cit in citations:
         if isinstance(raw_cit, MemoCitation):
             valid_refs.add(int(raw_cit.ref))
+            passage_by_ref[int(raw_cit.ref)] = _nfc(raw_cit.text or "")
         elif isinstance(raw_cit, Mapping) and raw_cit.get("ref") is not None:
             valid_refs.add(int(raw_cit["ref"]))
+            passage_by_ref[int(raw_cit["ref"])] = _nfc(raw_cit.get("text") or "")
 
     allowed_list = list(allowed_numbers)
     checked_numbers: list[str] = []
@@ -1363,6 +1604,11 @@ def validate_memo_output(
             )
 
         for unit_idx, unit in enumerate(_split_claim_units(sec.body), start=1):
+            if bound_values:
+                for err in _bound_measure_violations(unit, bound_values):
+                    if err not in seen_rejected:
+                        seen_rejected.add(err)
+                        rejected_numbers.append(err)
             if _REGULATORY_CLAIM_RE.search(unit):
                 unit_refs = [int(m.group(1)) for m in _CITATION_REF_RE.finditer(unit)]
                 valid_unit_refs = [r for r in unit_refs if r in valid_refs]
@@ -1370,6 +1616,11 @@ def validate_memo_output(
                     citation_errors.append(
                         f"Uncited regulatory claim in section '{sec.id}' (unit {unit_idx})"
                     )
+                elif sec.id != "regulatory_basis":
+                    for topic in _unsupported_claim_topics(unit, valid_unit_refs, passage_by_ref):
+                        citation_errors.append(
+                            f"Citation does not support {topic} claim in section '{sec.id}' (unit {unit_idx})"
+                        )
 
     passed = (
         len(missing_sections) == 0
@@ -1384,6 +1635,42 @@ def validate_memo_output(
         missing_sections=missing_sections,
         cited_refs=cited_refs_ordered,
     )
+
+
+_ELIGIBILITY_PASSAGE_RE = re.compile(
+    r"(?i)(?:không\s+)?đủ\s+điều\s+kiện\s+(?:để\s+)?(?:giao\s+dịch\s+)?ký\s+quỹ"
+    r"|điều\s+kiện\s+(?:giao\s+dịch\s+|chứng\s+khoán\s+)?ký\s+quỹ"
+    r"|chứng\s+khoán\s+(?:được\s+)?(?:phép\s+)?giao\s+dịch\s+ký\s+quỹ"
+    r"|danh\s+sách\s+chứng\s+khoán[^.]{0,80}ký\s+quỹ",
+    re.UNICODE,
+)
+# (topic, claim pattern, passage pattern): a regulatory claim on a topic must cite a passage that
+# actually talks about that topic (an existing-but-unrelated reference is a citation error).
+_CLAIM_SUPPORT_TOPICS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = (
+    (
+        "eligibility",
+        re.compile(r"(?i)đủ\s+điều\s+kiện|danh\s+sách\s+(?:chứng\s+khoán|loại|không)", re.UNICODE),
+        _ELIGIBILITY_PASSAGE_RE,
+    ),
+    (
+        "maintenance_ratio",
+        re.compile(r"(?i)(?:tỷ\s+lệ\s+)?ký\s+quỹ\s+duy\s+trì|tỷ\s+lệ\s+duy\s+trì", re.UNICODE),
+        re.compile(r"(?i)duy\s+trì", re.UNICODE),
+    ),
+    (
+        "force_sell",
+        re.compile(r"(?i)giải\s+chấp|bán\s+(?:bắt\s+buộc|xử\s+lý)", re.UNICODE),
+        re.compile(r"(?i)giải\s+chấp|bán\s+(?:bắt\s+buộc|xử\s+lý)|xử\s+lý\s+tài\s+sản|bán\s+chứng\s+khoán", re.UNICODE),
+    ),
+)
+
+
+def _unsupported_claim_topics(unit: str, refs: Sequence[int], passage_by_ref: Mapping[int, str]) -> list[str]:
+    errs = []
+    for topic, claim_re, passage_re in _CLAIM_SUPPORT_TOPICS:
+        if claim_re.search(unit) and not any(passage_re.search(passage_by_ref.get(r, "")) for r in refs):
+            errs.append(topic)
+    return errs
 
 
 def _pick_citation_ref(citations: Sequence[MemoCitation], *keywords: str) -> int | None:
@@ -1401,16 +1688,10 @@ def _pick_citation_ref(citations: Sequence[MemoCitation], *keywords: str) -> int
 
 def _pick_eligibility_citation_ref(citations: Sequence[MemoCitation]) -> int | None:
     """Return a citation ref that genuinely supports margin eligibility criteria, or ``None``."""
+    # Selected by what the passage says (the substantive eligibility provision), never by document
+    # number alone: e.g. 1205/QĐ-UBCK's entry-into-force article is not eligibility evidence.
     for cit in citations:
-        cit_meta_text = f"{cit.doc_id or ''} {cit.doc_number or ''} {cit.citation}".lower()
-        body_text = f"{cit.citation} {cit.text or ''}".lower()
-        if "không đủ điều kiện" in body_text or "điều kiện giao dịch ký quỹ" in body_text:
-            return cit.ref
-        if "1205/qđ-ubck" in cit_meta_text or "qd1205_2017_ubck" in cit_meta_text:
-            return cit.ref
-        if ("87/qđ-ubck" in cit_meta_text or "qd87_2017_ubck" in cit_meta_text) and (
-            "điều 3" in body_text or "danh sách" in body_text
-        ):
+        if _ELIGIBILITY_PASSAGE_RE.search(_nfc(cit.text or "")):
             return cit.ref
     return None
 
@@ -1424,9 +1705,9 @@ def _insufficient_evidence_result(
     missing_sections: Sequence[str] = (),
     pre_fallback_guard_passed: bool | None = None,
 ) -> InsufficientRegulatoryEvidence:
-    cit_errs = list(citation_errors)
-    rej_nums = list(rejected_numbers)
-    miss_secs = list(missing_sections)
+    cit_errs = _scrub_diagnostics(citation_errors, ctx.known_account_ids)
+    rej_nums = _scrub_diagnostics(rejected_numbers, ctx.known_account_ids)
+    miss_secs = _scrub_diagnostics(missing_sections, ctx.known_account_ids)
     return InsufficientRegulatoryEvidence(
         as_of=ctx.as_of,
         reason="insufficient_regulatory_evidence",
@@ -1503,12 +1784,16 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
     if calls["has_previous_session"]:
         s1_lines.append(
             f"- Nhóm tài khoản cảnh báo sớm {_fmt_delta_vi(calls['delta_warning_count'])}; "
-            f"tổng thiếu hụt ký quỹ {_fmt_delta_vi(calls['delta_shortfall_bn_vnd'], 'tỷ VND', decimals=2)}."
+            + (
+                f"tổng thiếu hụt ký quỹ {_fmt_delta_vi(calls['delta_shortfall_bn_vnd'], 'tỷ VND', decimals=4)}."
+                if calls.get("delta_shortfall_bn_vnd") is not None
+                else "chưa so sánh được tổng thiếu hụt ký quỹ do thiếu dữ liệu định giá."
+            )
         )
     else:
         s1_lines.append(
             f"- Danh mục tín dụng ghi nhận {calls['warning_count']} tài khoản cảnh báo sớm "
-            f"với tổng thiếu hụt {calls['total_shortfall_bn_vnd']:.2f} tỷ VND."
+            f"với tổng thiếu hụt {_fmt_bn(calls['total_shortfall_bn_vnd'])} tỷ VND."
         )
 
     # Section 2: proposals_and_decisions
@@ -1567,11 +1852,13 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
             f"{calls['newly_crossing_count']} tài khoản mới vượt ngưỡng, "
             f"{calls['data_missing_count']} tài khoản thiếu dữ liệu định giá."
         ),
-        f"- Tổng giá trị thiếu hụt ký quỹ ước tính dưới kịch bản kiểm tra sức chịu đựng: {calls['total_shortfall_bn_vnd']:.2f} tỷ VND.",
+        f"- Tổng giá trị thiếu hụt ký quỹ ước tính dưới kịch bản kiểm tra sức chịu đựng"
+        + (" (chỉ gồm các tài khoản có định giá)" if calls.get("data_missing_count") else "")
+        + f": {_fmt_bn(calls['total_shortfall_bn_vnd'])} tỷ VND.",
     ]
     if calls.get("by_exchange"):
         ex_bits = [
-            f"{ex}: {b['margin_call_count']} gọi ký quỹ, {b['force_sell_count']} giải chấp ({b['shortfall_bn_vnd']:.2f} tỷ VND)"
+            f"{ex}: {b['margin_call_count']} gọi ký quỹ, {b['force_sell_count']} giải chấp ({_fmt_bn(b['shortfall_bn_vnd'])} tỷ VND)"
             for ex, b in calls["by_exchange"].items()
         ]
         s3_lines.append("- Phân bổ theo sàn: " + "; ".join(ex_bits) + ".")
@@ -1579,7 +1866,11 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
         s3_lines.append(
             f"- Biến động so với phiên trước: gọi ký quỹ {_fmt_delta_vi(calls['delta_margin_call_count'])}, "
             f"giải chấp {_fmt_delta_vi(calls['delta_force_sell_count'])}, "
-            f"thiếu hụt {_fmt_delta_vi(calls['delta_shortfall_bn_vnd'], 'tỷ VND', decimals=2)}."
+            + (
+                f"thiếu hụt {_fmt_delta_vi(calls['delta_shortfall_bn_vnd'], 'tỷ VND', decimals=4)}."
+                if calls.get("delta_shortfall_bn_vnd") is not None
+                else "thiếu hụt chưa so sánh được do thiếu dữ liệu định giá."
+            )
         )
 
     # Section 4: disclosures_and_watch
@@ -1651,7 +1942,9 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
         for sec_id, title in FIXED_MEMO_SECTIONS
     ]
     allowed_numbers = collect_memo_allowed_numbers(ctx)
-    validation = validate_memo_output(sections, allowed_numbers, ctx.citations)
+    validation = validate_memo_output(
+        sections, allowed_numbers, ctx.citations, bound_values=collect_bound_measure_values(ctx.prompt_facts)
+    )
     rendered = render_memo_markdown(sections)
 
     if not validation.passed:
@@ -1663,7 +1956,14 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
             missing_sections=validation.missing_sections,
         )
 
-    if _contains_account_pii(rendered, forbidden_ids=ctx.known_account_ids):
+    if any(
+        _contains_account_pii(
+            _strip_valid_citation_markers(sec.body, ctx.citations),
+            forbidden_ids=ctx.known_account_ids,
+            numeric_requires_cue=True,
+        )
+        for sec in sections
+    ):
         raise ValueError("Forbidden customer account identifier leaked into deterministic memo output")
 
     return MemoDraft(
@@ -1830,6 +2130,9 @@ def generate_daily_memo(
         missing_sections: list[str],
         pre_fallback_passed: bool | None,
     ) -> MemoGenerationResult:
+        rejected_numbers = _scrub_diagnostics(rejected_numbers, ctx.known_account_ids)
+        citation_errors = _scrub_diagnostics(citation_errors, ctx.known_account_ids)
+        missing_sections = _scrub_diagnostics(missing_sections, ctx.known_account_ids)
         det = build_deterministic_memo(ctx)
         if not isinstance(det, MemoDraft):
             return InsufficientRegulatoryEvidence(
@@ -1872,21 +2175,26 @@ def generate_daily_memo(
         rendered = render_memo_markdown(sections) if sections else ""
 
         # Check PII on raw text, every decoded section, AND final rendered Markdown.
-        pii_found = _contains_account_pii(candidate_text, forbidden_ids=ctx.known_account_ids)
+        # Check the raw candidate and every decoded section body. Fixed section titles are trusted
+        # template text and valid [n] markers are generated citations, so neither is scanned
+        # (a numeric account ID equal to a section/citation number must not reject a clean draft).
+        pii_found = _contains_account_pii(
+            _strip_valid_citation_markers(candidate_text, ctx.citations), forbidden_ids=ctx.known_account_ids
+        )
         if not pii_found:
             for sec in sections:
-                if _contains_account_pii(sec.title, forbidden_ids=ctx.known_account_ids) or _contains_account_pii(
-                    sec.body, forbidden_ids=ctx.known_account_ids
+                if _contains_account_pii(
+                    _strip_valid_citation_markers(sec.body, ctx.citations), forbidden_ids=ctx.known_account_ids
                 ):
                     pii_found = True
                     break
-        if not pii_found and rendered:
-            pii_found = _contains_account_pii(rendered, forbidden_ids=ctx.known_account_ids)
 
         if pii_found:
             extra_errors.append("Forbidden customer account identifier detected in LLM output")
 
-        val = validate_memo_output(sections, allowed_numbers, ctx.citations)
+        val = validate_memo_output(
+        sections, allowed_numbers, ctx.citations, bound_values=collect_bound_measure_values(ctx.prompt_facts)
+    )
         return sections, rendered, val, extra_errors, pii_found
 
     rem1 = deadline - time.monotonic()

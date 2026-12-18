@@ -484,6 +484,8 @@ def _seed_demo_workspace(conn, *, hbs_ratio=0) -> dict[str, Any]:
             (ws_id,),
         )
         proposals = {row[0]: {"id": row[1], "revision": row[2]} for row in cur.fetchall()}
+    if not conn.autocommit:
+        conn.commit()
 
     return {
         "ws_id": ws_id,
@@ -497,6 +499,13 @@ def _seed_demo_workspace(conn, *, hbs_ratio=0) -> dict[str, Any]:
 
 
 def _call_transition(conn, ws_id: uuid.UUID, actor_id: uuid.UUID, command: dict[str, Any]) -> dict[str, Any]:
+    from psycopg.pq import TransactionStatus
+
+    # Ensure each RPC runs in a top-level transaction rather than a SAVEPOINT
+    # inside an uncommitted read transaction (where SET LOCAL ROLE service_role
+    # would persist after RELEASE SAVEPOINT and break subsequent owner fixtures).
+    if not conn.autocommit and conn.info.transaction_status == TransactionStatus.INTRANS:
+        conn.commit()
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute("SET LOCAL ROLE service_role")
@@ -504,7 +513,9 @@ def _call_transition(conn, ws_id: uuid.UUID, actor_id: uuid.UUID, command: dict[
                 "SELECT public.desk_transition(%s, %s, %s::jsonb, %s)",
                 (ws_id, actor_id, json.dumps(command), uuid.uuid4()),
             )
-            return cur.fetchone()[0]
+            result = cur.fetchone()[0]
+            cur.execute("RESET ROLE")
+            return result
 
 
 def test_roles_override_reason_and_regulatory_lock(desk_pg_db: str) -> None:
@@ -1641,7 +1652,7 @@ def test_complete_migration_chain_and_schema_bootstrap_parity(desk_pg_admin_url:
                     FROM pg_proc p
                     JOIN pg_namespace n ON n.oid = p.pronamespace
                     CROSS JOIN unnest(%s::text[]) AS r(role_name)
-                    WHERE n.nspname = 'public' AND p.proname LIKE 'desk_%'
+                    WHERE n.nspname = 'public' AND p.proname LIKE 'desk_%%'
                     ORDER BY p.proname, pg_get_function_identity_arguments(p.oid), r.role_name
                     """,
                     (list(roles),),
@@ -1651,7 +1662,7 @@ def test_complete_migration_chain_and_schema_bootstrap_parity(desk_pg_admin_url:
                 cur.execute(
                     """
                     SELECT t.tbl_name, r.role_name, pr.priv_name,
-                           has_table_privilege(r.role_name, format('public.%I', t.tbl_name), pr.priv_name)
+                           has_table_privilege(r.role_name, format('public.%%I', t.tbl_name), pr.priv_name)
                     FROM unnest(%s::text[]) AS t(tbl_name)
                     CROSS JOIN unnest(%s::text[]) AS r(role_name)
                     CROSS JOIN unnest(%s::text[]) AS pr(priv_name)

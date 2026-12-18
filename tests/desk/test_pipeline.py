@@ -2355,6 +2355,10 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
     maker_id = uuid.uuid4()
     checker_id = uuid.uuid4()
 
+    def _bootstrap_policy_id(ws: uuid.UUID, as_of: str) -> str:
+        # Same derivation as scripts/build_desk_state.py (bootstrap_pol_id).
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"desk:bootstrap-policy:{ws}:{as_of}"))
+
     def _publish_payload(as_of: str, input_hash: str, *, include_bootstrap: bool, policy_id: str | None = None) -> dict[str, Any]:
         snap_id = str(uuid.uuid4())
         book_id = str(uuid.uuid4())
@@ -2449,7 +2453,10 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
             },
         }
         if include_bootstrap:
+            # Mirror scripts/build_desk_state.py: the bootstrap Policy v1 id is deterministic and the
+            # proposal rows already carry it, so a same-input_hash retry sends identical proposals.
             payload["bootstrap_policy"] = {
+                "id": policy_id,
                 "as_of": as_of,
                 "items": [
                     {"exchange": "HNX", "ticker": "HBS", "ratio_pct": "0.00"},
@@ -2474,11 +2481,12 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
                 cur.execute("SET LOCAL ROLE service_role")
                 cur.execute(
                     "SELECT public.desk_publish_run(%s, %s::jsonb, NULL, NULL)",
-                    (sys_ws, json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=True))),
+                    (sys_ws, json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=True, policy_id=_bootstrap_policy_id(sys_ws, "2026-12-11")))),
                 )
                 sys_res1 = cur.fetchone()[0]
                 assert sys_res1["run_created"] is True
                 sys_pol_id = sys_res1["policy_id"]
+                assert str(sys_pol_id) == _bootstrap_policy_id(sys_ws, "2026-12-11")
                 sys_run_id = sys_res1["run_id"]
 
                 cur.execute(
@@ -2528,7 +2536,7 @@ def test_daily_publish_retries_and_approval_refresh(desk_pg_db: str) -> None:
                 cur.execute("SET LOCAL ROLE service_role")
                 cur.execute(
                     "SELECT public.desk_publish_run(%s, %s::jsonb, NULL, NULL)",
-                    (demo_ws, json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=True))),
+                    (demo_ws, json.dumps(_publish_payload("2026-12-11", "hash-dec11", include_bootstrap=True, policy_id=_bootstrap_policy_id(demo_ws, "2026-12-11")))),
                 )
                 demo_pub = cur.fetchone()[0]
                 demo_pol_v1 = demo_pub["policy_id"]

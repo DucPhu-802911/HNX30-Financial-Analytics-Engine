@@ -154,6 +154,16 @@ def _sample_prev_call_rows() -> list[dict[str, Any]]:
             "zero_capacity": False,
             "data_quality": "OK",
         },
+        # Same unpriced account as today (ACC_0006): valuation coverage unchanged, so the delta is comparable.
+        {
+            "account_id": "ACC_0006",
+            "status_now": "DATA_MISSING",
+            "status_stress": "DATA_MISSING",
+            "shortfall_vnd": 0,
+            "newly_crossing": False,
+            "zero_capacity": True,
+            "data_quality": "DATA_MISSING",
+        },
     ]
 
 
@@ -1005,6 +1015,7 @@ def test_decisions_scoped_to_as_of_cutoff_and_session() -> None:
         "total_decisions": 1,
         "approve_count": 1,
         "override_count": 0,
+        "unattributed_decision_count": 0,
     }
     assert ctx_later.prompt_facts == ctx_base.prompt_facts
     assert ctx_later.prompt_hash == ctx_base.prompt_hash
@@ -1453,3 +1464,366 @@ def test_llm_single_monotonic_deadline_and_skip_repair_when_exhausted(
     assert call_count_b == 1
     assert draft_b.source_kind == MemoSourceKind.DETERMINISTIC_TEMPLATE
     assert draft_b.guard_meta.source == "deterministic_fallback_guard_rejected"
+
+
+# ---------------------------------------------------------------------------
+# Cross-vendor review round 3 (GPT-6.3 Astra): privacy regressions
+# ---------------------------------------------------------------------------
+def _ctx_with_accounts(account_ids: list[str]):
+    rows = [
+        {
+            "account_id": acc,
+            "status_now": "MARGIN_CALL",
+            "status_stress": "MARGIN_CALL",
+            "shortfall_vnd": 1_000_000_000,
+            "newly_crossing": False,
+            "zero_capacity": False,
+            "data_quality": "OK",
+        }
+        for acc in account_ids
+    ]
+    return build_memo_context(
+        date(2026, 12, 11),
+        proposals=_sample_proposals(),
+        decisions=_sample_decisions(),
+        prev_proposals=_sample_prev_proposals(),
+        call_rows=rows,
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=_offline_retriever(),
+    )
+
+
+def test_one_character_non_numeric_account_id_fails_closed() -> None:
+    """A 1-char non-numeric ID cannot be redacted safely, so the memo refuses to build instead of leaking it."""
+    with pytest.raises(ValueError, match="Unsupported account identifier"):
+        _ctx_with_accounts(["Z"])
+
+
+def test_numeric_account_id_equal_to_section_number_does_not_block_clean_memo() -> None:
+    """An account ID like "1" or "5" collides with heading/citation numbers but must not reject a clean memo."""
+    ctx = _ctx_with_accounts(["1", "5", "904321"])
+    draft = generate_daily_memo(ctx, use_llm=False)
+    assert isinstance(draft, MemoDraft)
+    assert "904321" not in draft.rendered_markdown
+
+    clean = (
+        '{"market_overview": "Phiên 2026-12-11 ghi nhận 3 đề xuất.", '
+        '"proposals_and_decisions": "Đề xuất loại bỏ 1 mã HBS và hạ tỷ lệ 1 mã AAA từ 40% xuống 20%.", '
+        '"early_warning_calls": "Ghi nhận 3 tài khoản cần theo dõi.", '
+        '"disclosures_and_watch": "Ghi nhận 2 sự kiện công bố thông tin đáng chú ý.", '
+        '"regulatory_basis": "Cơ sở đánh giá tuân thủ quy định giao dịch ký quỹ theo [1]."}'
+    )
+    fallback = generate_daily_memo(ctx, use_llm=True, generator_fn=lambda prompt, **kw: {"text": clean, "status": 200})
+    assert isinstance(fallback, MemoDraft)
+    # Whatever path it takes, no heading collision may raise and no real ID may surface.
+    assert "904321" not in fallback.rendered_markdown
+
+
+def test_rejected_draft_diagnostics_never_carry_account_ids() -> None:
+    """A draft rejected for containing a numeric account ID must not return that ID in guard metadata."""
+    ctx = _ctx_with_accounts(["904321"])
+    leaky = (
+        '{"market_overview": "Phiên 2026-12-11 ghi nhận 3 đề xuất.", '
+        '"proposals_and_decisions": "Đề xuất loại bỏ 1 mã HBS và hạ tỷ lệ 1 mã AAA từ 40% xuống 20%.", '
+        '"early_warning_calls": "Khách hàng 904321 bị gọi ký quỹ.", '
+        '"disclosures_and_watch": "Ghi nhận 2 sự kiện công bố thông tin đáng chú ý.", '
+        '"regulatory_basis": "Cơ sở đánh giá tuân thủ quy định giao dịch ký quỹ theo [1]."}'
+    )
+    result = generate_daily_memo(ctx, use_llm=True, generator_fn=lambda prompt, **kw: {"text": leaky, "status": 200})
+    meta = result.guard_meta
+    blob = json.dumps(
+        [meta.rejected_numbers, meta.citation_errors, meta.missing_sections,
+         getattr(result, "rejected_numbers", []), getattr(result, "citation_errors", [])],
+        ensure_ascii=False,
+    )
+    assert "904321" not in blob
+    if isinstance(result, MemoDraft):
+        assert "904321" not in result.rendered_markdown
+
+
+def test_deterministic_check_still_catches_cued_numeric_account_id() -> None:
+    from risk.desk.memo import _contains_account_pii
+
+    assert _contains_account_pii("Tài khoản 904321 bị gọi ký quỹ.", forbidden_ids=["904321"], numeric_requires_cue=True)
+    assert not _contains_account_pii("loại bỏ: 1, hạ tỷ lệ: 1", forbidden_ids=["1"], numeric_requires_cue=True)
+
+
+def test_no_regulation_sources_yields_insufficient_evidence_not_disclosure_citations() -> None:
+    from rag.retriever import Hit
+    """An index whose documents are all corporate disclosures must not supply the memo's regulatory basis."""
+    sources = {"hbs_disclosure_2026": {"kind": "disclosure", "doc_title": "HBS công bố thông tin", "doc_number": "CBTT-1"}}
+    disclosure_hit = Hit(
+        chunk={
+            "chunk_id": "hbs_disclosure_2026:1",
+            "doc_id": "hbs_disclosure_2026",
+            "citation": "HBS CBTT",
+            "text": "HBS công bố lỗ sau thuế; cổ phiếu không đủ điều kiện giao dịch ký quỹ.",
+        },
+        score=9.0,
+        bm25_rank=1,
+        source=sources["hbs_disclosure_2026"],
+    )
+    stub = _StubRetriever(lambda q, k: [disclosure_hit], sources=sources)
+    ctx = build_memo_context(
+        date(2026, 12, 11),
+        proposals=_sample_proposals(),
+        decisions=_sample_decisions(),
+        call_rows=_sample_call_rows(4),
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=stub,  # type: ignore[arg-type]
+    )
+    assert ctx.citations == []
+    assert isinstance(generate_daily_memo(ctx, use_llm=False), InsufficientRegulatoryEvidence)
+
+
+def test_non_regulation_hit_dropped_even_if_retriever_ignores_filter() -> None:
+    from rag.retriever import Hit
+    sources = {
+        "qd87_2017_ubck": {"kind": "regulation", "doc_title": "Quy chế ký quỹ", "doc_number": "87/QĐ-UBCK"},
+        "hbs_disclosure_2026": {"kind": "disclosure", "doc_title": "HBS CBTT", "doc_number": "CBTT-1"},
+    }
+    leak = Hit(
+        chunk={"chunk_id": "hbs_disclosure_2026:1", "doc_id": "hbs_disclosure_2026", "citation": "HBS CBTT",
+               "text": "HBS không đủ điều kiện ký quỹ."},
+        score=9.0, bm25_rank=1, source=sources["hbs_disclosure_2026"],
+    )
+    stub = _StubRetriever(lambda q, k: [leak], sources=sources)
+    ctx = build_memo_context(
+        date(2026, 12, 11),
+        proposals=_sample_proposals(),
+        decisions=_sample_decisions(),
+        call_rows=_sample_call_rows(4),
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=stub,  # type: ignore[arg-type]
+    )
+    assert all(c.doc_id != "hbs_disclosure_2026" for c in ctx.citations)
+
+
+def test_swapped_margin_call_and_force_sell_counts_are_rejected() -> None:
+    """Both figures are individually grounded, but bound to the wrong measures -> the guard must reject."""
+    rows = []
+    for i in range(3):
+        rows.append({"account_id": f"CUSTMC{i}", "status_now": "MARGIN_CALL", "status_stress": "MARGIN_CALL",
+                     "shortfall_vnd": 1_000_000_000, "newly_crossing": False, "zero_capacity": False, "data_quality": "OK"})
+    rows.append({"account_id": "CUSTFS0", "status_now": "FORCE_SELL", "status_stress": "FORCE_SELL",
+                 "shortfall_vnd": 2_000_000_000, "newly_crossing": False, "zero_capacity": False, "data_quality": "OK"})
+    ctx = build_memo_context(
+        date(2026, 12, 11),
+        proposals=_sample_proposals(),
+        decisions=_sample_decisions(),
+        call_rows=rows,
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=_offline_retriever(),
+    )
+    ew = ctx.prompt_facts["early_warning"]
+    assert (ew["margin_call_count"], ew["force_sell_count"]) == (3, 1)
+    from risk.desk.memo import collect_bound_measure_values
+
+    def _sections(body: str) -> list[dict[str, str]]:
+        return [
+            {"id": "market_overview", "body": "Phiên 2026-12-11."},
+            {"id": "proposals_and_decisions", "body": "Không có thay đổi."},
+            {"id": "early_warning_calls", "body": body},
+            {"id": "disclosures_and_watch", "body": "Không có sự kiện."},
+            {"id": "regulatory_basis", "body": "Theo [1]."},
+        ]
+
+    allowed = collect_memo_allowed_numbers(ctx)
+    bound = collect_bound_measure_values(ctx.prompt_facts)
+    good = validate_memo_output(_sections("Có 3 tài khoản gọi ký quỹ và 1 tài khoản giải chấp."), allowed, ctx.citations, bound_values=bound)
+    swapped = validate_memo_output(_sections("Có 1 tài khoản gọi ký quỹ và 3 tài khoản giải chấp."), allowed, ctx.citations, bound_values=bound)
+    assert not any("margin_call_count" in r or "force_sell_count" in r for r in good.rejected_numbers)
+    assert "margin_call_count=1" in swapped.rejected_numbers
+    assert "force_sell_count=3" in swapped.rejected_numbers
+    assert not swapped.passed
+
+
+def test_shortfall_delta_withheld_when_valuation_coverage_incomplete() -> None:
+    """An account that loses its valuation must not show up as a portfolio shortfall reduction."""
+    prev = [{"account_id": "CUSTA1", "status_now": "MARGIN_CALL", "status_stress": "MARGIN_CALL",
+             "shortfall_vnd": 5_000_000_000, "newly_crossing": False, "zero_capacity": False, "data_quality": "OK"}]
+    cur = [{"account_id": "CUSTA1", "status_now": "DATA_MISSING", "status_stress": "DATA_MISSING",
+            "shortfall_vnd": None, "newly_crossing": False, "zero_capacity": False, "data_quality": "DATA_MISSING"}]
+    ctx = build_memo_context(
+        date(2026, 12, 11),
+        proposals=_sample_proposals(),
+        decisions=_sample_decisions(),
+        call_rows=cur,
+        prev_call_rows=prev,
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=_offline_retriever(),
+    )
+    ew = ctx.prompt_facts["early_warning"]
+    assert ew["delta_shortfall_bn_vnd"] is None
+    assert ew["shortfall_delta_comparable"] is False
+    assert ew["shortfall_scope"] == "priced_accounts_only"
+    draft = generate_daily_memo(ctx, use_llm=False)
+    assert isinstance(draft, MemoDraft)
+    assert "giảm 5.00" not in draft.rendered_markdown
+    assert "chưa so sánh được" in draft.rendered_markdown
+
+
+def test_serialized_false_flags_do_not_increase_risk_counts() -> None:
+    from risk.desk.memo import _aggregate_call_rows
+
+    base = {"status_now": "MARGIN_CALL", "status_stress": "MARGIN_CALL", "shortfall_vnd": 1_000_000, "data_quality": "OK"}
+    summary, _ = _aggregate_call_rows([
+        {**base, "account_id": "CUSTB1", "newly_crossing": "false", "zero_capacity": "False"},
+        {**base, "account_id": "CUSTB2", "newly_crossing": "true", "zero_capacity": 0},
+        {**base, "account_id": "CUSTB3", "newly_crossing": "maybe", "zero_capacity": False},
+    ])
+    assert summary["newly_crossing_count"] == 1
+    assert summary["zero_capacity_count"] == 0
+    assert summary["data_missing_count"] == 1  # unparseable flag -> flagged as missing, not counted as risk
+
+
+def test_unknown_proposal_action_not_counted_and_not_listed_as_actionable() -> None:
+    props = _sample_proposals()
+    odd = dict(props[0])
+    odd["ticker"] = "ZZQ"
+    odd["action"] = "freeze_forever"
+    ctx = build_memo_context(
+        date(2026, 12, 11),
+        proposals=[*props, odd],
+        decisions=_sample_decisions(),
+        call_rows=_sample_call_rows(4),
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=_offline_retriever(),
+    )
+    ps = ctx.prompt_facts["proposals"]
+    assert ps["invalid_action_count"] == 1
+    assert all(item["ticker"] != "ZZQ" for item in ps.get("top_actionable", []))
+
+
+def test_small_shortfall_not_rendered_as_zero() -> None:
+    rows = [{"account_id": "CUSTS1", "status_now": "MARGIN_CALL", "status_stress": "MARGIN_CALL",
+             "shortfall_vnd": 1_000_000, "newly_crossing": False, "zero_capacity": False, "data_quality": "OK"}]
+    ctx = build_memo_context(
+        date(2026, 12, 11),
+        proposals=_sample_proposals(),
+        decisions=_sample_decisions(),
+        call_rows=rows,
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=_offline_retriever(),
+    )
+    assert ctx.prompt_facts["early_warning"]["total_shortfall_bn_vnd"] == pytest.approx(0.001)
+    draft = generate_daily_memo(ctx, use_llm=False)
+    assert isinstance(draft, MemoDraft)
+    assert "0.001 tỷ VND" in draft.rendered_markdown
+    assert "0.00 tỷ VND" not in draft.rendered_markdown
+
+
+def test_default_retriever_uses_query_embeddings_when_key_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    import risk.desk.memo as memo_mod
+
+    class _FakeEmbedder:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        def embed_query(self, text: str):
+            raise RuntimeError("offline test")
+
+    monkeypatch.setattr(memo_mod, "get_gemini_api_key", lambda: "test-key")
+    import rag.embeddings as emb_mod
+
+    monkeypatch.setattr(emb_mod, "GeminiEmbedder", _FakeEmbedder)
+    r = memo_mod._default_memo_retriever("hybrid")
+    assert r.embed_query is not None
+    monkeypatch.setattr(memo_mod, "get_gemini_api_key", lambda: "")
+    assert memo_mod._default_memo_retriever("hybrid").embed_query is None
+    assert memo_mod._default_memo_retriever("bm25").embed_query is None
+
+
+def _cit(ref: int, text: str, doc_number: str = "87/QĐ-UBCK", citation: str = "87/QĐ-UBCK, Điều 7"):
+    from risk.desk.contracts import MemoCitation
+
+    return MemoCitation(ref=ref, chunk_id=f"c{ref}", doc_id="qd87_2017_ubck", citation=citation,
+                        doc_title=None, doc_number=doc_number, issuer=None, url=None, accessed=None,
+                        status_note=None, text=text, score=1.0, bm25_rank=1, vector_rank=None)
+
+
+def test_eligibility_claim_citing_maintenance_passage_is_rejected() -> None:
+    maint = _cit(1, "Tỷ lệ ký quỹ duy trì do công ty chứng khoán quy định nhưng không thấp hơn 30%.")
+    sections = [
+        {"id": "market_overview", "body": "Phiên ổn định."},
+        {"id": "proposals_and_decisions", "body": "Mã HBS không đủ điều kiện giao dịch ký quỹ theo [1]."},
+        {"id": "early_warning_calls", "body": "Không có cảnh báo."},
+        {"id": "disclosures_and_watch", "body": "Không có sự kiện."},
+        {"id": "regulatory_basis", "body": "Theo [1]."},
+    ]
+    res = validate_memo_output(sections, ["30", "1"], [maint])
+    assert not res.passed
+    assert any("eligibility" in e for e in res.citation_errors)
+
+    elig = _cit(2, "Chứng khoán không đủ điều kiện giao dịch ký quỹ bao gồm chứng khoán bị cảnh báo.",
+                citation="1205/QĐ-UBCK, Điều 1", doc_number="1205/QĐ-UBCK")
+    sections[1] = {"id": "proposals_and_decisions", "body": "Mã HBS không đủ điều kiện giao dịch ký quỹ theo [2]."}
+    ok = validate_memo_output(sections, ["30", "1", "2"], [maint, elig])
+    assert not any("eligibility" in e for e in ok.citation_errors)
+
+
+def test_entry_into_force_article_is_not_eligibility_evidence() -> None:
+    from risk.desk.memo import _pick_eligibility_citation_ref
+
+    eif = _cit(1, "Quyết định này có hiệu lực kể từ ngày ký.", doc_number="1205/QĐ-UBCK",
+               citation="1205/QĐ-UBCK, Điều 3")
+    assert _pick_eligibility_citation_ref([eif]) is None
+    sub = _cit(2, "Chứng khoán không đủ điều kiện giao dịch ký quỹ bao gồm chứng khoán bị cảnh báo.",
+               doc_number="1205/QĐ-UBCK", citation="1205/QĐ-UBCK, Điều 1")
+    assert _pick_eligibility_citation_ref([eif, sub]) == 2
+
+
+def test_stale_or_undated_previous_snapshot_reports_comparison_unavailable() -> None:
+    week_old = [{**r, "as_of": "2026-12-04"} for r in _sample_prev_proposals()]
+    undated = [{k: v for k, v in r.items() if k != "as_of"} for r in _sample_prev_proposals()]
+    for prev in (week_old, undated):
+        ctx = build_memo_context(
+            date(2026, 12, 11),
+            proposals=_sample_proposals(),
+            decisions=_sample_decisions(),
+            prev_proposals=prev,
+            call_rows=_sample_call_rows(4),
+            disclosures=_sample_disclosures(),
+            official_lists=_sample_official_lists(),
+            retriever=_offline_retriever(),
+        )
+        ps = ctx.prompt_facts["proposals"]
+        assert ps["has_previous_session"] is False
+        assert ps["delta_actionable_count"] is None
+        assert ps["previous_session_unavailable_reason"]
+
+    with pytest.raises(ValueError, match="without an explicit as_of"):
+        build_memo_context(
+            date(2026, 12, 11),
+            proposals=[{k: v for k, v in _sample_proposals()[0].items() if k != "as_of"}],
+            decisions=[],
+            call_rows=_sample_call_rows(2),
+            retriever=_offline_retriever(),
+        )
+
+
+def test_decisions_need_positive_session_attribution() -> None:
+    from risk.desk.memo import _summarize_proposals_and_decisions
+
+    props = [{**r, "id": f"p{i}"} for i, r in enumerate(_sample_proposals())]
+    decisions = [
+        {"proposal_id": "p0", "action": "approve", "created_at": "2026-12-11T03:00:00Z"},   # linked, current -> counts
+        {"proposal_id": "zzz", "action": "approve", "created_at": "2026-12-11T03:00:00Z"},  # linked elsewhere -> no
+        {"action": "approve"},                                                               # undated, unlinked -> no
+        {"action": "override", "as_of": "2026-12-11"},                                       # unlinked, session-dated -> counts
+    ]
+    _, dec, _ = _summarize_proposals_and_decisions(props, decisions, None, date(2026, 12, 11), 10)
+    assert (dec["approve_count"], dec["override_count"], dec["unattributed_decision_count"]) == (1, 1, 1)
+
+    # Empty current proposal set: a same-day decision linked to some other proposal must not count.
+    _, dec2, _ = _summarize_proposals_and_decisions(
+        [], [{"proposal_id": "p0", "action": "approve", "created_at": "2026-12-11T03:00:00Z"}], None, date(2026, 12, 11), 10
+    )
+    assert dec2["total_decisions"] == 0
