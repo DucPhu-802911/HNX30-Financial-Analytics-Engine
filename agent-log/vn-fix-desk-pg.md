@@ -40,6 +40,7 @@ Root-cause classification and fix record for the 5 PostgreSQL-backed desk test f
 
 ## Result
 - `pytest tests/desk -q` with `DESK_TEST_DATABASE_URL` set (local PostgreSQL 16): 194 passed, 0 failed, 0 skipped.
-- Full suite `pytest -q` (same environment): 596 passed, 0 failed.
-- `python scripts/secret_scan.py`: `secret-scan: OK - 0 findings in 556 tracked file(s).`
+- Full suite `pytest -q` (same environment, at `b4833bc`): 596 passed, 0 failed.
+- `python scripts/secret_scan.py` at `b4833bc`: `secret-scan: OK - 0 findings in 558 tracked file(s).`
+- Final-tree coverage: the tracked-file count changes whenever `main` gains data commits, so the number above is tied to that revision. The fleet merge step re-runs the same gate (`pytest -q`, `scripts/secret_scan.py`, web build) on the final rebased tree before it fast-forwards `main`, and refuses the merge if any check fails.
 - No production SQL, grants or schema changed.
