@@ -25,6 +25,7 @@ _AMEND_CLAUSE = re.compile(r"^\s*(\d{1,2})\.\s+(?:Sửa đổi|Bổ sung|Bãi b�
 _QUOTED_ARTICLE = re.compile(r'^\s*[“"]\s*Điều\s+\d+[a-zđ]?\s*\.')
 _SUB_CLAUSE = re.compile(r'^\s*[“"]?\s*(\d{1,2})\.\s+\S')
 _ANNEX_START = re.compile(r"^\s*(?:Nơi nhận:|Phụ lục\s+[IVXLCDM\d]+|PHỤ LỤC\b)")
+_ANNEX_LABEL = re.compile(r"^\s*(?:Phụ lục|PHỤ LỤC)\s*([IVXLCDM]+|\d+)?\b")
 _SECTION = re.compile(r"^\s*(\d{1,2})\.\s+(\S.*)$")
 _MD_HEADING = re.compile(r"^(#{1,3})\s+(.*)$")
 _PART_TITLE = re.compile(r"^\s*(QUY CHẾ|QUY ĐỊNH|ĐIỀU LỆ|PHỤ LỤC)\b")
@@ -52,13 +53,46 @@ def _strip_source_header(text: str) -> str:
     return "\n".join(l for l in text.splitlines() if not l.startswith("# Nguồn:") and not l.startswith("# Truy cập:"))
 
 
-def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article]]:
+def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], List[Tuple[str, List[str]]]]:
+    """Split into preamble, articles and annexes.
+
+    Annexes ("Phụ lục I", the "Nơi nhận:" distribution block that precedes them) are NOT appended to
+    the preceding article: they used to be cited as e.g. "Điều 41" / "Điều 5, khoản 3". An annex that
+    turns out to restart article numbering ("Điều 1." under a PHỤ LỤC part title) falls back to the
+    existing part logic.
+    """
     preamble: List[str] = []
     articles: List[Article] = []
+    annexes: List[Tuple[str, List[str]]] = []
+    in_annex = False
     last_no = 0
     chapter = pending_chapter = ""
     part, part_label, pending_part = 0, "", ""
     for line in lines:
+        if articles and _ANNEX_START.match(line):
+            lm = _ANNEX_LABEL.match(line)
+            if lm:
+                label = f"Phụ lục {lm.group(1)}" if lm.group(1) else "Phụ lục"
+                annexes.append((label, [line]))
+            else:
+                annexes.append(("Nơi nhận", [line]))  # distribution list: kept out of articles, not indexed
+            in_annex = True
+            continue
+        if in_annex:
+            # A part title ("QUY CHẾ ...") inside an annex/distribution block announces a new body of
+            # articles (e.g. a decision followed by the regulation it issues): remember it.
+            pt = _PART_TITLE.match(line)
+            if pt and line.strip().upper() == line.strip() and pt.group(1) != "PHỤ LỤC" and pending_part in ("", "Phụ lục"):
+                pending_part = {"QUY CHẾ": "Quy chế", "QUY ĐỊNH": "Quy định", "ĐIỀU LỆ": "Điều lệ"}[pt.group(1)]
+            am = _ARTICLE.match(line)
+            if am and int(am.group(1)) == 1 and pending_part:
+                # Articles restart inside a PHỤ LỤC part: it is regulation text, not a form annex.
+                if annexes and annexes[-1][0] != "Nơi nhận" and len(annexes[-1][1]) <= 3:
+                    annexes.pop()
+                in_annex = False
+            else:
+                annexes[-1][1].append(line)
+                continue
         m = _ARTICLE.match(line)
         if m:
             no = int(m.group(1))
@@ -86,7 +120,7 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article]]:
             articles[-1][4].append(line)
         else:
             preamble.append(line)
-    return preamble, articles
+    return preamble, articles, annexes
 
 
 def _group(parts: List[Tuple[str, str]], max_chars: int) -> List[Tuple[str, str]]:
@@ -212,7 +246,7 @@ def _finish(chunks: List[Chunk]) -> List[Chunk]:
 
 def chunk_legal(doc_id: str, doc_number: str, text: str, short_name: str) -> List[Chunk]:
     lines = [l for l in _strip_source_header(text).splitlines() if l.strip()]
-    preamble, articles = _split_articles(lines)
+    preamble, articles, annexes = _split_articles(lines)
     chunks: List[Chunk] = []
     pre = "\n".join(preamble).strip()
     for i, block in enumerate(_pack_text(pre, MAX_CHARS) if pre else []):
@@ -235,6 +269,18 @@ def chunk_legal(doc_id: str, doc_number: str, text: str, short_name: str) -> Lis
             cite = f"{doc_number}, {where}" + (f", {clause}" if clause else "")
             chunks.append(Chunk(f"{doc_id}:{key}:{rng}", doc_id, f"{header}\n{block}", cite, where, title, clause,
                                 chapter or None))
+    seen_annex: Dict[str, int] = {}
+    for label, annex_lines in annexes:
+        if label == "Nơi nhận":
+            continue
+        n = seen_annex.get(label, 0)
+        seen_annex[label] = n + 1
+        key = label.replace(" ", "_") + (f"_{n + 1}" if n else "")
+        header = f"{short_name} — {label}"
+        body_text = "\n".join(annex_lines[1:] if len(annex_lines) > 1 else annex_lines).strip()
+        for i, block in enumerate(_pack_text(body_text, MAX_CHARS - len(header) - 1) if body_text else []):
+            chunks.append(Chunk(f"{doc_id}:annex:{key}:{i}", doc_id, f"{header}\n{block}", f"{doc_number}, {label}",
+                                None, None, None, None, label))
     return _finish(chunks)
 
 

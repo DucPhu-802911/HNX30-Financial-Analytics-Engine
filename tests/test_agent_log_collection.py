@@ -38,11 +38,11 @@ if DENY_SCRATCH_ACCESS:
     os.scandir = scandir
 raise SystemExit(pytest.main(['--collect-only', '-q', '-p', 'no:cacheprovider', 'agent-log']))
 """.replace("DENY_SCRATCH_ACCESS", repr(deny_scratch_access))
+    env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"}
     result = subprocess.run(
         [sys.executable, "-c", code],
         cwd=tmp_path,
-        # The nested run lives under the outer basetemp; an inherited --basetemp would be its parent.
-        env={k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"},
+        env=env,
         capture_output=True,
         text=True,
         timeout=60,

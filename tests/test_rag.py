@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 import sys
 from typing import Any, Dict, List
@@ -426,3 +427,39 @@ def test_llm_client_pins_model_and_waits_out_quota(monkeypatch: pytest.MonkeyPat
     assert model.generate([], None, "s")["parts"][0]["text"] == "a"
     assert model.generate([], None, "s")["parts"][0]["text"] == "b"
     assert len(set(calls)) == 1, f"model switched mid-run: {calls}"
+
+
+def test_search_regulations_returns_whole_passages_within_budget() -> None:
+    """Long passages must not be cut at a fixed character count (filing deadlines sit at the end)."""
+    index = load_index()
+    longest = max(index.chunks, key=lambda c: len(c["text"]))
+    assert len(longest["text"]) > 1400
+    retriever = HybridRetriever(index, embed_query=None)
+    box = _box(retriever)
+    out = box.search_regulations(longest["text"][:200], k=4)
+    by_text = {p["text"] for p in out["passages"]}
+    chunk_texts = {c["text"] for c in index.chunks}
+    assert by_text and by_text <= chunk_texts  # every passage is a complete chunk
+    assert out["context_tokens"] <= 2500
+
+
+def test_annexes_are_cited_as_annexes_not_as_preceding_articles() -> None:
+    """TT96 Phụ lục I used to be cited as Điều 41 and TT68 Phụ lục XVIII as Điều 5, khoản 3."""
+    chunks = build_chunks()
+    get = lambda c, k: c[k] if isinstance(c, dict) else getattr(c, k)  # noqa: E731
+    for c in chunks:
+        if get(c, "article"):
+            body = get(c, "text").split("\n", 1)[-1]
+            heading = re.compile(r"^\s*(?:Phụ lục\s+[IVXLCDM\d]+\s*$|Nơi nhận:)")
+            assert not any(heading.match(line) for line in body.splitlines()), get(c, "chunk_id")
+    annex = [c for c in chunks if ":annex:" in get(c, "chunk_id")]
+    cites = {get(c, "citation") for c in annex}
+    assert "96/2020/TT-BTC, Phụ lục I" in cites
+    assert any(ci.startswith("68/2024/TT-BTC, Phụ lục XVIII") for ci in cites)
+    assert all(get(c, "article") is None for c in annex)
+
+
+def test_q32_requires_the_amending_decision_not_the_superseded_wording() -> None:
+    q32 = next(q for q in load_questions() if q["id"] == "q32")
+    assert is_relevant("qd1205_2017_ubck:Điều 1", q32["relevant"])
+    assert not is_relevant("qd87_2017_ubck:p1:Điều 3", q32["relevant"])
