@@ -2183,3 +2183,82 @@ def test_cited_specifics_must_be_in_the_cited_passage() -> None:
     assert any("96/2020/TT-BTC" in e for e in _errs(regulatory_basis="Căn cứ 96/2020/TT-BTC [1]."))
     # Initial-margin rule with no legal keyword still needs a citation.
     assert any("Uncited regulatory claim" in e for e in _errs(early_warning_calls="Tỷ lệ ký quỹ ban đầu tối thiểu là 50%."))
+
+
+# ---------------------------------------------------------------------------
+# Review round 6: LLM path off by default + data HIGH regressions
+# ---------------------------------------------------------------------------
+def test_memo_defaults_to_deterministic_template_without_touching_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    import risk.desk.memo as memo_mod
+
+    def _no_key() -> str:
+        raise AssertionError("credential lookup must not run when the LLM path is off")
+
+    def _no_llm(*a: Any, **k: Any) -> dict[str, Any]:
+        raise AssertionError("LLM must not be called by default")
+
+    monkeypatch.setattr(memo_mod, "get_gemini_api_key", _no_key)
+    ctx = _ctx_with()
+    assert ctx.memo_cfg.get("llm_enabled") is False
+    res = generate_daily_memo(ctx, generator_fn=_no_llm)
+    assert isinstance(res, MemoDraft) and res.source_kind == MemoSourceKind.DETERMINISTIC_TEMPLATE
+    # Explicit opt-in with an injected generator does not resolve credentials either.
+    clean = json.dumps({sid: "Tổng quan [1]." for sid in FIXED_MEMO_SECTION_IDS_FOR_TEST}, ensure_ascii=False)
+    generate_daily_memo(ctx, use_llm=True, generator_fn=lambda p, **k: {"text": clean, "status": 200})
+
+
+FIXED_MEMO_SECTION_IDS_FOR_TEST = [sid for sid, _ in FIXED_MEMO_SECTIONS]
+
+
+def test_row_superseded_today_is_still_yesterdays_effective_revision() -> None:
+    from risk.desk.memo import _summarize_proposals_and_decisions
+
+    cur = [{**_sample_proposals()[0], "id": "new", "revision": 2, "action": "cut_ratio",
+            "current_ratio_pct": 30, "proposed_ratio_pct": 20}]
+    prev = [{**_sample_proposals()[0], "as_of": "2026-12-10", "id": "old", "revision": 1, "action": "remove",
+             "status": "superseded", "superseded_at": "2026-12-11T02:00:00Z"}]
+    ps, _, _ = _summarize_proposals_and_decisions(cur, [], prev, date(2026, 12, 11), 10)
+    assert ps["has_previous_session"] is True
+    assert ps["delta_remove_count"] == -1 and ps["delta_cut_ratio_count"] == 1
+    # Superseded without a timestamp: yesterday's effective revision is unknown -> no comparison.
+    prev2 = [{**prev[0], "superseded_at": None}]
+    ps2, _, _ = _summarize_proposals_and_decisions(cur, [], prev2, date(2026, 12, 11), 10)
+    assert ps2["has_previous_session"] is False and ps2["previous_session_unavailable_reason"]
+
+
+def test_citation_evidence_is_checked_for_known_account_ids() -> None:
+    from rag.retriever import Hit
+
+    src = {"qd87_2017_ubck": {"doc_id": "qd87_2017_ubck", "kind": "regulation", "issued": "2017-01-25"}}
+    leak = Hit(
+        chunk={"chunk_id": "qd87:3", "doc_id": "qd87_2017_ubck", "citation": "87/QĐ-UBCK, Điều 3",
+               "text": "Chứng khoán không đủ điều kiện giao dịch ký quỹ; ghi chú nội bộ CUST-7788."},
+        score=1.0, bm25_rank=1, source=src["qd87_2017_ubck"],
+    )
+    ctx = _ctx_with(retriever=_StubRetriever(lambda q, k: [leak], sources=src),
+                    call_rows=[_mapping_call_row("CUST-7788")], decisions=[])
+    assert ctx.citations and all("CUST-7788" not in (c.text or "") for c in ctx.citations)
+    assert "CUST-7788" not in build_memo_llm_prompt(ctx)
+
+
+def test_official_lists_with_duplicate_index_labels_and_future_rows() -> None:
+    base = _sample_official_lists()
+    future = base.copy()
+    future["announce_date"] = "2026-12-20"
+    future["effective_date"] = "2026-12-20"
+    future["ticker"] = ["FUT1", "FUT2"]
+    mixed = pd.concat([base, future])  # index 0,1,0,1
+    ctx_a = _ctx_with(official_lists=base)
+    ctx_b = _ctx_with(official_lists=mixed)
+    assert ctx_a.prompt_facts["official_ineligible"] == ctx_b.prompt_facts["official_ineligible"]
+
+
+def test_small_shortfall_changes_use_exact_integer_vnd() -> None:
+    cur = [_mapping_call_row("A1", shortfall_vnd=51_000)]
+    prev = [_mapping_call_row("A1", shortfall_vnd=49_000)]
+    ctx = _ctx_with(call_rows=cur, prev_call_rows=prev, decisions=[])
+    ew = ctx.prompt_facts["early_warning"]
+    assert ew["total_shortfall_vnd"] == 51_000 and ew["delta_shortfall_vnd"] == 2_000
+    draft = build_deterministic_memo(ctx)
+    assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
+    assert "tăng 2000 đồng" in draft.rendered_markdown and "51000 đồng" in draft.rendered_markdown

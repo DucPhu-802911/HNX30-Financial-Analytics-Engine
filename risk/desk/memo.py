@@ -82,6 +82,9 @@ DEFAULT_MEMO_CONFIG: dict[str, Any] = {
     "llm_max_output_tokens": 1800,
     "llm_timeout_seconds": 15.0,
     "llm_total_budget_seconds": 35.0,
+    # The Gemini drafting path is experimental: free-text validation cannot yet prove every
+    # paraphrase (see agent-fleet briefs/vn-p4-t3-followup.md). The deterministic template is the default.
+    "llm_enabled": False,
     "fixed_section_ids": list(FIXED_MEMO_SECTION_IDS),
 }
 
@@ -413,6 +416,23 @@ def _fmt_delta_vi(delta: int | float, unit: str = "", *, decimals: int = 0) -> s
     return f"giảm {mag}{suffix}"
 
 
+_SMALL_VND = 100_000  # below this a change/amount is shown in VND (4 decimals of billion VND would hide it)
+
+
+def _fmt_shortfall_delta(calls: Mapping[str, Any]) -> str:
+    delta_vnd = calls.get("delta_shortfall_vnd")
+    if delta_vnd is not None and 0 < abs(int(delta_vnd)) < _SMALL_VND:
+        return _fmt_delta_vi(int(delta_vnd), "đồng")
+    return _fmt_delta_vi(calls["delta_shortfall_bn_vnd"], "tỷ VND", decimals=4)
+
+
+def _fmt_shortfall_total(calls: Mapping[str, Any]) -> str:
+    total_vnd = calls.get("total_shortfall_vnd")
+    if total_vnd is not None and 0 < int(total_vnd) < _SMALL_VND:
+        return f"{int(total_vnd)} đồng"
+    return f"{_fmt_bn(calls['total_shortfall_bn_vnd'])} tỷ VND"
+
+
 def load_memo_config(desk_cfg: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], int]:
     """Return ``(memo_cfg, disclosure_lookback_days)`` merged with defaults."""
     root_cfg: Mapping[str, Any]
@@ -627,13 +647,25 @@ def _normalize_proposal_rows(
     """Normalize a single trading-session proposal snapshot; reject mixed or mismatched dates."""
     staged: list[tuple[str, int | None, str | None, dict[str, Any]]] = []
     seen_dates: set[date] = set()
+    cutoff = expected_date or (strict_before - timedelta(days=1) if strict_before is not None else None)
 
     for raw in proposals:
         d = _row_to_dict(raw)
         status_raw = _enum_str(d.get("status")).strip().lower()
-        if status_raw == "superseded" or d.get("superseded_at") is not None:
-            # A superseded revision is history, not part of the session's effective snapshot.
-            continue
+        sup_date = _to_vn_business_date(d.get("superseded_at")) if d.get("superseded_at") is not None else None
+        if status_raw == "superseded" or sup_date is not None:
+            # A revision is history only from the business date it was superseded: a row superseded
+            # today was still the effective revision of yesterday's snapshot.
+            if sup_date is None:
+                if expected_date is None:
+                    raise ValueError(
+                        f"{snapshot_label} has a superseded row without superseded_at: effective revision "
+                        "cannot be established"
+                    )
+                continue
+            row_session = _to_date(d["as_of"]) if d.get("as_of") is not None else cutoff
+            if row_session is None or sup_date <= row_session:
+                continue
         if d.get("as_of") is None and (expected_date is not None or strict_before is not None):
             # An undated row cannot be placed in a trading session: never let it bypass the checks.
             raise ValueError(f"{snapshot_label} contains a row without an explicit as_of snapshot date")
@@ -831,8 +863,8 @@ def _summarize_proposals_and_decisions(
                 prev_rows = None
         except ValueError as exc:
             # Corrupt snapshots (current-day rows, mixed dates) still fail closed; only a snapshot whose
-            # session cannot be established (undated) makes the comparison unavailable.
-            if "without an explicit as_of" not in str(exc):
+            # session or effective revision cannot be established makes the comparison unavailable.
+            if "without an explicit as_of" not in str(exc) and "effective revision cannot be established" not in str(exc):
                 raise
             prev_unavailable_reason = str(exc)
             prev_rows = None
@@ -1061,6 +1093,8 @@ def _aggregate_call_rows(
         "newly_crossing_count": newly_crossing_count,
         "zero_capacity_count": zero_capacity_count,
         "total_shortfall_bn_vnd": round(total_shortfall_vnd / 1_000_000_000, 4),
+        # Exact integer total: small amounts (< 50,000 VND) vanish at 4 decimals of billion VND.
+        "total_shortfall_vnd": int(total_shortfall_vnd),
         # total_shortfall_bn_vnd covers priced accounts only; unpriced ones are counted in data_missing_count.
         "shortfall_scope": "priced_accounts_only" if data_missing_count else "all_accounts",
         "by_exchange": ex_summary,
@@ -1152,9 +1186,10 @@ def _summarize_early_warning(
         cur_key, prev_key = cur["_unpriced_key"], prev["_unpriced_key"]
         comparable = cur_key[1] == 0 and prev_key[1] == 0 and cur_key[0] == prev_key[0]
         cur["shortfall_delta_comparable"] = comparable
-        cur["delta_shortfall_bn_vnd"] = (
-            round(cur["total_shortfall_bn_vnd"] - prev["total_shortfall_bn_vnd"], 4) if comparable else None
-        )
+        # Subtract exact integer VND totals, then convert (never subtract rounded billions).
+        delta_vnd = cur["total_shortfall_vnd"] - prev["total_shortfall_vnd"] if comparable else None
+        cur["delta_shortfall_vnd"] = delta_vnd
+        cur["delta_shortfall_bn_vnd"] = round(delta_vnd / 1_000_000_000, 4) if delta_vnd is not None else None
     else:
         cur["has_previous_session"] = False
         cur["previous_session_unavailable_reason"] = prev_unavailable_reason
@@ -1163,6 +1198,7 @@ def _summarize_early_warning(
         cur["delta_warning_count"] = None
         cur["delta_data_missing_count"] = None
         cur["delta_shortfall_bn_vnd"] = None
+        cur["delta_shortfall_vnd"] = None
         cur["shortfall_delta_comparable"] = False
     cur.pop("_unpriced_key", None)
     return cur, raw_ids
@@ -1175,6 +1211,10 @@ def _summarize_official_lists(
 ) -> tuple[dict[str, Any], set[str]]:
     """Summarize causal official non-marginable lists strictly from effective membership at ``as_of``."""
     trigger_reasons: set[str] = set()
+    if official_lists is not None:
+        # Duplicate index labels (concatenated frames) make label-based reselection in
+        # official_ineligibility_details_at expand rows and misalign; use a fresh positional index.
+        official_lists = official_lists.reset_index(drop=True)
     if official_lists is None:
         return {
             "available": False,
@@ -1536,6 +1576,34 @@ def _retrieve_citations(
 # ---------------------------------------------------------------------------
 # Public API: context builder, allowed numbers, validator, deterministic & LLM
 # ---------------------------------------------------------------------------
+def _scrub_citation_pii(citations: Sequence[MemoCitation], known_ids: Sequence[str]) -> list[MemoCitation]:
+    """Retrieved evidence is external text: redact known identifiers from its prose fields and drop a
+    citation whose identifying fields (citation label, number, url, ids) carry one; refs are renumbered."""
+    # Legal text is full of small numbers, so numeric identifiers count only after an account cue
+    # ("tài khoản", "khách hàng", "#", ...); non-numeric identifiers are matched as tokens.
+    alpha_ids = [t for t in (_norm_id(x) for x in known_ids) if t and not t.isdigit()]
+    kept: list[MemoCitation] = []
+    for cit in citations:
+        ident = " ".join(str(getattr(cit, k, None) or "") for k in ("citation", "doc_number", "url", "chunk_id", "doc_id"))
+        if _contains_account_pii(ident, forbidden_ids=known_ids, numeric_requires_cue=True):
+            continue
+        updates: dict[str, Any] = {}
+        unsafe = False
+        for k in ("text", "doc_title", "status_note", "issuer"):
+            val = getattr(cit, k, None)
+            if val:
+                red = _redact_account_identifiers(str(val), alpha_ids)
+                if _contains_account_pii(red, forbidden_ids=known_ids, numeric_requires_cue=True):
+                    unsafe = True
+                    break
+                if red != val:
+                    updates[k] = red
+        if unsafe:
+            continue
+        kept.append(cit.model_copy(update=updates) if updates else cit)
+    return [c.model_copy(update={"ref": i}) for i, c in enumerate(kept, start=1)]
+
+
 def _default_memo_retriever(rag_mode: str) -> HybridRetriever:
     """Configured retriever: real query embeddings for hybrid/vector modes when a Gemini key exists.
 
@@ -1639,6 +1707,8 @@ def build_memo_context(
         as_of=as_of_d,
     )
 
+    citations = _scrub_citation_pii(citations, known_ids_tuple)
+
     hash_payload = {
         "as_of": as_of_d.isoformat(),
         "prompt_facts": prompt_facts,
@@ -1695,7 +1765,7 @@ _BOUND_MEASURES: tuple[tuple[str, re.Pattern[str], tuple[str, ...], str | None],
     ("force_sell_count", re.compile(r"giải\s*chấp", re.I | re.U), ("force_sell_count",), "delta_force_sell_count"),
     ("data_missing_count", re.compile(r"thiếu\s*dữ\s*liệu", re.I | re.U), ("data_missing_count",), "delta_data_missing_count"),
     ("warning_count", re.compile(r"cảnh\s*báo\s*sớm", re.I | re.U), ("warning_count",), "delta_warning_count"),
-    ("shortfall_bn_vnd", re.compile(r"thiếu\s*hụt", re.I | re.U), ("total_shortfall_bn_vnd", "shortfall_bn_vnd"), "delta_shortfall_bn_vnd"),
+    ("shortfall_bn_vnd", re.compile(r"thiếu\s*hụt", re.I | re.U), ("total_shortfall_bn_vnd", "shortfall_bn_vnd", "total_shortfall_vnd"), "delta_shortfall_bn_vnd"),
     ("actionable_count", re.compile(r"cần\s*xử\s*lý", re.I | re.U), ("actionable_count",), "delta_actionable_count"),
     ("remove_count", re.compile(r"loại\s*bỏ", re.I | re.U), ("remove_count",), "delta_remove_count"),
     ("cut_ratio_count", re.compile(r"hạ\s*tỷ\s*lệ", re.I | re.U), ("cut_ratio_count",), "delta_cut_ratio_count"),
@@ -1751,6 +1821,8 @@ def collect_bound_measure_values(facts: Any) -> dict[str, set[float]]:
                             out.setdefault(f"{name}@{scope}" if scope else name, set()).add(num)
                         if k in delta_to_name and scope is None:
                             out.setdefault("delta:" + delta_to_name[k], set()).add(num)
+                        if k == "delta_shortfall_vnd" and scope is None:
+                            out.setdefault("delta:shortfall_bn_vnd", set()).add(num)
                 _walk(v, scope)
         elif isinstance(obj, (list, tuple)):
             for item in obj:
@@ -2199,7 +2271,7 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
         s1_lines.append(
             f"- Nhóm tài khoản cảnh báo sớm {_fmt_delta_vi(calls['delta_warning_count'])}; "
             + (
-                f"tổng thiếu hụt ký quỹ {_fmt_delta_vi(calls['delta_shortfall_bn_vnd'], 'tỷ VND', decimals=4)}."
+                f"tổng thiếu hụt ký quỹ {_fmt_shortfall_delta(calls)}."
                 if calls.get("delta_shortfall_bn_vnd") is not None
                 else "chưa so sánh được tổng thiếu hụt ký quỹ do thiếu dữ liệu định giá."
             )
@@ -2207,7 +2279,7 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
     else:
         s1_lines.append(
             f"- Danh mục tín dụng ghi nhận {calls['warning_count']} tài khoản cảnh báo sớm "
-            f"với tổng thiếu hụt {_fmt_bn(calls['total_shortfall_bn_vnd'])} tỷ VND."
+            f"với tổng thiếu hụt {_fmt_shortfall_total(calls)}."
         )
 
     # Section 2: proposals_and_decisions
@@ -2270,7 +2342,7 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
         ),
         f"- Tổng giá trị thiếu hụt ký quỹ ước tính dưới kịch bản kiểm tra sức chịu đựng"
         + (" (chỉ gồm các tài khoản có định giá)" if calls.get("data_missing_count") else "")
-        + f": {_fmt_bn(calls['total_shortfall_bn_vnd'])} tỷ VND.",
+        + f": {_fmt_shortfall_total(calls)}.",
     ]
     if calls.get("by_exchange"):
         ex_bits = [
@@ -2283,7 +2355,7 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
             f"- Biến động so với phiên trước: gọi ký quỹ {_fmt_delta_vi(calls['delta_margin_call_count'])}, "
             f"giải chấp {_fmt_delta_vi(calls['delta_force_sell_count'])}, "
             + (
-                f"thiếu hụt {_fmt_delta_vi(calls['delta_shortfall_bn_vnd'], 'tỷ VND', decimals=4)}."
+                f"thiếu hụt {_fmt_shortfall_delta(calls)}."
                 if calls.get("delta_shortfall_bn_vnd") is not None
                 else "thiếu hụt chưa so sánh được do thiếu dữ liệu định giá."
             )
@@ -2411,6 +2483,8 @@ def build_memo_llm_prompt(ctx: MemoContext) -> str:
             f"[{cit.ref}] {cit.citation} | {cit.doc_number or ''} | {cit.doc_title or ''} | {excerpt}"
         )
     citations_block = "\n".join(citation_lines) if citation_lines else "(Không có trích dẫn)"
+    if _contains_account_pii(citations_block, forbidden_ids=ctx.known_account_ids, numeric_requires_cue=True):
+        raise ValueError("Forbidden customer account identifier detected in memo citation evidence")
     prompt = (
         f"Soạn Bản tin rủi ro ký quỹ ngày {ctx.as_of.isoformat()} bằng tiếng Việt theo đúng 5 khóa JSON cố định.\n\n"
         f"PROMPT_FACTS:\n{facts_json}\n\n"
@@ -2483,25 +2557,34 @@ def _build_repair_suffix(
 def generate_daily_memo(
     ctx: MemoContext,
     *,
-    use_llm: bool = True,
+    use_llm: bool | None = None,
     api_key: str | None = None,
     generator_fn: Callable[..., dict[str, Any]] | None = None,
 ) -> MemoGenerationResult:
-    """Generate a guarded Vietnamese daily risk memo with 1 LLM repair turn and deterministic fallback."""
+    """Generate the daily risk memo.
+
+    Default: the deterministic Vietnamese template (every sentence and number generated from facts).
+    The Gemini path (1 repair turn, deterministic fallback) runs only when ``use_llm=True`` is passed
+    or ``memo.llm_enabled`` is true in config; it is experimental and off by default.
+    """
     # Without retrieved regulatory passages, neither LLM nor deterministic drafting can pass validation.
     if not ctx.citations:
         return build_deterministic_memo(ctx)
 
-    if not use_llm:
+    llm_on = bool(ctx.memo_cfg.get("llm_enabled", False)) if use_llm is None else bool(use_llm)
+    if not llm_on:
         return build_deterministic_memo(ctx)
 
     if api_key is not None:
         resolved_key = api_key.strip()
         if not resolved_key:
             return build_deterministic_memo(ctx)
+    elif generator_fn is not None:
+        # Injected generators (tests, offline runs) never trigger credential discovery.
+        resolved_key = ""
     else:
         resolved_key = get_gemini_api_key().strip()
-        if not resolved_key and generator_fn is None:
+        if not resolved_key:
             return build_deterministic_memo(ctx)
 
     allowed_numbers = collect_memo_allowed_numbers(ctx)

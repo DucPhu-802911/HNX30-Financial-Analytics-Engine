@@ -62,6 +62,9 @@ memo:
   llm_max_output_tokens: 1800
   llm_timeout_seconds: 15.0
   llm_total_budget_seconds: 35.0
+  # Gemini drafting is experimental (free-text validation cannot prove every paraphrase yet);
+  # the deterministic template is the default memo.
+  llm_enabled: false
   fixed_section_ids:
     - market_overview
     - proposals_and_decisions
