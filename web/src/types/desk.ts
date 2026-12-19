@@ -1,6 +1,6 @@
 export type DeskRole = 'maker' | 'checker' | 'visitor';
-export type DeskFunctionCode = 'DESK' | 'CALL' | 'AUDIT';
-export type DeskPanelId = 'proposals' | 'calls' | 'audit';
+export type DeskFunctionCode = 'DESK' | 'CALL' | 'AUDIT' | 'MEMO' | 'MLST';
+export type DeskPanelId = 'proposals' | 'calls' | 'audit' | 'memo' | 'mlst';
 
 export type ProposalAction = 'cut_ratio' | 'remove' | 'restore' | 'no_change';
 export type ProposalStatus =

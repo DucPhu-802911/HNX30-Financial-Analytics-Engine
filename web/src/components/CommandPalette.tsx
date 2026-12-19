@@ -38,6 +38,8 @@ const FUNCTIONS: { code: FunctionCode; title: string; desc: string }[] = [
   { code: 'DESK', title: 'Risk Desk Proposals', desc: 'Full-market ticker proposals, maker/checker decisions & batch approvals' },
   { code: 'CALL', title: 'Account Call List', desc: 'Approved-policy early-warning margin call & force-sell accounts' },
   { code: 'AUDIT', title: 'Desk Audit & History', desc: 'Immutable audit trail, versioned policy diffs & SHA-256 exports' },
+  { code: 'MEMO', title: 'Daily Risk Memo', desc: 'Grounded Vietnamese daily memo with cited regulations, maker edit & checker approval' },
+  { code: 'MLST', title: 'Marginability Model', desc: 'Phase 2 ineligibility model vs baselines, HOSE/HNX breakdown & top-50 watchlist' },
   { code: 'BRF', title: 'Morning Market Brief', desc: '7:30 AM daily brief archive & HTML email preview' },
   { code: 'VAL', title: 'Walk-Forward Validation', desc: 'Out-of-sample Precision@K, Lift & baseline comparison' },
   { code: 'PIPE', title: 'Pipeline Health & DQ', desc: 'Medallion runs & data quality quarantine log' },
@@ -131,7 +133,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               value={search}
               onValueChange={setSearch}
               className="cmdk-input"
-              placeholder="Function code (RISK, DESK, CALL, AUDIT, SCR, STRS…), ticker (SHS), or sector"
+              placeholder="Function code (RISK, DESK, CALL, AUDIT, MEMO, MLST, SCR…), ticker (SHS), or sector"
             />
             <span className="kbd-cap">ESC</span>
           </div>

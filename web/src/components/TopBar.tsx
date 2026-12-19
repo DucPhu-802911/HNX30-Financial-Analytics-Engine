@@ -37,6 +37,8 @@ const FN_TITLES: Record<FunctionCode, string> = {
   DESK: 'Risk Desk Proposals',
   CALL: 'Account Call List',
   AUDIT: 'Desk Audit & History',
+  MEMO: 'Daily Risk Memo',
+  MLST: 'Marginability Model',
   BRF: 'Morning Brief',
   VAL: 'Walk-Forward Validation',
   PIPE: 'Pipeline Health',
@@ -172,7 +174,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         {(activeFn === 'RISK' ||
           activeFn === 'DESK' ||
           activeFn === 'CALL' ||
-          activeFn === 'AUDIT') && (
+          activeFn === 'AUDIT' ||
+          activeFn === 'MEMO' ||
+          activeFn === 'MLST') && (
           <>
             <button
               type="button"

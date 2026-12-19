@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, RefreshCw } from 'lucide-react';
 import {
   DashboardBundle,
@@ -133,7 +133,10 @@ export const App: React.FC = () => {
     setActiveFn('SCR');
   };
 
-  const isDeskView = activeFn === 'DESK' || activeFn === 'CALL' || activeFn === 'AUDIT';
+  const secTickers = useMemo(() => new Set((bundle?.scorecard ?? []).map((r) => r.ticker)), [bundle]);
+
+  const isDeskView =
+    activeFn === 'DESK' || activeFn === 'CALL' || activeFn === 'AUDIT' || activeFn === 'MEMO' || activeFn === 'MLST';
 
   const handleSelectPreset = (preset: WorkspacePreset) => {
     setWorkspacePreset(preset);
@@ -266,12 +269,14 @@ export const App: React.FC = () => {
             <BookUploadView bundle={bundle} onSelectTicker={handleSelectTicker} />
           )}
 
-          {(activeFn === 'DESK' || activeFn === 'CALL' || activeFn === 'AUDIT') && (
+          {isDeskView && (
             <DeskWorkspaceView
               activePanel={activeFn}
               gridLocked={gridLocked}
               resetSignal={deskResetSignal}
               onSelectTicker={handleSelectTicker}
+              marginability={bundle?.marginability ?? null}
+              secTickers={secTickers}
             />
           )}
 
