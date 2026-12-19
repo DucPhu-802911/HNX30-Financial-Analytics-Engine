@@ -1130,6 +1130,13 @@ async function installDeskMocks(page: Page, state: MockServerState) {
     }
     if (subPath === '/memos/draft' && method === 'POST') {
       if (actor.role === 'visitor') return void (await memoJson(403, { detail: 'Drafting a memo requires the maker or checker role.' }));
+      const protectedMemo = state.memos.find((m) => m.workspace_id === wsId && m.as_of === '2026-12-11' &&
+        (m.status === 'submitted' || m.status === 'approved' || (m.status === 'draft' && m.source_kind === 'maker_edit')));
+      if (protectedMemo) {
+        await memoJson(200, { workspace_id: wsId, memo_id: protectedMemo.id, memo: protectedMemo, created: false, skipped: true,
+          replayed: false, skip_reason: 'existing_demo_memo_protected' });
+        return;
+      }
       for (const m of state.memos) if (m.workspace_id === wsId && (m.status === 'draft' || m.status === 'rejected')) m.status = 'superseded';
       const memo = seedMemo(wsId, `dddddddd-dddd-4ddd-8ddd-${String(state.memos.length + 1).padStart(12, '0')}`);
       state.memos.push(memo);
@@ -1940,6 +1947,17 @@ test('mlst_displays_phase2_metrics_and_top_scores', async ({ page }) => {
   await expect(panel.getByTestId('mlst-exchange-HOSE')).toBeVisible();
   await expect(panel.getByTestId('mlst-exchange-HNX')).toBeVisible();
   await expect(panel.getByTestId('mlst-model-table').locator('tbody tr')).toHaveCount(mg.eval_summary.models.length);
+  for (const ex of ['HOSE', 'HNX']) {
+    const sel = mg.eval_summary.by_exchange[ex].models.find((m: { model: string }) => m.model === 'selected_procedure');
+    const row = panel.getByTestId(`mlst-exchange-${ex}`).locator('tbody tr', { hasText: sel.display_name });
+    await expect(row.locator('td').nth(1)).toHaveText(sel.macro_pr_auc.toFixed(3));
+  }
+  const ordered = mg.scores_top.slice().sort((a: { p_ineligible_next: number }, b: { p_ineligible_next: number }) => b.p_ineligible_next - a.p_ineligible_next);
+  for (let i = 0; i < 5; i += 1) {
+    const cells = panel.getByTestId('mlst-scores-table').locator('tbody tr').nth(i).locator('td');
+    await expect(cells.nth(1)).toHaveText(ordered[i].ticker);
+    await expect(cells.nth(3)).toHaveText(`${(ordered[i].p_ineligible_next * 100).toFixed(1)}%`);
+  }
 
   const table = panel.getByTestId('mlst-scores-table');
   await expect(table.locator('tbody tr')).toHaveCount(mg.scores_top.length);
@@ -1970,4 +1988,87 @@ test('mlst_displays_phase2_metrics_and_top_scores', async ({ page }) => {
     await expect(page.locator('.topbar')).toContainText('Security Analysis');
     await expect(page.locator('main select').first()).toHaveValue(inside.ticker);
   }
+});
+
+test('memo_concurrent_edit_conflict_keeps_text_and_never_overwrites', async ({ page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await page.locator('.sidebar button[title="Risk Memo [MEMO]"]').click();
+  const memoPanel = page.locator('[data-panel-id="memo"]');
+  await page.getByRole('button', { name: /Sign In as Maker/i }).click();
+  await expect(memoPanel.getByTestId('memo-status')).toHaveText('draft');
+
+  await memoPanel.getByRole('button', { name: /^Chỉnh sửa$/ }).click();
+  const editor = memoPanel.getByLabel(/Edit 4\. Sự kiện công bố thông tin/);
+  await editor.fill('- Bản của tôi cho mục 4.');
+
+  // Another maker saves a change to the SAME section meanwhile.
+  const seed = state.memos[0];
+  seed.sections = seed.sections.map((x: Record<string, any>) =>
+    x.id === 'disclosures_and_watch' ? { ...x, body: '- Bản của người khác cho mục 4.' } : x);
+  seed.revision += 1;
+  await memoPanel.getByRole('button', { name: /Lưu chỉnh sửa/ }).click();
+  await expect(memoPanel).toContainText(/409/);
+  await expect(editor).toHaveValue('- Bản của tôi cho mục 4.');
+  // Retrying on the new revision must not silently overwrite the other edit.
+  const revBefore = seed.revision;
+  await memoPanel.getByRole('button', { name: /Lưu chỉnh sửa/ }).click();
+  await expect(memoPanel.getByTestId('memo-conflict-banner')).toContainText(/another edit changed the same section/);
+  expect(seed.revision).toBe(revBefore);
+  expect(seed.sections.find((x: Record<string, any>) => x.id === 'disclosures_and_watch').body).toBe('- Bản của người khác cho mục 4.');
+  await memoPanel.getByRole('button', { name: /Dùng bản mới cho phần xung đột/ }).click();
+  await expect(editor).toHaveValue('- Bản của người khác cho mục 4.');
+
+  // A change to a DIFFERENT section by someone else is kept when my edit is saved.
+  await memoPanel.getByLabel(/Edit 1\. Bối cảnh/).fill('- Phiên ngày 2026-12-11 ghi nhận tổng 2 đề xuất (đã rà soát).');
+  seed.sections = seed.sections.map((x: Record<string, any>) =>
+    x.id === 'early_warning_calls' ? { ...x, body: '- 1 tài khoản gọi ký quỹ, 0 tài khoản giải chấp (đã đối chiếu).' } : x);
+  seed.revision += 1;
+  await memoPanel.getByRole('button', { name: /Lưu chỉnh sửa/ }).click(); // 409, reload
+  await expect(memoPanel).toContainText(/409/);
+  await memoPanel.getByRole('button', { name: /Lưu chỉnh sửa/ }).click();
+  await expect(memoPanel.getByTestId('memo-section-market_overview')).toContainText('đã rà soát');
+  await expect(memoPanel.getByTestId('memo-section-early_warning_calls')).toContainText('đã đối chiếu');
+
+  // Draft over a maker-edited memo is skipped by the server and the user is told so.
+  await memoPanel.getByRole('button', { name: /Tạo \/ Làm mới nháp/ }).click();
+  await expect(memoPanel.getByTestId('memo-notice')).toContainText('existing_demo_memo_protected');
+});
+
+test('memo_switching_to_an_unloadable_memo_leaves_nothing_actionable', async ({ page }) => {
+  const state = createInitialState();
+  const OTHER_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddd99';
+  state.memos[0].status = 'submitted';
+  state.memos[0].maker_id = MAKER_ID;
+  state.memos.unshift(seedMemo(WS_GEN2_ID, OTHER_ID, { as_of: '2026-12-10', status: 'submitted', maker_id: MAKER_ID }));
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await page.locator('.sidebar button[title="Risk Memo [MEMO]"]').click();
+  await page.getByRole('button', { name: /Sign In as Checker/i }).click();
+  const memoPanel = page.locator('[data-panel-id="memo"]');
+  await expect(memoPanel.getByRole('button', { name: /Phê duyệt/ })).toBeVisible();
+
+  state.memos = state.memos.filter((m) => m.id !== OTHER_ID); // its detail now 404s
+  await memoPanel.getByLabel('Memo session').selectOption(OTHER_ID);
+  await expect(memoPanel).toContainText(/404/);
+  await expect(memoPanel.getByRole('button', { name: /Phê duyệt/ })).toHaveCount(0);
+  await expect(memoPanel.getByTestId('memo-status')).toHaveCount(0);
+});
+
+test('mlst_empty_evaluation_shows_a_gap_without_breaking_the_desk', async ({ page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+  await page.route('**/data/dashboard_bundle.json', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.marginability = { ...json.marginability, eval_summary: {}, scores_top: [],
+      unavailable_reason: 'model trained on labels announced up to 2026-10-08, after as_of' };
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto('/');
+  await page.locator('.sidebar button[title="Marginability [MLST]"]').click();
+  await expect(page.getByTestId('mlst-unavailable')).toContainText('2026-10-08, after as_of');
+  await expect(page.locator('[data-panel-id="proposals"]')).toBeVisible();
+  await expect(page.locator('[data-panel-id="memo"]')).toBeVisible();
 });

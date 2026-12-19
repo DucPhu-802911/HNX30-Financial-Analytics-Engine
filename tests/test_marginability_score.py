@@ -563,3 +563,12 @@ def test_refresh_marginability_preserves_other_dashboard_sections(tmp_path: Path
     assert {k: v for k, v in result.items() if k != "marginability"} == {
         k: v for k, v in original.items() if k != "marginability"
     }
+
+
+@pytest.mark.parametrize("cutoff", ["2025-01-13", None, "garbage"])
+def test_bundle_payload_withholds_model_output_when_labels_postdate_as_of(cutoff) -> None:
+    """Rebuilding an older bundle with a model trained on later label announcements is look-ahead."""
+    stub = {"model_version": "test", "trained_max_next_announce_date": cutoff}
+    payload = build_marginability_bundle_payload(as_of=date(2025, 1, 10), model_bundle=stub, eval_payload={})
+    assert payload["scores_top"] == [] and payload["eval_summary"] == {}
+    assert payload["unavailable_reason"]

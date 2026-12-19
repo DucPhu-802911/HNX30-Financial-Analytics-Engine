@@ -704,6 +704,8 @@ export interface MarginabilityBundle {
   eval_summary: MarginabilityEvalSummary;
   scores_top: MarginabilityScoreRow[];
   data_mode: string;
+  /** Set when the builder withheld model output (e.g. labels announced after as_of). */
+  unavailable_reason?: string;
 }
 
 export interface DashboardBundle {

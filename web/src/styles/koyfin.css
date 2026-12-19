@@ -2976,3 +2976,7 @@ select {
   font-size: 10.5px;
   color: var(--text-muted);
 }
+
+.memo-editor-conflict {
+  border-color: var(--warn);
+}

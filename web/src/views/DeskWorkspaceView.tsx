@@ -363,7 +363,7 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
       id: 'memo',
       code: 'MEMO',
       title: 'MEMO · Daily Risk Memo (grounded, cited)',
-      meta: 'Deterministic template',
+      meta: 'Grounded · cited',
       content: (
         <MemoPanel
           workspaceId={workspaceId}

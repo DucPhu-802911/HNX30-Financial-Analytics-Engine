@@ -92,28 +92,41 @@ export const MlstPanel: React.FC<MlstPanelProps> = ({ marginability, onSelectTic
   const [exchange, setExchange] = useState<ExchangeFilter>('ALL');
 
   const rows = useMemo(() => {
-    const top = marginability?.scores_top ?? [];
+    const top = Array.isArray(marginability?.scores_top) ? marginability!.scores_top : [];
     return top
       .filter((r) => exchange === 'ALL' || r.exchange === exchange)
       .slice()
       .sort((a, b) => b.p_ineligible_next - a.p_ineligible_next);
   }, [marginability, exchange]);
 
-  if (!marginability || !marginability.eval_summary) {
+  // The builder publishes eval_summary={} / scores_top=[] when evaluation is missing or the model's
+  // labels post-date as_of: validate the shape instead of crashing the whole desk grid.
+  const evRaw = marginability?.eval_summary as Partial<MarginabilityBundle['eval_summary']> | undefined;
+  const usable =
+    marginability &&
+    evRaw &&
+    Array.isArray(evRaw.models) &&
+    evRaw.models.length > 0 &&
+    typeof evRaw.review_budget_top_k === 'number' &&
+    Array.isArray(marginability.scores_top);
+  if (!usable) {
     return (
       <div className="desk-offline-empty" data-testid="mlst-unavailable">
         <AlertTriangle size={18} />
         <div>
           <div style={{ fontWeight: 700 }}>Marginability model output unavailable</div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            The dashboard bundle has no <code>marginability</code> block (model or evaluation not built).
+            {marginability?.unavailable_reason
+              ? `Withheld: ${marginability.unavailable_reason}.`
+              : 'The dashboard bundle has no usable marginability evaluation (model or evaluation not built).'}
           </div>
         </div>
       </div>
     );
   }
 
-  const ev = marginability.eval_summary;
+  const ev = marginability!.eval_summary;
+  const calibrated = ev.score_semantics === 'calibrated_probability';
   const k = ev.review_budget_top_k;
   const headline = ev.models.find((m) => m.model === 'selected_procedure') ?? ev.models.find((m) => m.model === ev.selected_model) ?? null;
   const sel = ev.model_selection;
@@ -197,8 +210,8 @@ export const MlstPanel: React.FC<MlstPanelProps> = ({ marginability, onSelectTic
 
       <div className="desk-subpanel">
         <div className="desk-subpanel-header">
-          Top-{marginability.scores_top.length} predicted ineligibility watchlist · as of {marginability.as_of}
-          <span className="desk-meta-note"> · model {marginability.model_version} · {marginability.data_mode}</span>
+          Top-{marginability!.scores_top.length} predicted ineligibility watchlist · as of {marginability!.as_of}
+          <span className="desk-meta-note"> · model {marginability!.model_version} · {marginability!.data_mode}</span>
           <span className="mlst-filter">
             {(['ALL', 'HOSE', 'HNX'] as ExchangeFilter[]).map((f) => (
               <button
@@ -220,7 +233,7 @@ export const MlstPanel: React.FC<MlstPanelProps> = ({ marginability, onSelectTic
                 <th>#</th>
                 <th>Ticker</th>
                 <th>Exch.</th>
-                <th className="right">P(ineligible next)</th>
+                <th className="right">{calibrated ? 'P(ineligible next)' : 'Risk score (uncalibrated)'}</th>
                 <th>Top contributions</th>
               </tr>
             </thead>
@@ -240,7 +253,9 @@ export const MlstPanel: React.FC<MlstPanelProps> = ({ marginability, onSelectTic
                     )}
                   </td>
                   <td>{r.exchange}</td>
-                  <td className="right num">{(r.p_ineligible_next * 100).toFixed(1)}%</td>
+                  <td className="right num">
+                    {calibrated ? `${(r.p_ineligible_next * 100).toFixed(1)}%` : r.p_ineligible_next.toFixed(3)}
+                  </td>
                   <td className="mlst-reasons">
                     {r.top_reasons.slice(0, 3).map((t) => (
                       <span key={t.feature} className="mono">

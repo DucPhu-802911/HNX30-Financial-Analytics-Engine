@@ -458,6 +458,28 @@ def build_marginability_bundle_payload(
     data_mode = str(scoring_cfg.get("data_mode", "full_market_live"))
 
     bundle = dict(model_bundle) if model_bundle is not None else load_model_bundle(model_path)
+    model_version = str(bundle.get("model_version", model_cfg.get("model_version", "0.1.0")))
+
+    # Point-in-time: a model whose training labels were announced after as_of (or whose label
+    # cutoff is unknown) must not score or describe that session; publish an explicit gap instead.
+    raw_cutoff = bundle.get("trained_max_next_announce_date")
+    try:
+        label_cutoff = date.fromisoformat(str(raw_cutoff)[:10]) if raw_cutoff else None
+    except ValueError:
+        label_cutoff = None
+    if label_cutoff is None or label_cutoff > as_of_d:
+        return {
+            "as_of": as_of_d.isoformat(),
+            "model_version": model_version,
+            "eval_summary": {},
+            "scores_top": [],
+            "data_mode": data_mode,
+            "unavailable_reason": (
+                "model label cutoff unknown"
+                if label_cutoff is None
+                else f"model trained on labels announced up to {label_cutoff.isoformat()}, after as_of"
+            ),
+        }
     if eval_payload is None:
         ep = Path(eval_path)
         eval_payload = json.loads(ep.read_text(encoding="utf-8")) if ep.exists() else {}
@@ -488,7 +510,7 @@ def build_marginability_bundle_payload(
 
     return {
         "as_of": as_of_d.isoformat(),
-        "model_version": str(bundle.get("model_version", model_cfg.get("model_version", "0.1.0"))),
+        "model_version": model_version,
         "eval_summary": _compact_eval_summary(eval_payload, model_bundle=bundle),
         "scores_top": scores_top,
         "data_mode": data_mode,

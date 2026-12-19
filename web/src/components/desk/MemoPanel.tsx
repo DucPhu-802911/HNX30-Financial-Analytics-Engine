@@ -89,6 +89,13 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
   const [editBuffer, setEditBuffer] = useState<Record<string, string>>({});
   const [editNote, setEditNote] = useState<string>('');
   const [rejectReason, setRejectReason] = useState<string>('');
+  const [notice, setNotice] = useState<string | null>(null);
+  // The revision the maker started editing from: a save on a newer revision must not overwrite
+  // sections someone else changed meanwhile.
+  const [editBase, setEditBase] = useState<{ memoId: string; revision: number; bodies: Record<string, string> } | null>(
+    null
+  );
+  const [conflictSections, setConflictSections] = useState<string[]>([]);
 
   const idemKeys = useRef<Map<string, string>>(new Map());
   const workspaceGenRef = useRef<string>(workspaceId);
@@ -117,6 +124,11 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
         setRevisions(detail.revisions);
       } catch (err) {
         if (gen !== requestGenRef.current || reqWs !== workspaceGenRef.current) return;
+        // Never leave another session's memo on screen (and actionable) after a failed load.
+        if (err instanceof DeskApiError && !err.isNetworkError) {
+          setMemo(null);
+          setRevisions([]);
+        }
         setErrorBanner(
           err instanceof DeskApiError && !err.isNetworkError
             ? `Unable to load memo (${err.status}): ${err.message}`
@@ -134,9 +146,16 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
       const reqWs = workspaceId;
       setLoading(true);
       try {
-        const page = await fetchMemos(reqWs, { limit: 50 }, accessToken);
-        if (reqWs !== workspaceGenRef.current) return;
-        const live = page.items.filter((m) => m.status !== 'superseded');
+        // Superseded drafts are filtered client-side: follow the cursor so they cannot hide live memos.
+        const live: MemoRow[] = [];
+        let cursor: string | null = null;
+        for (let i = 0; i < 10; i += 1) {
+          const page = await fetchMemos(reqWs, { limit: 50, cursor }, accessToken);
+          if (reqWs !== workspaceGenRef.current) return;
+          live.push(...page.items.filter((m) => m.status !== 'superseded'));
+          cursor = page.next_cursor ?? null;
+          if (!cursor || live.length >= 30) break;
+        }
         setMemos(live);
         setIsStaleOffline(false);
         setErrorBanner(null);
@@ -175,13 +194,31 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
       setRevisions([]);
       setEditing(false);
       setEditBuffer({});
+      setEditBase(null);
+      setConflictSections([]);
       setEditNote('');
       setRejectReason('');
       setActiveRef(null);
       setConflictBanner(null);
       setErrorBanner(null);
+      setNotice(null);
     }
   }, [workspaceId]);
+
+  // A different signed-in person never inherits the previous person's unsaved text or retry keys.
+  const actorKey = `${session?.role ?? 'visitor'}:${session?.actor?.user_id ?? ''}`;
+  const prevActorKey = useRef<string>(actorKey);
+  useEffect(() => {
+    if (prevActorKey.current === actorKey) return;
+    prevActorKey.current = actorKey;
+    idemKeys.current.clear();
+    setEditing(false);
+    setEditBuffer({});
+    setEditBase(null);
+    setConflictSections([]);
+    setEditNote('');
+    setRejectReason('');
+  }, [actorKey]);
 
   useEffect(() => {
     void loadList(selectedId);
@@ -232,38 +269,88 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
     }
   };
 
-  const canWrite = Boolean(accessToken) && !isStaleOffline;
-  const isMaker = role === 'maker' && canWrite;
-  const isChecker = role === 'checker' && canWrite;
+  // Actions apply only to the memo whose detail is loaded for the current selection.
+  const detailReady = memo !== null && memo.id === selectedId;
+  const writable = Boolean(accessToken) && !isStaleOffline;
+  const canDraft = writable && (role === 'maker' || role === 'checker');
+  const isMaker = role === 'maker' && writable && detailReady;
+  const isChecker = role === 'checker' && writable && detailReady;
   const editable = memo !== null && (memo.status === 'draft' || memo.status === 'rejected');
-  const ownDraft = memo !== null && actorId !== null && memo.maker_id === actorId;
+  // Mirrors the SQL self-check: the publisher of revision 1 and every maker who edited may not review.
+  const ownDraft =
+    memo !== null &&
+    actorId !== null &&
+    (memo.maker_id === actorId ||
+      revisions.some((r) => r.editor_id === actorId && (r.revision === 1 || r.editor_role === 'maker')));
 
   const startEdit = () => {
     if (!memo) return;
     // Keep an existing buffer for this memo (e.g. after a 409); seed only missing sections.
     setEditBuffer((prev) => {
-      const next: Record<string, string> = {};
-      for (const s of memo.sections) next[s.id] = prev[`${memo.id}:${s.id}`] ?? s.body;
       const keyed: Record<string, string> = { ...prev };
-      for (const [id, body] of Object.entries(next)) keyed[`${memo.id}:${id}`] = body;
+      for (const s of memo.sections) keyed[`${memo.id}:${s.id}`] = prev[`${memo.id}:${s.id}`] ?? s.body;
       return keyed;
     });
+    setEditBase((prev) =>
+      prev && prev.memoId === memo.id
+        ? prev
+        : { memoId: memo.id, revision: memo.revision, bodies: Object.fromEntries(memo.sections.map((s) => [s.id, s.body])) }
+    );
+    setConflictSections([]);
     setEditing(true);
+  };
+
+  /** Take the server's text for conflicting sections and rebase the edit on the current revision. */
+  const acceptServerForConflicts = () => {
+    if (!memo) return;
+    setEditBuffer((prev) => {
+      const next = { ...prev };
+      for (const id of conflictSections) {
+        const s = memo.sections.find((x) => x.id === id);
+        if (s) next[`${memo.id}:${id}`] = s.body;
+      }
+      return next;
+    });
+    setEditBase({ memoId: memo.id, revision: memo.revision, bodies: Object.fromEntries(memo.sections.map((s) => [s.id, s.body])) });
+    setConflictSections([]);
+    setConflictBanner(null);
   };
 
   const onDraft = () =>
     run('draft', async () => {
       const res = await draftMemo(workspaceId, {}, accessToken as string, idemFor(`draft:${workspaceId}`));
       idemKeys.current.delete(`draft:${workspaceId}`);
+      setNotice(
+        res.skipped
+          ? `No new draft: the existing memo was kept (${res.skip_reason ?? 'protected'}).`
+          : res.replayed
+            ? 'Draft request replayed: no new draft was created.'
+            : null
+      );
       return res.memo_id;
     });
 
-  const onSaveEdit = () =>
-    memo &&
-    run('edit', async () => {
+  const onSaveEdit = () => {
+    if (!memo || !editBase || editBase.memoId !== memo.id) return;
+    const changedByMe = memo.sections
+      .filter((s) => (editBuffer[`${memo.id}:${s.id}`] ?? editBase.bodies[s.id]) !== editBase.bodies[s.id])
+      .map((s) => s.id);
+    if (memo.revision !== editBase.revision) {
+      // The memo moved on since editing started: keep others' changes, refuse silent overwrites.
+      const conflicts = changedByMe.filter((id) => memo.sections.find((s) => s.id === id)?.body !== editBase.bodies[id]);
+      if (conflicts.length) {
+        setConflictSections(conflicts);
+        setConflictBanner(
+          `Revision ${editBase.revision} → ${memo.revision}: another edit changed the same section(s). Your text is kept; ` +
+            'review it against the new version or take the new version for those sections.'
+        );
+        return;
+      }
+    }
+    return run('edit', async () => {
       const sections = memo.sections.map((s) => ({
         id: s.id as MemoSectionId,
-        body: editBuffer[`${memo.id}:${s.id}`] ?? s.body,
+        body: changedByMe.includes(s.id) ? editBuffer[`${memo.id}:${s.id}`] ?? s.body : s.body,
       }));
       const fp = `edit:${memo.id}:${memo.revision}:${JSON.stringify(sections)}:${editNote}`;
       await editMemo(
@@ -281,8 +368,11 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
         for (const s of memo.sections) delete next[`${memo.id}:${s.id}`];
         return next;
       });
+      setEditBase(null);
+      setConflictSections([]);
       return memo.id;
     });
+  };
 
   const onSubmit = () =>
     memo &&
@@ -326,9 +416,17 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
             value={selectedId ?? ''}
             disabled={memos.length === 0}
             onChange={(e) => {
+              // Drop the previous memo at once: nothing may act on it while the new one loads.
               setSelectedId(e.target.value);
+              setMemo(null);
+              setRevisions([]);
               setEditing(false);
+              setEditBase(null);
+              setConflictSections([]);
+              setEditNote('');
+              setRejectReason('');
               setActiveRef(null);
+              setNotice(null);
               void loadDetail(e.target.value);
             }}
           >
@@ -359,7 +457,7 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
           {isStaleOffline && <span className="desk-readonly-note">Stale · offline</span>}
         </div>
         <div className="desk-toolbar-right">
-          {(isMaker || isChecker) && (
+          {canDraft && (
             <button type="button" className="btn btn-xs" disabled={busy !== null} onClick={() => void onDraft()}>
               <FilePlus2 size={11} /> Tạo / Làm mới nháp
             </button>
@@ -371,9 +469,19 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
       </div>
 
       {conflictBanner && (
-        <div className="desk-alert-banner desk-alert-warn" role="status">
+        <div className="desk-alert-banner desk-alert-warn" role="status" data-testid="memo-conflict-banner">
           <ShieldAlert size={13} />
           <span>{conflictBanner}</span>
+          {conflictSections.length > 0 && (
+            <button type="button" className="btn btn-xs" onClick={acceptServerForConflicts}>
+              Dùng bản mới cho phần xung đột
+            </button>
+          )}
+        </div>
+      )}
+      {notice && (
+        <div className="desk-alert-banner desk-alert-warn" role="status" data-testid="memo-notice">
+          <span>{notice}</span>
         </div>
       )}
       {errorBanner && (
@@ -399,10 +507,11 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
           {memo.sections.map((s) => (
             <section key={s.id} className="memo-section" data-testid={`memo-section-${s.id}`}>
               <h4>{s.title}</h4>
-              {editing && isMaker && editable ? (
+              {editing && role === 'maker' && editable && detailReady ? (
                 <textarea
-                  className="memo-editor"
+                  className={`memo-editor${conflictSections.includes(s.id) ? ' memo-editor-conflict' : ''}`}
                   aria-label={`Edit ${s.title}`}
+                  disabled={busy !== null}
                   value={editBuffer[`${memo.id}:${s.id}`] ?? s.body}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -441,6 +550,7 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
                   <input
                     className="k-input"
                     placeholder="Ghi chú chỉnh sửa (tuỳ chọn)"
+                    disabled={busy !== null}
                     value={editNote}
                     onChange={(e) => setEditNote(e.target.value)}
                   />
@@ -476,6 +586,7 @@ export const MemoPanel: React.FC<MemoPanelProps> = ({
                   <input
                     className="k-input"
                     placeholder="Lý do từ chối (bắt buộc)"
+                    disabled={busy !== null}
                     value={rejectReason}
                     onChange={(e) => setRejectReason(e.target.value)}
                   />
