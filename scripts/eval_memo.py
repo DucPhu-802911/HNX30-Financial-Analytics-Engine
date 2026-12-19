@@ -41,9 +41,9 @@ EVAL_DAYS: tuple[tuple[str, str, str], ...] = (
     ("d5", "2025-04-03", "HOSE quarterly full list (Q2/2025) and 18 disclosure events"),
     ("d6", "2026-03-31", "27 disclosure events (annual report season)"),
 )
-# Regulations a margin memo should rest on that exist in the committed corpus. QĐ 1205/QĐ-UBCK and
-# TT 96/2020 arrive with Phase 4 Task 1's corpus; add them here once that index is merged.
-EXPECTED_REG_DOC_IDS = ("qd87_2017_ubck", "tt120_2020", "tt121_2020")
+# Regulations a margin memo should rest on: margin lending (QĐ 87 and its QĐ 1205 amendment, TT 121),
+# listing/trading (TT 120) and disclosure (TT 96).
+EXPECTED_REG_DOC_IDS = ("qd87_2017_ubck", "qd1205_2017_ubck", "tt120_2020", "tt121_2020", "tt96_2020")
 
 
 def _build_dataset(path: Path) -> None:
@@ -91,8 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.live:
         report["note"] = (
             "Offline mode only: the Gemini drafting path is off by default (`memo.llm_enabled: false`), so no live "
-            "numbers are reported. Expected regulations are limited to the committed corpus; QĐ 1205/QĐ-UBCK and "
-            "TT 96/2020 join with Phase 4 Task 1's index. The synthetic book is stressed: most accounts are in "
+            "numbers are reported. The synthetic book is stressed: most accounts are in "
             "warning on every evaluated day, so the call figures test grounding, not realism."
         )
     summary = {k: v for k, v in report.items() if k != "per_day"}
