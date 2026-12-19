@@ -1926,6 +1926,46 @@ def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]])
     return errors
 
 
+_CLAUSE_NUM_RE = re.compile(r"(?<![\d.,\[])(\d+(?:[.,]\d+)*)(?![\d\]]|[.,]\d)(\s*%)?")
+
+
+def _clause_binding_violations(unit: str, bound_values: Mapping[str, set[float]]) -> list[str]:
+    """Phrasing-independent swap check for human edits.
+
+    Within each clause, every figure that is a value of SOME bound measure is assigned to the nearest
+    measure keyword (the next one in the clause, else the previous one) and must be a value of THAT
+    measure. "1 tài khoản phải giải chấp" therefore fails when 1 is the margin-call count, however the
+    sentence is worded. Percentages and figures unrelated to any bound measure are left to the
+    grounding check.
+    """
+    all_values: set[float] = set()
+    for key, vals in bound_values.items():
+        if not key.startswith("delta:"):
+            all_values |= set(vals)
+    errors: list[str] = []
+    bounds = [0, *[m.end() for m in _CLAUSE_END_RE.finditer(unit)], len(unit)]
+    for start, end in zip(bounds, bounds[1:]):
+        clause = unit[start:end]
+        kws: list[tuple[int, str]] = []
+        for name, kw_re, _, _ in _BOUND_MEASURES:
+            kws.extend((m.start(), name) for m in kw_re.finditer(clause))
+        if not kws:
+            continue
+        kws.sort()
+        for nm in _CLAUSE_NUM_RE.finditer(clause):
+            if nm.group(2):
+                continue
+            num = _to_float_or_none(nm.group(1).replace(",", ""))
+            if num is None or num not in all_values:
+                continue
+            after = [k for k in kws if k[0] >= nm.end()]
+            name = after[0][1] if after else max(kws)[1]
+            allowed = {v for key, vals in bound_values.items() if key == name or key.startswith(name + "@") for v in vals}
+            if num not in allowed:
+                errors.append(f"{name}~{nm.group(1)}")
+    return errors
+
+
 def bound_measure_values_from_sections(
     sections: Sequence[MemoSection | Mapping[str, Any]],
     citations: Sequence[MemoCitation | Mapping[str, Any]] = (),
@@ -1985,6 +2025,7 @@ def validate_memo_output(
     allowed_numbers: Iterable[str | int | float],
     citations: Sequence[MemoCitation | Mapping[str, Any]],
     bound_values: Mapping[str, set[float]] | None = None,
+    strict_bindings: bool = False,
 ) -> MemoValidationResult:
     """Verify fixed sections, numeric grounding (with sign), citation resolution, and legal claim citations."""
     normalized_sections: list[MemoSection] = []
@@ -2089,7 +2130,10 @@ def validate_memo_output(
             )
         for unit_idx, unit in enumerate(_split_claim_units(claim_body), start=1):
             if bound_values:
-                for err in _bound_measure_violations(unit, bound_values):
+                errs = _bound_measure_violations(unit, bound_values)
+                if strict_bindings:
+                    errs += _clause_binding_violations(unit, bound_values)
+                for err in errs:
                     if err not in seen_rejected:
                         seen_rejected.add(err)
                         rejected_numbers.append(err)
@@ -2362,8 +2406,7 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
             f"- Tiến độ xử lý của bàn rủi ro: {decs['total_decisions']} lượt xử lý "
             f"(phê duyệt: {decs['approve_count']}, ghi đè: {decs['override_count']})."
             if decs.get("available", True)
-            else "- Tiến độ xử lý của bàn rủi ro: chưa xác minh được "
-            "(bản tin được lập trước khi có dữ liệu xử lý của phiên)."
+            else "- Tiến độ xử lý của bàn rủi ro: chưa xác minh được dữ liệu xử lý của phiên."
         ),
     ]
     if (props.get("missing_ratio_count") or 0) > 0:
