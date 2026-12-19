@@ -977,7 +977,8 @@ def publish_daily_memo(
         )
         result = generate_daily_memo(ctx, use_llm=use_llm)
     except Exception as exc:  # noqa: BLE001 - the run is already published; report, do not fail the EOD job
-        return {"status": "failed", "error": type(exc).__name__, "message": str(exc)[:300]}
+        # Type only: validation messages can name the offending key or identifier.
+        return {"status": "failed", "error": type(exc).__name__}
 
     if isinstance(result, InsufficientRegulatoryEvidence):
         return {"status": "insufficient_regulatory_evidence", "message": result.message,
@@ -1004,7 +1005,7 @@ def publish_daily_memo(
     try:
         published = repo.rpc("desk_publish_memo", {"p_workspace_id": workspace_id, "p_payload": payload})
     except Exception as exc:  # noqa: BLE001
-        return {**summary, "status": "failed", "error": type(exc).__name__, "message": str(exc)[:300]}
+        return {**summary, "status": "failed", "error": type(exc).__name__}
     published = published if isinstance(published, dict) else {}
     summary.update({
         "status": "skipped" if published.get("skipped") else ("replayed" if published.get("replayed") else "published"),

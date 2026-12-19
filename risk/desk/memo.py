@@ -559,8 +559,9 @@ def _scrub_diagnostics(items: Iterable[Any], known_ids: Iterable[str]) -> list[s
 
 def _strip_valid_citation_markers(text: str, citations: Sequence[Any]) -> str:
     """Remove trusted ``[n]`` markers that refer to real citations before the account-ID scan."""
-    valid = {int(getattr(c, "ref", -1)) for c in citations}
-    return _CITATION_REF_RE.sub(lambda m: " " if int(m.group(1)) in valid else m.group(0), text)
+    # Canonical markers only: "[01]" is not ref 1 and may be a zero-padded identifier.
+    valid = {str(int(getattr(c, "ref", -1))) for c in citations}
+    return _CITATION_REF_RE.sub(lambda m: " " if m.group(1) in valid else m.group(0), text)
 
 
 def _contains_account_pii(
@@ -1929,19 +1930,28 @@ def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]])
 _CLAUSE_NUM_RE = re.compile(r"(?<![\d.,\[])(\d+(?:[.,]\d+)*)(?![\d\]]|[.,]\d)(\s*%)?")
 
 
+_LEGAL_REF_CUE_RE = re.compile(
+    r"(?:điều|khoản|điểm|mục|chương|phụ\s*lục|thông\s*tư|nghị\s*định|quyết\s*định|luật|số|ngày|tháng|năm)\s*$",
+    re.IGNORECASE | re.UNICODE,
+)
+
+
+def _is_reference_number(text: str, start: int, end: int) -> bool:
+    """Dates, document numbers ("87/QĐ", "2026-12-11") and article/clause references are not counts."""
+    if (start > 0 and text[start - 1] in "/-") or (end < len(text) and text[end] in "/-"):
+        return True
+    return bool(_LEGAL_REF_CUE_RE.search(text[max(0, start - 20):start]))
+
+
 def _clause_binding_violations(unit: str, bound_values: Mapping[str, set[float]]) -> list[str]:
     """Phrasing-independent swap check for human edits.
 
-    Within each clause, every figure that is a value of SOME bound measure is assigned to the nearest
-    measure keyword (the next one in the clause, else the previous one) and must be a value of THAT
-    measure. "1 tài khoản phải giải chấp" therefore fails when 1 is the margin-call count, however the
-    sentence is worded. Percentages and figures unrelated to any bound measure are left to the
-    grounding check.
+    Within each clause that names a measure, every figure (except percentages, dates and legal
+    references) is assigned to the nearest measure keyword (the next one in the clause, else the
+    previous one) and must be a value of THAT measure. "1 tài khoản phải giải chấp" therefore fails
+    when 1 is the margin-call count, and "90 tài khoản phải gọi ký quỹ" fails even though 90 is a real
+    figure elsewhere (the disclosure window), however the sentence is worded.
     """
-    all_values: set[float] = set()
-    for key, vals in bound_values.items():
-        if not key.startswith("delta:"):
-            all_values |= set(vals)
     errors: list[str] = []
     bounds = [0, *[m.end() for m in _CLAUSE_END_RE.finditer(unit)], len(unit)]
     for start, end in zip(bounds, bounds[1:]):
@@ -1956,7 +1966,7 @@ def _clause_binding_violations(unit: str, bound_values: Mapping[str, set[float]]
             if nm.group(2):
                 continue
             num = _to_float_or_none(nm.group(1).replace(",", ""))
-            if num is None or num not in all_values:
+            if num is None or _is_reference_number(clause, nm.start(), nm.end()):
                 continue
             after = [k for k in kws if k[0] >= nm.end()]
             name = after[0][1] if after else max(kws)[1]

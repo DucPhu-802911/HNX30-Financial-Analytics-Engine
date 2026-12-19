@@ -44,6 +44,13 @@ class _InMemoryMemoRepo(_InMemoryDeskRepo):
         self._memo_idem: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
         snap = self.call_snapshots[0]
         snap["run_id"] = str(self.run_id)
+        # What the run's proposal refresh recorded (the API checks the proposal set against it).
+        self.audit_log.append({
+            "workspace_id": str(self.demo_ws_id), "event_id": 900001, "entity_type": "desk_run",
+            "entity_id": str(self.run_id), "action": "proposal_refresh_completed",
+            "after_state": {"row_count": sum(1 for p in self.proposals if str(p["run_id"]) == str(self.run_id))},
+            "created_at": _NOW,
+        })
 
     def page(self, table: str, workspace_id: uuid.UUID, *, cursor: str | None = None, limit: int = 100,
              filters: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -421,7 +428,7 @@ def test_draft_refuses_sessions_it_cannot_reconstruct(memo_env) -> None:
 
     repo.proposals[0] = {**repo.proposals[0], "run_id": str(uuid.uuid4())}  # carried over from another run
     r = _draft(client, repo)
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "proposal_run_mismatch"
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "proposal_set_incomplete"
     assert not any(n == "desk_publish_memo" for n, _ in repo.rpc_log)
 
 
@@ -551,3 +558,58 @@ def test_review_checks_the_role_before_reading_anything(memo_env) -> None:
                     json={"action": "reject", "reason": "không đạt", "expected_revision": 1}, headers=_h("maker-token"))
     assert r.status_code == 403
     assert len(repo.rpc_log) == reads_before
+
+
+
+def test_draft_refuses_an_unverifiable_or_incomplete_proposal_set(memo_env) -> None:
+    client, repo = memo_env
+    repo.proposals.pop()  # one proposal of the run is missing from what the API can read
+    r = _draft(client, repo)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "proposal_set_incomplete"
+    repo.audit_log.clear()  # no refresh / clone record for the run
+    r = _draft(client, repo)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "proposal_completeness_unverifiable"
+
+
+def test_superseded_revisions_of_an_earlier_run_do_not_block_the_session(memo_env) -> None:
+    client, repo = memo_env
+    repo.proposals.append({**repo.proposals[0], "id": str(uuid.uuid4()), "run_id": str(uuid.uuid4()),
+                           "status": "superseded"})
+    assert _draft(client, repo).status_code == 201
+
+
+@pytest.mark.parametrize("text", [
+    "- Dự kiến 90 tài khoản phải gọi ký quỹ.",   # 90 is real (disclosure window), not this measure
+    "- 140 tài khoản thuộc diện giải chấp.",       # 140 is real (official list), not this measure
+])
+def test_edit_rejects_real_figures_from_other_facts_bound_to_a_measure(memo_env, text: str) -> None:
+    client, repo = memo_env
+    memo = _draft(client, repo).json()["memo"]
+    sections = _sections(memo)
+    sections[2]["body"] += "\n" + text
+    r = client.post(f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}/edit",
+                    json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422, r.text
+
+
+def test_zero_padded_marker_is_not_exempt_from_the_account_scan(memo_env) -> None:
+    client, repo = memo_env
+    repo.call_snapshots[0]["rows"].append({**repo.call_snapshots[0]["rows"][0], "account_id": "01"})
+    memo = _draft(client, repo).json()["memo"]
+    sections = _sections(memo)
+    sections[3]["body"] += "\n- Theo dõi tài khoản [01]."
+    r = client.post(f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}/edit",
+                    json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422
+
+
+def test_draft_validation_error_does_not_echo_the_offending_value(memo_env, monkeypatch) -> None:
+    client, repo = memo_env
+    import risk.desk.memo as memo_mod
+
+    def boom(*_a, **_k):
+        raise ValueError("Forbidden account identifier token detected: 'ACC-0001'")
+
+    monkeypatch.setattr(memo_mod, "build_memo_context", boom)
+    r = _draft(client, repo)
+    assert r.status_code == 422 and "ACC-0001" not in r.text

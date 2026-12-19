@@ -1295,6 +1295,26 @@ def _memo_account_ids(repo: Any, workspace_id: UUID, memo: dict[str, Any]) -> li
                    if isinstance(r, dict) and str(r.get("account_id") or "").strip()})
 
 
+def _expected_proposal_count(repo: Any, workspace_id: UUID, run_id: Any) -> int | None:
+    """Rows the run's proposal refresh wrote (or a demo clone copied), from the audit trail."""
+    def _audit(filters: dict[str, Any]) -> list[dict[str, Any]]:
+        try:
+            return repo.page("audit_log", workspace_id, cursor=None, limit=20, filters=filters).get("items") or []
+        except DeskRepositoryError as exc:
+            _raise_http(map_repository_error(exc))
+        return []
+
+    for ev in _audit({"entity_type": "desk_run", "entity_id": run_id, "action": "proposal_refresh_completed"}):
+        count = (ev.get("after_state") or {}).get("row_count")
+        if isinstance(count, int) and not isinstance(count, bool):
+            return count
+    for ev in _audit({"entity_type": "workspace", "action": "workspace_rotated_from_system"}):
+        after = ev.get("after_state") or {}
+        if str(after.get("cloned_run_id")) == str(run_id) and isinstance(after.get("cloned_proposal_count"), int):
+            return int(after["cloned_proposal_count"])
+    return None
+
+
 def _latest_call_meta(repo: Any, workspace_id: UUID) -> dict[str, Any]:
     try:
         page = repo.rpc("desk_read_calls", {"p_workspace_id": workspace_id, "p_as_of": None,
@@ -1416,10 +1436,20 @@ def draft_memo(
         )
     _check_memo_policy_cutoff(repo, workspace_id, meta["policy_id"], as_of)
 
-    proposals = _page_all(repo, "proposals", workspace_id, filters={"as_of": as_of},
-                          max_pages=_MAX_MEMO_PROPOSAL_PAGES)
-    if any(str(p.get("run_id") or "") != str(meta["run_id"]) for p in proposals):
-        raise _memo_conflict("Proposals do not all belong to the call snapshot's run.", "proposal_run_mismatch")
+    # The session's proposal set = active rows of the snapshot's run (a refresh re-dates every payload
+    # row to its run; superseded revisions keep their old run). Its size must match what the refresh
+    # (or the demo clone) recorded, otherwise the set cannot be proven complete.
+    proposals = [
+        p for p in _page_all(repo, "proposals", workspace_id, filters={"as_of": as_of, "run_id": meta["run_id"]},
+                             max_pages=_MAX_MEMO_PROPOSAL_PAGES)
+        if str(p.get("status") or "") != "superseded"
+    ]
+    expected_count = _expected_proposal_count(repo, workspace_id, meta["run_id"])
+    if expected_count is None:
+        raise _memo_conflict("The run's proposal refresh record was not found; the proposal set cannot be "
+                             "verified.", "proposal_completeness_unverifiable")
+    if len(proposals) != expected_count:
+        raise _memo_conflict("The proposal set is incomplete for the snapshot's run.", "proposal_set_incomplete")
     decisions = _page_all(
         repo, "decisions", workspace_id, filters=None, max_pages=_MAX_MEMO_DECISION_PAGES,
         # newest first: once a page reaches decisions older than the memo date, stop reading
@@ -1446,7 +1476,8 @@ def draft_memo(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"message": "Memo inputs failed validation.",
-                                                       "reason": str(exc)[:300]}, headers=_NO_STORE_HEADERS) from exc
+                                                       "code": "memo_inputs_invalid"},
+                            headers=_NO_STORE_HEADERS) from exc  # never echo the message: it may name an id
     result = generate_daily_memo(ctx, use_llm=body.use_llm)
     if isinstance(result, InsufficientRegulatoryEvidence):
         raise HTTPException(status_code=422, detail={
