@@ -18,6 +18,12 @@ TEXT_DIR = RAG_DIR / "text"
 SOURCES_JSON = RAG_DIR / "sources.json"
 
 _ARTICLE_LINE = re.compile(r"(?m)^\s*Điều\s+\d+[a-zđ]?\s*\.")
+_EDITORIAL_BADGE_LINE = re.compile(r"(?m)^\s*(?:Bổ sung|Sửa đổi|Bãi bỏ|Hết hiệu lực|Thay thế)\s*$")
+_EDITORIAL_AMENDMENT_NOTE = re.compile(
+    r"(?im)^(?:Điều|Khoản|Điểm|Phụ lục)\b[^\n]*?\bđược\s+"
+    r"(?:sửa đổi|bổ sung|thay thế|bãi bỏ)(?:\s*,\s*(?:sửa đổi|bổ sung|thay thế|bãi bỏ))?"
+    r"\s+(?:lần\s+\d+\s+)?bởi\b[^\n]*$"
+)
 
 
 @dataclass
@@ -88,6 +94,27 @@ REGULATIONS: List[SourceDoc] = [
         "2026-12-06", "regulation", raw_file="hnx_quy_dinh_gd_2025_asean.pdf",
         status_note="Tài liệu tóm tắt của công ty chứng khoán (nguồn thứ cấp), không phải văn bản pháp quy gốc.",
     ),
+    SourceDoc(
+        "qd1205_2017_ubck", "Quyết định về việc sửa đổi Quy chế hướng dẫn giao dịch ký quỹ chứng khoán", "1205/QĐ-UBCK",
+        "Ủy ban Chứng khoán Nhà nước", "2017-12-27",
+        "https://luatvietnam.vn/chung-khoan/quyet-dinh-1205-qd-ubck-uy-ban-chung-khoan-nha-nuoc-119297-d1.html",
+        "2026-12-15", "regulation", raw_file="qd1205_2017_ubck_luatvietnam.html",
+        status_note="Hiệu lực từ 02/01/2018; sửa đổi khoản 5 Điều 3 Quy chế hướng dẫn giao dịch ký quỹ chứng khoán ban hành kèm theo Quyết định 87/QĐ-UBCK (trốn thuế, gian lận thuế, cưỡng chế thuế, khởi tố bị can). Bản gốc.",
+    ),
+    SourceDoc(
+        "tt96_2020", "Thông tư hướng dẫn công bố thông tin trên thị trường chứng khoán", "96/2020/TT-BTC",
+        "Bộ Tài chính", "2020-11-16",
+        "https://luatvietnam.vn/tai-chinh/thong-tu-96-2020-tt-btc-huong-dan-cong-bo-thong-tin-tren-thi-truong-chung-khoan-195028-d1.html",
+        "2026-12-15", "regulation", raw_file="tt96_luatvn.html",
+        status_note="Hiệu lực từ 01/01/2021 (thay thế 155/2015/TT-BTC); được sửa đổi, bổ sung bởi 68/2024/TT-BTC. Bản gốc, chưa hợp nhất.",
+    ),
+    SourceDoc(
+        "tt68_2024", "Thông tư sửa đổi, bổ sung một số điều của các Thông tư quy định về giao dịch chứng khoán trên hệ thống giao dịch chứng khoán; bù trừ và thanh toán giao dịch chứng khoán; hoạt động của công ty chứng khoán và công bố thông tin trên thị trường chứng khoán",
+        "68/2024/TT-BTC", "Bộ Tài chính", "2024-09-18",
+        "https://luatminhkhue.vn/van-ban/thong-tu-68-2024-tt-btc.aspx",
+        "2026-12-15", "regulation", raw_file="tt68_2024_luatminhkhue.html",
+        status_note="Hiệu lực từ 02/11/2024; sửa đổi, bổ sung 120/2020/TT-BTC, 119/2020/TT-BTC, 121/2020/TT-BTC và 96/2020/TT-BTC. Bản gốc.",
+    ),
 ]
 
 INTERNAL_DOCS: List[SourceDoc] = [
@@ -121,13 +148,26 @@ def extract_pdf(path: Path) -> str:
     return normalize_text("\n".join((page.extract_text() or "") for page in reader.pages))
 
 
+def strip_editorial_notes(text: str) -> str:
+    """Remove aggregator-injected post-promulgation amendment tooltips/badges from original legal snapshots."""
+    text = _EDITORIAL_BADGE_LINE.sub("", text)
+    text = _EDITORIAL_AMENDMENT_NOTE.sub("", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
 def extract_html(path: Path) -> str:
     """Pick the DOM block that contains the most `Điều N.` lines (the legal body), not the site chrome."""
     from bs4 import BeautifulSoup
 
     soup = BeautifulSoup(path.read_bytes(), "html.parser")
-    for tag in soup(["script", "style", "nav", "header", "footer", "aside", "form", "noscript", "iframe"]):
+    for tag in soup(["script", "style", "nav", "header", "footer", "aside", "form", "noscript", "iframe", "button"]):
         tag.decompose()
+    for ui in soup.select(".bg-theo-doi"):
+        ui.decompose()
+    for inline in soup.find_all(["span", "a", "b", "strong", "i", "em", "u", "font", "sup", "sub"]):
+        inline.unwrap()
+    soup.smooth()
     best, best_n, best_len = None, -1, 0
     for el in soup.find_all(["div", "article", "section", "td"]):
         txt = el.get_text("\n")
@@ -136,7 +176,7 @@ def extract_html(path: Path) -> str:
             best, best_n, best_len = el, n, len(txt)
     if best is None or best_n <= 0:
         raise ValueError(f"No legal body (Điều N.) found in {path.name}")
-    return normalize_text(best.get_text("\n"))
+    return strip_editorial_notes(normalize_text(best.get_text("\n")))
 
 
 def extract_source(src: SourceDoc, raw_dir: Optional[Path]) -> str:
@@ -155,7 +195,7 @@ def all_sources() -> List[SourceDoc]:
 def write_sources_json(path: Path = SOURCES_JSON) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = [{k: v for k, v in asdict(s).items() if k not in ("raw_file", "extra")} for s in all_sources()]
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def load_sources(path: Path = SOURCES_JSON) -> Dict[str, Dict[str, str]]:
