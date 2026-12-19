@@ -2063,3 +2063,123 @@ def test_single_margin_call_account_with_numeric_id_one_builds_deterministic_mem
     draft = build_deterministic_memo(ctx)
     assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
     assert "tài khoản: 1" not in draft.rendered_markdown
+
+
+# ---------------------------------------------------------------------------
+# Review round 5 HIGH regressions
+# ---------------------------------------------------------------------------
+def test_account_ids_in_structured_fields_and_keys_fail_closed() -> None:
+    from risk.desk.memo import _assert_no_account_pii
+
+    props = [{**_sample_proposals()[0], "exchange": "KH77"}]
+    ctx = _ctx_with(proposals=props, decisions=[],
+                    call_rows=[{**_mapping_call_row("KH77"), "status_now": "OK", "status_stress": "OK"}])
+    assert ctx.prompt_facts["proposals"]["top_actionable"][0]["exchange"] == "UNKNOWN"
+    assert "KH77" not in json.dumps(ctx.prompt_facts, ensure_ascii=False)
+    with pytest.raises(ValueError):
+        _assert_no_account_pii({"by_exchange": {"KH77": 1}}, forbidden_ids=["KH77"])
+    with pytest.raises(ValueError):
+        _assert_no_account_pii({"ticker": "KH77"}, forbidden_ids=["KH77"])
+
+
+def _mapping_call_row(account_id: str, **over: Any) -> dict[str, Any]:
+    row = {"account_id": account_id, "status_now": "MARGIN_CALL", "status_stress": "MARGIN_CALL",
+           "data_quality": "OK", "shortfall_vnd": 100_000_000, "newly_crossing": False, "zero_capacity": False}
+    row.update(over)
+    return row
+
+
+def test_superseded_revisions_and_carried_over_decisions_are_not_counted() -> None:
+    from risk.desk.memo import _summarize_proposals_and_decisions
+
+    base = _sample_proposals()[0]
+    props = [
+        {**base, "id": "old", "revision": 1, "status": "superseded", "action": "remove"},
+        {**base, "id": "new", "revision": 2, "status": "proposed", "action": "cut_ratio"},
+    ]
+    decisions = [
+        {"proposal_id": "new", "proposal_revision": 2, "action": "approve", "created_at": "2026-12-11T03:00:00Z"},
+        {"proposal_id": "old", "proposal_revision": 1, "action": "override", "created_at": "2026-12-11T02:00:00Z"},
+        # Carried-over proposal id, decided in the previous session.
+        {"proposal_id": "new", "proposal_revision": 2, "action": "override", "created_at": "2026-12-10T03:00:00Z"},
+        # Decision on another revision of the same proposal id.
+        {"proposal_id": "new", "proposal_revision": 1, "action": "override", "created_at": "2026-12-11T03:00:00Z"},
+    ]
+    ps, dec, _ = _summarize_proposals_and_decisions(props, decisions, None, date(2026, 12, 11), 10)
+    assert ps["total_proposals"] == 1 and ps["remove_count"] == 0 and ps["cut_ratio_count"] == 1
+    assert (dec["approve_count"], dec["override_count"]) == (1, 0)
+    assert dec["unattributed_decision_count"] == 1
+
+    conflicting = [{**base, "id": "a", "revision": 2}, {**base, "id": "b", "revision": 2, "action": "restore"}]
+    with pytest.raises(ValueError, match="without distinct revisions"):
+        _summarize_proposals_and_decisions(conflicting, [], None, date(2026, 12, 11), 10)
+
+
+def test_partially_dated_call_rows_fail_closed() -> None:
+    from risk.desk.memo import build_memo_context as strict
+
+    rows = [_mapping_call_row("A1", as_of="2026-12-11"), _mapping_call_row("A2")]
+    with pytest.raises(ValueError, match="mixes dated and undated"):
+        strict(date(2026, 12, 11), proposals=[], decisions=[], call_rows=rows, retriever=_offline_retriever())
+
+
+def test_regulations_apply_from_their_effective_date_not_issuance() -> None:
+    from risk.desk.memo import _regulation_doc_ids_at
+
+    sources = {
+        "tt120_2020": {"kind": "regulation", "issued": "2020-12-31",
+                       "status_note": "Hiệu lực từ 15/02/2021; được sửa đổi bởi 68/2024/TT-BTC."},
+        "qd87_2017_ubck": {"kind": "regulation", "issued": "2017-01-25", "status_note": "Hiệu lực từ 01/04/2017."},
+    }
+    assert _regulation_doc_ids_at(sources, date(2021, 1, 15)) == ["qd87_2017_ubck"]
+    assert _regulation_doc_ids_at(sources, date(2021, 2, 15)) == ["qd87_2017_ubck", "tt120_2020"]
+    assert _regulation_doc_ids_at(sources, date(2017, 3, 1)) == []
+
+
+def test_direction_with_adverbs_percent_and_exchange_scope_is_bound() -> None:
+    from risk.desk.memo import _bound_measure_violations, collect_bound_measure_values
+
+    facts = {"early_warning": {
+        "margin_call_count": 3, "delta_margin_call_count": -1,
+        "by_exchange": {"HNX": {"margin_call_count": 1}, "HOSE": {"margin_call_count": 2}},
+    }}
+    b = collect_bound_measure_values(facts)
+    assert _bound_measure_violations("Số tài khoản gọi ký quỹ giảm nhẹ 1 so với phiên trước.", b) == []
+    assert _bound_measure_violations("Số tài khoản gọi ký quỹ tăng nhẹ 1.", b)
+    assert _bound_measure_violations("Số tài khoản gọi ký quỹ so với phiên trước tăng lên 1.", b)
+    assert _bound_measure_violations("Gọi ký quỹ tăng 1%.", b)
+    # Portfolio total vs one exchange.
+    assert _bound_measure_violations("Toàn danh mục có 1 tài khoản gọi ký quỹ.", b)
+    assert _bound_measure_violations("Toàn danh mục có 3 tài khoản gọi ký quỹ.", b) == []
+    assert _bound_measure_violations("Phân bổ theo sàn: HNX: 1 gọi ký quỹ; HOSE: 2 gọi ký quỹ.", b) == []
+    assert _bound_measure_violations("Phân bổ theo sàn: HNX: 2 gọi ký quỹ.", b)
+
+
+def test_cited_specifics_must_be_in_the_cited_passage() -> None:
+    from rag.retriever import Hit
+
+    src = {"qd87_2017_ubck": {"doc_id": "qd87_2017_ubck", "kind": "regulation", "issued": "2017-01-25",
+                              "doc_number": "87/QĐ-UBCK"}}
+    maint = Hit(
+        chunk={"chunk_id": "qd87:7", "doc_id": "qd87_2017_ubck", "citation": "87/QĐ-UBCK, Điều 7",
+               "text": "Tỷ lệ ký quỹ duy trì không thấp hơn 30%."},
+        score=1.0, bm25_rank=1, source=src["qd87_2017_ubck"],
+    )
+    ctx = _ctx_with(retriever=_StubRetriever(lambda q, k: [maint], sources=src))
+    allowed = collect_memo_allowed_numbers(ctx) + ["40", "9", "50"]
+    base = {
+        "market_overview": "Tổng quan phiên.", "proposals_and_decisions": "Không có thay đổi.",
+        "early_warning_calls": "Không có cảnh báo mới.", "disclosures_and_watch": "Không có sự kiện.",
+        "regulatory_basis": "Theo [1].",
+    }
+
+    def _errs(**over: str) -> list[str]:
+        secs = dict(base, **over)
+        return validate_memo_output([{"id": k, "body": v} for k, v in secs.items()], allowed, ctx.citations).citation_errors
+
+    assert _errs(early_warning_calls="Tỷ lệ ký quỹ duy trì không thấp hơn 30% [1].") == []
+    assert any("40%" in e for e in _errs(early_warning_calls="Tỷ lệ ký quỹ duy trì không thấp hơn 40% [1]."))
+    assert any("Điều 9" in e for e in _errs(early_warning_calls="Theo Điều 9 của quy chế, tỷ lệ ký quỹ duy trì là 30% [1]."))
+    assert any("96/2020/TT-BTC" in e for e in _errs(regulatory_basis="Căn cứ 96/2020/TT-BTC [1]."))
+    # Initial-margin rule with no legal keyword still needs a citation.
+    assert any("Uncited regulatory claim" in e for e in _errs(early_warning_calls="Tỷ lệ ký quỹ ban đầu tối thiểu là 50%."))

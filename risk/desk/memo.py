@@ -111,6 +111,18 @@ _EVENT_TYPE_LABELS_VI: dict[str, str] = {
     "loss_after_tax": "lợi nhuận sau thuế âm",
 }
 
+_VALID_EXCHANGES: frozenset[str] = frozenset({"HOSE", "HNX", "UPCOM"})
+_EXCHANGE_ALIASES: dict[str, str] = {"HSX": "HOSE", "UPCOM": "UPCOM", "UPCoM": "UPCOM"}
+
+
+def _norm_exchange(value: Any) -> str:
+    """Exchange code restricted to the known venues; anything else (including a mis-mapped account
+    identifier) becomes ``UNKNOWN`` so it can never reach the prompt as a "structured" field."""
+    raw = unicodedata.normalize("NFKC", str(value or "")).strip().upper()
+    raw = _EXCHANGE_ALIASES.get(raw, raw)
+    return raw if raw in _VALID_EXCHANGES else "UNKNOWN"
+
+
 # Reason codes emitted by risk.desk.proposals._make_regulatory_reason for official non-marginable lists.
 _REGULATORY_REASON_CODES: frozenset[str] = frozenset({"regulatory"})
 
@@ -541,6 +553,8 @@ def _walk_assert_no_pii(
             key_lower = key_str.lower()
             if key_lower in _FORBIDDEN_PII_KEYS or _ACCOUNT_KEY_RE.search(key_str) or _ACC_TOKEN_RE.search(key_str):
                 raise ValueError(f"Forbidden account PII key detected in memo payload: {k!r}")
+            if _norm_id(key_str) in set(forbidden_ids) or _contains_account_pii(key_str, forbidden_ids=forbidden_ids):
+                raise ValueError("Forbidden customer account identifier used as a memo payload key")
             _walk_assert_no_pii(v, forbidden_ids=forbidden_ids, parent_key=key_lower)
     elif isinstance(obj, (list, tuple)):
         for item in obj:
@@ -554,6 +568,16 @@ def _walk_assert_no_pii(
         if parent_key not in _STRUCTURED_NON_FREETEXT_KEYS:
             if _contains_account_pii(obj, forbidden_ids=forbidden_ids):
                 raise ValueError("Forbidden customer account identifier leaked into memo prompt payload")
+        else:
+            # Structured fields are exempt from the prose heuristics (dates, tickers), never from an
+            # exact identifier match or a non-numeric identifier token.
+            norm = _norm_id(obj)
+            if norm in set(forbidden_ids) or any(
+                not t.isdigit() and len(t) >= 2
+                and re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", norm)
+                for t in forbidden_ids
+            ):
+                raise ValueError("Forbidden customer account identifier leaked into a structured memo field")
 
 
 def _assert_no_account_pii(
@@ -601,12 +625,15 @@ def _normalize_proposal_rows(
     strict_before: date | None = None,
 ) -> tuple[list[dict[str, Any]], set[str]]:
     """Normalize a single trading-session proposal snapshot; reject mixed or mismatched dates."""
-    normalized: list[dict[str, Any]] = []
+    staged: list[tuple[str, int | None, str | None, dict[str, Any]]] = []
     seen_dates: set[date] = set()
-    proposal_ids: set[str] = set()
 
     for raw in proposals:
         d = _row_to_dict(raw)
+        status_raw = _enum_str(d.get("status")).strip().lower()
+        if status_raw == "superseded" or d.get("superseded_at") is not None:
+            # A superseded revision is history, not part of the session's effective snapshot.
+            continue
         if d.get("as_of") is None and (expected_date is not None or strict_before is not None):
             # An undated row cannot be placed in a trading session: never let it bypass the checks.
             raise ValueError(f"{snapshot_label} contains a row without an explicit as_of snapshot date")
@@ -637,10 +664,10 @@ def _normalize_proposal_rows(
         ticker = _nfc(d.get("ticker")).upper()
         if not ticker:
             continue
-        if d.get("id") is not None and str(d["id"]).strip():
-            proposal_ids.add(str(d["id"]).strip())
+        pid = str(d["id"]).strip() if d.get("id") is not None and str(d["id"]).strip() else None
+        rev = _to_nonneg_int_or_none(d.get("revision"))
 
-        exchange = _nfc(d.get("exchange")).upper() or "UNKNOWN"
+        exchange = _norm_exchange(d.get("exchange"))
         action = _enum_str(d.get("action")).strip().lower() or "no_change"
         status = _enum_str(d.get("status")).strip().lower() or "proposed"
         cur_ratio = _to_ratio_num(d.get("current_ratio_pct"))
@@ -668,7 +695,7 @@ def _normalize_proposal_rows(
                 if txt.lower() in _REGULATORY_REASON_CODES:
                     is_regulatory = True
 
-        normalized.append(
+        staged.append((ticker, rev, pid, 
             {
                 "ticker": ticker,
                 "exchange": exchange,
@@ -680,7 +707,27 @@ def _normalize_proposal_rows(
                 "reason_codes": reason_codes[:3],
                 "is_regulatory": is_regulatory,
             }
-        )
+        ))
+
+    # One effective row per ticker: the highest revision. Two active rows that cannot be ordered
+    # (same or missing revision) contradict each other and fail closed.
+    by_ticker: dict[str, list[tuple[int | None, str | None, dict[str, Any]]]] = {}
+    for ticker, rev, pid, row in staged:
+        by_ticker.setdefault(ticker, []).append((rev, pid, row))
+    normalized: list[dict[str, Any]] = []
+    proposal_ids: dict[str, int | None] = {}
+    for ticker, cands in by_ticker.items():
+        if len(cands) > 1:
+            revs = [c[0] for c in cands]
+            if any(r is None for r in revs) or len(set(revs)) != len(revs):
+                raise ValueError(
+                    f"{snapshot_label} has {len(cands)} active rows for {ticker} without distinct revisions"
+                )
+            cands = [max(cands, key=lambda c: c[0])]
+        rev, pid, row = cands[0]
+        normalized.append(row)
+        if pid:
+            proposal_ids[pid] = rev
     return normalized, proposal_ids
 
 
@@ -869,15 +916,21 @@ def _summarize_proposals_and_decisions(
         raw_pid = dec.get("proposal_id")
         linked = raw_pid is not None and str(raw_pid).strip() != ""
         if linked:
-            if str(raw_pid).strip() not in cur_proposal_ids:
+            pid = str(raw_pid).strip()
+            if pid not in cur_proposal_ids:
                 continue
-        else:
-            session_attributed = (dec.get("as_of") is not None and _to_date(dec["as_of"]) == as_of) or (
-                dec_date is not None and dec_date == as_of
-            )
-            if not session_attributed:
-                unattributed_decisions += 1
+            # A carried-over proposal keeps its id across sessions: the decision must also be
+            # recorded during the target session and against the effective revision.
+            dec_rev = _to_nonneg_int_or_none(dec.get("proposal_revision"))
+            cur_rev = cur_proposal_ids[pid]
+            if dec_rev is not None and cur_rev is not None and dec_rev != cur_rev:
                 continue
+        session_attributed = (dec.get("as_of") is not None and _to_date(dec["as_of"]) == as_of) or (
+            dec_date is not None and dec_date == as_of
+        )
+        if not session_attributed:
+            unattributed_decisions += 1
+            continue
 
         act = _enum_str(dec.get("action")).strip().lower()
         if act == "approve":
@@ -971,7 +1024,7 @@ def _aggregate_call_rows(
 
         ex_raw = d.get("exchange") or d.get("primary_exchange")
         if ex_raw:
-            ex = _nfc(ex_raw).upper()
+            ex = _norm_exchange(ex_raw)
             bucket = by_exchange.setdefault(
                 ex,
                 {
@@ -1027,13 +1080,21 @@ def _call_snapshot_date(
     dates: set[date] = set()
     if explicit is not None:
         dates.add(_to_date(explicit))
+    undated_rows = 0
     for raw in rows:
+        row_dates = set()
         if isinstance(raw, Mapping):
             for key in ("as_of", "session_date"):
                 if raw.get(key) is not None:
-                    dates.add(_to_date(raw[key]))
+                    row_dates.add(_to_date(raw[key]))
+        if not row_dates:
+            undated_rows += 1
+        dates |= row_dates
     if len(dates) > 1:
         raise ValueError(f"{label} contains mixed session dates: {sorted(d.isoformat() for d in dates)}")
+    if explicit is None and dates and undated_rows:
+        # One dated row must not vouch for the others.
+        raise ValueError(f"{label} mixes dated and undated rows ({undated_rows} undated) without a snapshot date")
     return next(iter(dates), None)
 
 
@@ -1147,7 +1208,8 @@ def _summarize_official_lists(
 
     by_exchange: dict[str, int] = {}
     for ex, _ in cur_details:
-        by_exchange[ex] = by_exchange.get(ex, 0) + 1
+        ex_key = _norm_exchange(ex)
+        by_exchange[ex_key] = by_exchange.get(ex_key, 0) + 1
 
     # Active reason counts come strictly from effective membership (never removed/expired rows).
     reason_counts: dict[str, int] = {}
@@ -1237,9 +1299,7 @@ def _summarize_disclosures(
     known["_event_date"] = pd.to_datetime(known["event_date"], errors="coerce").dt.date
     known["_ticker"] = known["ticker"].fillna("").astype(str).str.strip().str.upper()
     known["_exchange"] = (
-        known["exchange"].fillna("").astype(str).str.strip().str.upper()
-        if "exchange" in known.columns
-        else ""
+        known["exchange"].map(_norm_exchange) if "exchange" in known.columns else "UNKNOWN"
     )
     known["_event_type"] = known["event_type"].fillna("").astype(str).str.strip().str.lower()
     known = known.sort_values(
@@ -1335,6 +1395,27 @@ def _latest_possible_date(raw: Any) -> date | None:
     return None
 
 
+_EFFECTIVE_NOTE_RE = re.compile(r"(?i)hiệu\s+lực\s+(?:thi\s+hành\s+)?(?:kể\s+)?từ(?:\s+ngày)?\s+(\d{1,2})/(\d{1,2})/(\d{4})")
+
+
+def _regulation_applicable_from(meta: Mapping[str, Any]) -> date | None:
+    """Date from which a regulation applies: an explicit ``effective`` field, else the
+    "Hiệu lực từ dd/mm/yyyy" statement in its verified status note, never earlier than issuance.
+    A document published but not yet in force is not a basis for an earlier memo."""
+    issued = _latest_possible_date(meta.get("issued"))
+    if issued is None:
+        return None
+    effective = _latest_possible_date(meta.get("effective"))
+    if effective is None:
+        m = _EFFECTIVE_NOTE_RE.search(_nfc(meta.get("status_note")))
+        if m:
+            try:
+                effective = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            except ValueError:
+                return None
+    return max(issued, effective) if effective is not None else issued
+
+
 def _regulation_doc_ids_at(sources: Mapping[str, Mapping[str, Any]], as_of: date | None) -> list[str]:
     """Regulation documents issued on or before ``as_of`` (undated ones are excluded when a cutoff applies)."""
     out = []
@@ -1342,8 +1423,8 @@ def _regulation_doc_ids_at(sources: Mapping[str, Mapping[str, Any]], as_of: date
         if str(meta.get("kind") or "").lower() != "regulation":
             continue
         if as_of is not None:
-            issued = _latest_possible_date(meta.get("issued"))
-            if issued is None or issued > as_of:
+            applies = _regulation_applicable_from(meta)
+            if applies is None or applies > as_of:
                 continue
         out.append(doc_id)
     return sorted(out)
@@ -1625,19 +1706,27 @@ _BOUND_MEASURES: tuple[tuple[str, re.Pattern[str], tuple[str, ...], str | None],
 )
 _NUM = r"(\d+(?:[.,]\d+)*)"
 _DIR = r"(tăng|giảm)"
+# Adverbs/particles allowed between a direction word and its figure ("tăng nhẹ 1", "giảm xuống còn 2").
+_ADV = r"(?:\s+(?:nhẹ|mạnh|thêm|lên|xuống|khoảng|còn|đến|tới|được|là|ở\s+mức|mức)){0,3}"
 _BOUND_FILLER = r"(?:tài\s*khoản\s*|mã\s*|đề\s*xuất\s*|lượt\s*)?(?:đang\s*|bị\s*|cần\s*)?"
 _BOUND_NUM_BEFORE_RE = re.compile(
-    rf"(?:{_DIR}\s+(?:thêm\s+)?)?(?<![\d.,]){_NUM}\s*{_BOUND_FILLER}$", re.IGNORECASE | re.UNICODE
+    rf"(?:{_DIR}{_ADV}\s+)?(?<![\d.,]){_NUM}(\s*%)?\s*{_BOUND_FILLER}$", re.IGNORECASE | re.UNICODE
 )
 _BOUND_NUM_AFTER_RE = re.compile(
-    rf"^\s*(?:ký\s*quỹ\s*)?(?:[:=]|là)?\s*(?:{_DIR}\s+(?:thêm\s+)?)?{_NUM}(?!\d|[.,]\d|\s*%)",
-    re.IGNORECASE | re.UNICODE,
+    rf"^\s*(?:ký\s*quỹ\s*)?(?:[:=]|là)?\s*{_NUM}(?!\d|[.,]\d|\s*%)", re.IGNORECASE | re.UNICODE
 )
+_BOUND_DIR_RE = re.compile(rf"{_DIR}{_ADV}\s+{_NUM}(\s*%)?", re.IGNORECASE | re.UNICODE)
+# A clause ends at ";", "(", a comma or full stop that is not a decimal/thousands separator.
+_CLAUSE_END_RE = re.compile(r";|\(|\)|,(?!\d)|\.(?!\d)")
+_EXCHANGE_MENTION_RE = re.compile(r"(?<![A-Za-z])(HOSE|HSX|HNX|UPCOM)(?![A-Za-z])", re.IGNORECASE)
 
 
 def collect_bound_measure_values(facts: Any) -> dict[str, set[float]]:
-    """Values each bound measure takes in the facts: levels under ``name`` and signed session changes
-    under ``"delta:" + name`` (absent when the comparison is unavailable)."""
+    """Values each bound measure takes in the facts, by scope.
+
+    ``name`` -> portfolio-level values, ``name@EX`` -> values for exchange ``EX`` (from ``by_exchange``),
+    ``delta:name`` -> signed session changes (absent when the comparison is unavailable).
+    """
     key_to_name: dict[str, list[str]] = {}
     delta_to_name: dict[str, str] = {}
     out: dict[str, set[float]] = {}
@@ -1648,53 +1737,83 @@ def collect_bound_measure_values(facts: Any) -> dict[str, set[float]]:
         if delta_key:
             delta_to_name[delta_key] = name
 
-    def _walk(obj: Any) -> None:
+    def _walk(obj: Any, scope: str | None) -> None:
         if isinstance(obj, Mapping):
             for k, v in obj.items():
+                if k == "by_exchange" and isinstance(v, Mapping):
+                    for ex, sub in v.items():
+                        _walk(sub, _norm_exchange(ex))
+                    continue
                 if not isinstance(v, bool):
                     num = _to_float_or_none(v)
                     if num is not None:
                         for name in key_to_name.get(k, ()):
-                            out[name].add(num)
-                        if k in delta_to_name:
+                            out.setdefault(f"{name}@{scope}" if scope else name, set()).add(num)
+                        if k in delta_to_name and scope is None:
                             out.setdefault("delta:" + delta_to_name[k], set()).add(num)
-                _walk(v)
+                _walk(v, scope)
         elif isinstance(obj, (list, tuple)):
             for item in obj:
-                _walk(item)
+                _walk(item, scope)
 
-    _walk(facts)
+    _walk(facts, None)
     return out
+
+
+_ANY_BOUND_KW_RE = re.compile("|".join(f"(?:{kw.pattern})" for _, kw, _, _ in _BOUND_MEASURES), re.IGNORECASE | re.UNICODE)
 
 
 def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]]) -> list[str]:
     errors: list[str] = []
     for name, kw_re, _, delta_key in _BOUND_MEASURES:
-        levels = bound_values.get(name)
-        if levels is None:
+        if name not in bound_values:
             continue
         deltas = bound_values.get("delta:" + name, set())
         for m in kw_re.finditer(unit):
-            candidates: list[tuple[str | None, str]] = []
+            # Scope: an exchange named earlier in the same clause binds the figure to that exchange.
+            clause_start = 0
+            for cm in _CLAUSE_END_RE.finditer(unit, 0, m.start()):
+                if cm.group(0) in (";", "\n"):
+                    clause_start = cm.end()
+            ex_hits = list(_EXCHANGE_MENTION_RE.finditer(unit, clause_start, m.start()))
+            scope = _norm_exchange(ex_hits[-1].group(1)) if ex_hits else None
+            levels = bound_values.get(f"{name}@{scope}", set()) if scope else bound_values.get(name, set())
+
+            candidates: list[tuple[str | None, str, bool]] = []
             before = _BOUND_NUM_BEFORE_RE.search(unit[: m.start()])
             if before:
-                candidates.append((before.group(1), before.group(2)))
-            after = _BOUND_NUM_AFTER_RE.match(unit[m.end():])
-            if after:
-                candidates.append((after.group(1), after.group(2)))
-            for direction, raw in candidates:
+                candidates.append((before.group(1), before.group(2), bool(before.group(3))))
+            # After the keyword: the rest of its clause, up to the next measure keyword.
+            seg_end = len(unit)
+            nxt = _CLAUSE_END_RE.search(unit, m.end())
+            if nxt:
+                seg_end = nxt.start()
+            nkw = _ANY_BOUND_KW_RE.search(unit, m.end(), seg_end)
+            if nkw:
+                seg_end = nkw.start()
+            segment = unit[m.end():seg_end]
+            dm = _BOUND_DIR_RE.search(segment)
+            if dm:
+                candidates.append((dm.group(1), dm.group(2), bool(dm.group(3))))
+            else:
+                after = _BOUND_NUM_AFTER_RE.match(segment)
+                if after:
+                    candidates.append((None, after.group(1), False))
+            for direction, raw, is_pct in candidates:
                 num = _to_float_or_none(raw.replace(",", "").rstrip("."))
                 if num is None:
                     errors.append(f"{name}={raw}")
                     continue
                 if direction:
                     signed = num if direction.lower() == "tăng" else -num
-                    # A directional figure is a session change: it must equal this measure's own signed
-                    # delta (never a level, a section index, or another measure's change).
-                    if delta_key is None or not any(abs(signed - d) < 1e-9 for d in deltas):
-                        errors.append(f"{name}:{direction.lower()} {raw}")
+                    # A directional figure is a session change of THIS measure, never a percentage,
+                    # a level, a section index or another measure's change.
+                    if is_pct or delta_key is None or scope or not any(abs(signed - d) < 1e-9 for d in deltas):
+                        errors.append(f"{name}:{direction.lower()} {raw}{'%' if is_pct else ''}")
+                elif is_pct:
+                    continue  # a percentage next to the keyword is not a count of this measure
                 elif not any(abs(num - a) < 1e-9 for a in levels):
-                    errors.append(f"{name}={raw}")
+                    errors.append(f"{name}{'@' + scope if scope else ''}={raw}")
     return errors
 
 
@@ -1760,15 +1879,16 @@ def validate_memo_output(
     valid_refs: set[int] = set()
     passage_by_ref: dict[int, str] = {}
     bibliography_lines: set[str] = set()
+    source_by_ref: dict[int, str] = {}
     for raw_cit in citations:
-        if isinstance(raw_cit, MemoCitation):
-            valid_refs.add(int(raw_cit.ref))
-            passage_by_ref[int(raw_cit.ref)] = _nfc(raw_cit.text or "")
-            bibliography_lines.add(_nfc(_bibliography_line(raw_cit)))
-        elif isinstance(raw_cit, Mapping) and raw_cit.get("ref") is not None:
-            valid_refs.add(int(raw_cit["ref"]))
-            passage_by_ref[int(raw_cit["ref"])] = _nfc(raw_cit.get("text") or "")
-            bibliography_lines.add(_nfc(_bibliography_line(raw_cit)))
+        get = (lambda k, c=raw_cit: c.get(k)) if isinstance(raw_cit, Mapping) else (lambda k, c=raw_cit: getattr(c, k, None))
+        if get("ref") is None:
+            continue
+        ref = int(get("ref"))
+        valid_refs.add(ref)
+        passage_by_ref[ref] = _nfc(get("text") or "")
+        source_by_ref[ref] = _nfc(f"{get('citation') or ''} {get('doc_number') or ''} {get('text') or ''}")
+        bibliography_lines.add(_nfc(_bibliography_line(raw_cit)))
 
     allowed_list = list(allowed_numbers)
     checked_numbers: list[str] = []
@@ -1845,6 +1965,10 @@ def validate_memo_output(
                     citation_errors.append(
                         f"Citation does not support {topic} claim in section '{sec.id}' (unit {unit_idx})"
                     )
+                for what in _unsupported_cited_specifics(unit, valid_unit_refs, source_by_ref, passage_by_ref):
+                    citation_errors.append(
+                        f"Cited source does not contain {what} in section '{sec.id}' (unit {unit_idx})"
+                    )
 
     passed = (
         len(missing_sections) == 0
@@ -1882,6 +2006,11 @@ _CLAIM_SUPPORT_TOPICS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] 
         re.compile(r"(?i)duy\s+trì", re.UNICODE),
     ),
     (
+        "initial_margin",
+        re.compile(r"(?i)ký\s+quỹ\s+ban\s+đầu", re.UNICODE),
+        re.compile(r"(?i)ban\s+đầu", re.UNICODE),
+    ),
+    (
         "force_sell",
         re.compile(r"(?i)giải\s+chấp|bán\s+(?:bắt\s+buộc|xử\s+lý)", re.UNICODE),
         re.compile(r"(?i)giải\s+chấp|bán\s+(?:bắt\s+buộc|xử\s+lý)|xử\s+lý\s+tài\s+sản|bán\s+chứng\s+khoán", re.UNICODE),
@@ -1893,6 +2022,9 @@ _CLAIM_SUPPORT_TOPICS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] 
 # ("Điều", "Thông tư", ...): maintenance-ratio rules, eligibility rules, and obligations to sell.
 _NORMATIVE_CLAIM_RE = re.compile(
     r"(?i)(?:tỷ\s+lệ\s+)?ký\s+quỹ\s+duy\s+trì|tỷ\s+lệ\s+duy\s+trì"
+    r"|(?:tỷ\s+lệ\s+)?ký\s+quỹ\s+ban\s+đầu"
+    r"|(?:ký\s+quỹ|tỷ\s+lệ|cho\s+vay|dư\s+nợ)[^.;]{0,60}?(?:không\s+(?:được\s+)?(?:thấp|cao)\s+hơn|không\s+(?:được\s+)?vượt\s+quá|tối\s+thiểu|tối\s+đa)"
+    r"|(?:không\s+(?:được\s+)?(?:thấp|cao)\s+hơn|không\s+(?:được\s+)?vượt\s+quá|tối\s+thiểu|tối\s+đa)[^.;]{0,60}?(?:ký\s+quỹ|tỷ\s+lệ|cho\s+vay|dư\s+nợ)"
     r"|đủ\s+điều\s+kiện\s+(?:để\s+)?(?:giao\s+dịch\s+)?ký\s+quỹ"
     r"|(?:phải|bắt\s+buộc|buộc)\s+(?:\w+\s+){0,3}?(?:giải\s+chấp|bán|nộp\s+(?:thêm\s+)?(?:tiền|ký\s+quỹ)|bổ\s+sung\s+ký\s+quỹ)",
     re.UNICODE,
@@ -1910,6 +2042,41 @@ def _bibliography_line(cit: MemoCitation | Mapping[str, Any]) -> str:
     clean_note = str(note).rstrip(".").replace(". ", "; ") if note else ""
     note_part = f" — Lưu ý: {clean_note}" if clean_note else ""
     return f"- [{get('ref')}] {citation}: {doc_desc}{num_part}{note_part}."
+
+
+_ARTICLE_MENTION_RE = re.compile(r"(?i)(?<!\w)điều\s+(\d+[a-zđ]?)(?!\w)", re.UNICODE)
+_DOC_NUMBER_RE = re.compile(r"(?<![\w/])(\d+/(?:\d{4}/)?(?:QĐ|TT|NĐ|QH|NQ)[\w\-]*)", re.UNICODE)
+_PCT_RE = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*%")
+_RULE_TOPIC_RE = re.compile(
+    r"(?i)ký\s+quỹ\s+(?:duy\s+trì|ban\s+đầu)|tỷ\s+lệ\s+duy\s+trì|không\s+(?:được\s+)?(?:thấp|cao)\s+hơn"
+    r"|không\s+(?:được\s+)?vượt\s+quá|tối\s+(?:thiểu|đa)",
+    re.UNICODE,
+)
+
+
+def _unsupported_cited_specifics(
+    unit: str, refs: Sequence[int], source_by_ref: Mapping[int, str], passage_by_ref: Mapping[int, str]
+) -> list[str]:
+    """Article numbers, document numbers and (in rule statements) percentages attributed to a citation
+    must appear in the cited source itself: a 40% maintenance claim cannot cite a 30% passage."""
+    srcs = [source_by_ref.get(r, "") for r in refs]
+    errs: list[str] = []
+    for m in _ARTICLE_MENTION_RE.finditer(unit):
+        art = m.group(1)
+        if not any(re.search(rf"(?i)(?<!\w)điều\s+{re.escape(art)}(?!\w)", src) for src in srcs):
+            errs.append(f"Điều {art}")
+    for m in _DOC_NUMBER_RE.finditer(unit):
+        num = m.group(1)
+        if not any(num.lower() in src.lower() for src in srcs):
+            errs.append(num)
+    if _RULE_TOPIC_RE.search(unit):
+        passages = [passage_by_ref.get(r, "") for r in refs]
+        for m in _PCT_RE.finditer(unit):
+            val = m.group(1).replace(",", ".")
+            pat = rf"(?<![\d.,]){re.escape(val)}(?:[.,]0+)?\s*%"
+            if not any(re.search(pat, p.replace(",", ".")) for p in passages):
+                errs.append(f"{m.group(1)}%")
+    return errs
 
 
 def _unsupported_claim_topics(unit: str, refs: Sequence[int], passage_by_ref: Mapping[int, str]) -> list[str]:
