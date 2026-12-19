@@ -6,21 +6,21 @@
       "hit@3": 0.7143,
       "hit@5": 0.7429,
       "mrr@10": 0.6807,
-      "p50_latency_ms": 1.73
+      "p50_latency_ms": 1.3736
     },
     "vector": {
       "hit@1": 0.8857,
       "hit@3": 1.0,
       "hit@5": 1.0,
       "mrr@10": 0.9381,
-      "p50_latency_ms": 4.4356
+      "p50_latency_ms": 4.298
     },
     "hybrid": {
       "hit@1": 0.6857,
       "hit@3": 0.8,
       "hit@5": 0.8857,
-      "mrr@10": 0.7668,
-      "p50_latency_ms": 4.6869
+      "mrr@10": 0.7672,
+      "p50_latency_ms": 4.3464
     }
   },
   "per_question": [
@@ -134,7 +134,7 @@
       "question": "Cổ phiếu niêm yết trên Sở giao dịch Hà Nội được phép tăng giảm tối đa bao nhiêu phần trăm mỗi phiên?",
       "bm25": null,
       "vector": 1,
-      "hybrid": 9
+      "hybrid": 8
     },
     {
       "id": "q15",

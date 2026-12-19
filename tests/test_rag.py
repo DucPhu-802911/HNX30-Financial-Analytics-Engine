@@ -492,3 +492,27 @@ def test_chapter_title_on_next_line_is_not_appended_to_previous_article() -> Non
     luat = [c for c in chunks if c.doc_id == "luat_ck_2019"]
     assert any(c.chapter == "Chương II CHÀO BÁN CHỨNG KHOÁN" for c in luat)
     assert not any(c.text.rstrip().endswith("CHÀO BÁN CHỨNG KHOÁN") for c in luat if c.article)
+
+
+def test_merged_small_clause_widens_the_cited_range() -> None:
+    art2 = [c for c in build_chunks() if c.doc_id == "qd87_2017_ubck" and (c.article or "").endswith("Quy chế, Điều 2")]
+    with13 = [c for c in art2 if "13. Sở giao dịch chứng khoán" in c.text]
+    assert with13 and all(c.citation.endswith("khoản 1–13") or c.citation.endswith("khoản 13") for c in with13)
+
+
+def test_bare_clause_numbers_keep_term_and_definition_together() -> None:
+    art4 = [c for c in build_chunks() if c.doc_id == "luat_ck_2019" and c.article == "Điều 4"]
+    for term in ("30.\nTự doanh chứng khoán\nlà việc", "40.\nQuỹ đóng\nlà quỹ"):
+        assert any(term in c.text for c in art4), term
+
+
+def test_long_chapter_title_and_long_lead_in_are_kept() -> None:
+    chunks = build_chunks()
+    tt96 = [c for c in chunks if c.doc_id == "tt96_2020"]
+    art18 = [c for c in tt96 if c.article == "Điều 18"]
+    assert art18 and not any("TỔ CHỨC PHÁT HÀNH TRÁI PHIẾU DOANH NGHIỆP RA CÔNG CHÚNG" in c.text for c in art18)
+    assert all((c.chapter or "").startswith("Chương IV CÔNG BỐ THÔNG TIN CỦA TỔ CHỨC PHÁT HÀNH TRÁI PHIẾU")
+               for c in tt96 if c.article in ("Điều 19", "Điều 20", "Điều 21"))
+    k1 = [c for c in tt96 if c.article == "Điều 33" and (c.clauses or "").startswith("khoản 1")]
+    assert len(k1) >= 2 and all("50 triệu" in c.text for c in k1)
+    assert max(len(c.text) for c in chunks) <= MAX_CHARS + 200

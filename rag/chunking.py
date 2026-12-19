@@ -20,7 +20,8 @@ MIN_CHARS = 120       # fragments shorter than this are merged into the previous
 
 _ARTICLE = re.compile(r"^\s*Điều\s+(\d+)([a-zđ]?)\s*\.\s*(.*)$")
 _CHAPTER = re.compile(r"^\s*(Chương\s+[IVXLCDM\d]+)\b[\s.:-]*(.*)$", re.IGNORECASE)
-_CLAUSE = re.compile(r"^\s*(\d{1,2})\.\s+\S")
+# "29. Môi giới ..." or a bare "29." line whose term follows on the next line (Luật Chứng khoán Điều 4).
+_CLAUSE = re.compile(r"^\s*(\d{1,2})\.(?:\s+\S|\s*$)")
 _AMEND_CLAUSE = re.compile(r"^\s*(\d{1,2})\.\s+(?:Sửa đổi|Bổ sung|Bãi bỏ|Thay thế)\b")
 _QUOTED_ARTICLE = re.compile(r'^\s*[“"]\s*Điều\s+\d+[a-zđ]?\s*\.')
 _SUB_CLAUSE = re.compile(r'^\s*[“"]?\s*(\d{1,2})\.\s+\S')
@@ -30,7 +31,9 @@ _ANNEX_NUMBERED = r"Phụ lục\s+số\s+\d+\s*(?:[:.]|$)"
 _ANNEX_START = re.compile(rf"^\s*(?:Nơi nhận:|{_ANNEX_NUMBERED}|Phụ lục\s+[IVXLCDM\d]+\b(?!\s+của)|PHỤ LỤC\b)")
 _ANNEX_LABEL = re.compile(r"^\s*(?:Phụ lục|PHỤ LỤC)\s*(?:số\s+)?([IVXLCDM]+|\d+)?\b")
 _LETTER_ITEM = re.compile(r"^\s*[a-zđ]\)\s")
-_LEADIN_MAX = 500  # a clause lead-in repeated on continuation chunks must stay short
+_LEADIN_MAX = 500      # lead-ins up to this size fit the normal budget
+_LEADIN_EXTRA = 150    # longer lead-ins (e.g. TT96 Điều 33 khoản 1, ~1500 chars) may stretch the chunk by this much
+_LEADIN_MIN_ITEM = 250
 _SECTION = re.compile(r"^\s*(\d{1,2})\.\s+(\S.*)$")
 _MD_HEADING = re.compile(r"^(#{1,3})\s+(.*)$")
 _PART_TITLE = re.compile(r"^\s*(QUY CHẾ|QUY ĐỊNH|ĐIỀU LỆ|PHỤ LỤC)\b")
@@ -134,7 +137,7 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
             awaiting_chapter_title = False
             # "Chương II" with its title on the next line ("QUY ĐỊNH CHUNG"): the title belongs to the
             # chapter, not to the end of the previous article.
-            if len(line) < 160 and line.strip().upper() == line.strip() and not _ARTICLE.match(line):
+            if len(line) < 400 and line.strip().upper() == line.strip() and not _ARTICLE.match(line):
                 pending_chapter = f"{pending_chapter} {line.strip()}"
                 continue
         if articles:
@@ -186,8 +189,11 @@ def _split_with_leadin(lines: List[str], budget: int) -> List[str]:
     full = "\n".join(lines).strip()
     lead = lines[0].strip()
     rest = lines[1:]
-    sub_budget = budget - len(lead) - 1
-    if not rest or len(lead) > _LEADIN_MAX or sub_budget < 200 or not any(_LETTER_ITEM.match(l) for l in rest):
+    # The lead-in states the conditions the items depend on (thresholds, scope), so it is repeated even
+    # when long; such chunks may exceed the normal budget by _LEADIN_EXTRA (still <= MAX_CHARS + 200).
+    lead_budget = budget if len(lead) <= _LEADIN_MAX else budget + _LEADIN_EXTRA
+    sub_budget = lead_budget - len(lead) - 1
+    if not rest or sub_budget < _LEADIN_MIN_ITEM or not any(_LETTER_ITEM.match(l) for l in rest):
         return _split_long(full, budget)
     items: List[List[str]] = []
     for line in rest:
@@ -277,12 +283,38 @@ def _unique_ids(chunks: List[Chunk]) -> List[Chunk]:
     return chunks
 
 
+_KHOAN_RANGE = re.compile(r"^khoản (\d+)(?:–(\d+))?$")
+
+
+def _extend_clause_range(prev: Chunk, nxt: Chunk) -> bool:
+    """When a small chunk of the NEXT clause is merged, widen the label, id and citation ("1–12" -> "1–13").
+    Returns False when the clauses are not contiguous (then the chunks stay separate)."""
+    if prev.clauses == nxt.clauses:
+        return True
+    a, b = _KHOAN_RANGE.match(prev.clauses or ""), _KHOAN_RANGE.match(nxt.clauses or "")
+    if not a or not b:
+        return False
+    p_first, p_last = int(a.group(1)), int(a.group(2) or a.group(1))
+    n_first, n_last = int(b.group(1)), int(b.group(2) or b.group(1))
+    if n_first != p_last + 1:
+        return False
+    old_rng = f"{p_first}–{p_last}" if p_last != p_first else f"{p_first}"
+    new_rng = f"{p_first}–{n_last}"
+    prev.clauses = f"khoản {new_rng}"
+    if prev.citation.endswith(f"khoản {old_rng}"):
+        prev.citation = prev.citation[: -len(old_rng)] + new_rng
+    if prev.chunk_id.endswith(f":{old_rng}"):
+        prev.chunk_id = prev.chunk_id[: -len(old_rng)] + new_rng
+    return True
+
+
 def _merge_small(chunks: List[Chunk]) -> List[Chunk]:
     merged: List[Chunk] = []
     for c in chunks:
         body = c.text.split("\n", 1)[-1]
         if merged and len(body) < MIN_CHARS and merged[-1].doc_id == c.doc_id and merged[-1].article == c.article \
-                and merged[-1].section == c.section and len(merged[-1].text) + len(body) <= MAX_CHARS + MIN_CHARS:
+                and merged[-1].section == c.section and len(merged[-1].text) + len(body) <= MAX_CHARS + MIN_CHARS \
+                and _extend_clause_range(merged[-1], c):
             merged[-1].text += "\n" + body
             continue
         merged.append(c)
