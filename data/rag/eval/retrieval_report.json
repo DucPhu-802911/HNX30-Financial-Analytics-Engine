@@ -2,25 +2,25 @@
   "n_questions": 35,
   "modes": {
     "bm25": {
-      "hit@1": 0.6,
+      "hit@1": 0.6286,
       "hit@3": 0.7143,
       "hit@5": 0.7429,
-      "mrr@10": 0.6669,
-      "p50_latency_ms": 1.9213
+      "mrr@10": 0.6807,
+      "p50_latency_ms": 1.73
     },
     "vector": {
       "hit@1": 0.8857,
       "hit@3": 1.0,
       "hit@5": 1.0,
       "mrr@10": 0.9381,
-      "p50_latency_ms": 5.6863
+      "p50_latency_ms": 4.4356
     },
     "hybrid": {
-      "hit@1": 0.6571,
+      "hit@1": 0.6857,
       "hit@3": 0.8,
       "hit@5": 0.8857,
-      "mrr@10": 0.7579,
-      "p50_latency_ms": 5.707
+      "mrr@10": 0.7668,
+      "p50_latency_ms": 4.6869
     }
   },
   "per_question": [
@@ -28,9 +28,9 @@
       "id": "q01",
       "topic": "margin",
       "question": "Giao dịch ký quỹ chứng khoán được định nghĩa như thế nào?",
-      "bm25": 7,
+      "bm25": 8,
       "vector": 1,
-      "hybrid": 2
+      "hybrid": 3
     },
     {
       "id": "q02",
@@ -46,15 +46,15 @@
       "question": "Những loại chứng khoán nào đủ điều kiện để mua bằng tiền vay ký quỹ?",
       "bm25": null,
       "vector": 2,
-      "hybrid": 8
+      "hybrid": 7
     },
     {
       "id": "q04",
       "topic": "margin",
       "question": "Tỷ lệ ký quỹ ban đầu tối thiểu mà nhà đầu tư phải đáp ứng là bao nhiêu?",
-      "bm25": 2,
+      "bm25": 1,
       "vector": 1,
-      "hybrid": 2
+      "hybrid": 1
     },
     {
       "id": "q05",
@@ -134,7 +134,7 @@
       "question": "Cổ phiếu niêm yết trên Sở giao dịch Hà Nội được phép tăng giảm tối đa bao nhiêu phần trăm mỗi phiên?",
       "bm25": null,
       "vector": 1,
-      "hybrid": 8
+      "hybrid": 9
     },
     {
       "id": "q15",
@@ -198,7 +198,7 @@
       "question": "Chu kỳ thanh toán giao dịch chứng khoán trên HNX là bao lâu?",
       "bm25": null,
       "vector": 1,
-      "hybrid": 5
+      "hybrid": 4
     },
     {
       "id": "q23",
@@ -254,7 +254,7 @@
       "question": "Sáu yếu tố rủi ro dùng để tính điểm rủi ro ký quỹ là những yếu tố nào?",
       "bm25": null,
       "vector": 1,
-      "hybrid": 10
+      "hybrid": null
     },
     {
       "id": "q30",
@@ -270,7 +270,7 @@
       "question": "Dòng dữ liệu OHLCV sai được đưa vào quarantine theo những quy tắc kiểm tra nào?",
       "bm25": null,
       "vector": 1,
-      "hybrid": 7
+      "hybrid": 6
     },
     {
       "id": "q32",

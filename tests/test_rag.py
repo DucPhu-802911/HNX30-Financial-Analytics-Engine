@@ -463,3 +463,32 @@ def test_q32_requires_the_amending_decision_not_the_superseded_wording() -> None
     q32 = next(q for q in load_questions() if q["id"] == "q32")
     assert is_relevant("qd1205_2017_ubck:Điều 1", q32["relevant"])
     assert not is_relevant("qd87_2017_ubck:p1:Điều 3", q32["relevant"])
+
+
+def test_numbered_annexes_and_in_annex_recipients_are_kept() -> None:
+    """QĐ87 'Phụ lục số 1/2' were cited as Điều 17; TT68 Phụ lục XVIII lost its recipient/signature block."""
+    chunks = build_chunks()
+    qd87 = [c for c in chunks if c.doc_id == "qd87_2017_ubck"]
+    cites = {c.citation for c in qd87}
+    assert {"87/QĐ-UBCK, Phụ lục 1", "87/QĐ-UBCK, Phụ lục 2"} <= cites
+    art17 = [c for c in qd87 if c.article and c.article.endswith("Điều 17")]
+    assert art17 and all("Mẫu báo cáo" not in c.text for c in art17)
+    # The in-text reference "Phụ lục số 01 của Quy chế này." stays inside its article.
+    assert any("Phụ lục số 01 của Quy chế này" in c.text and c.article for c in qd87)
+    xviii = " ".join(c.text for c in chunks if c.doc_id == "tt68_2024" and "Phụ_lục_XVIII" in c.chunk_id)
+    assert "Nơi nhận:" in xviii and "XÁC NHẬN CỦA ĐẠI DIỆN THEO PHÁP LUẬT" in xviii
+
+
+def test_long_clause_continuations_repeat_the_lead_in() -> None:
+    """TT96 Điều 11 khoản 1: every chunk of the event list keeps the 24-hour deadline."""
+    parts = [c for c in build_chunks() if c.doc_id == "tt96_2020" and c.article == "Điều 11"
+             and (c.clauses or "").startswith("khoản 1")]
+    assert len(parts) >= 2
+    assert all("trong thời hạn 24 giờ" in c.text for c in parts)
+
+
+def test_chapter_title_on_next_line_is_not_appended_to_previous_article() -> None:
+    chunks = build_chunks()
+    luat = [c for c in chunks if c.doc_id == "luat_ck_2019"]
+    assert any(c.chapter == "Chương II CHÀO BÁN CHỨNG KHOÁN" for c in luat)
+    assert not any(c.text.rstrip().endswith("CHÀO BÁN CHỨNG KHOÁN") for c in luat if c.article)

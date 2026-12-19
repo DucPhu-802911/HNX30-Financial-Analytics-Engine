@@ -24,8 +24,13 @@ _CLAUSE = re.compile(r"^\s*(\d{1,2})\.\s+\S")
 _AMEND_CLAUSE = re.compile(r"^\s*(\d{1,2})\.\s+(?:Sửa đổi|Bổ sung|Bãi bỏ|Thay thế)\b")
 _QUOTED_ARTICLE = re.compile(r'^\s*[“"]\s*Điều\s+\d+[a-zđ]?\s*\.')
 _SUB_CLAUSE = re.compile(r'^\s*[“"]?\s*(\d{1,2})\.\s+\S')
-_ANNEX_START = re.compile(r"^\s*(?:Nơi nhận:|Phụ lục\s+[IVXLCDM\d]+|PHỤ LỤC\b)")
-_ANNEX_LABEL = re.compile(r"^\s*(?:Phụ lục|PHỤ LỤC)\s*([IVXLCDM]+|\d+)?\b")
+# "Phụ lục số 1 : Mẫu ..." / "Phụ lục số 2. Mẫu ..." are annex headings; "Phụ lục số 01 của Quy chế này."
+# (a wrapped in-text reference) is not, so the numbered form needs ":"/"." or end of line after it.
+_ANNEX_NUMBERED = r"Phụ lục\s+số\s+\d+\s*(?:[:.]|$)"
+_ANNEX_START = re.compile(rf"^\s*(?:Nơi nhận:|{_ANNEX_NUMBERED}|Phụ lục\s+[IVXLCDM\d]+\b(?!\s+của)|PHỤ LỤC\b)")
+_ANNEX_LABEL = re.compile(r"^\s*(?:Phụ lục|PHỤ LỤC)\s*(?:số\s+)?([IVXLCDM]+|\d+)?\b")
+_LETTER_ITEM = re.compile(r"^\s*[a-zđ]\)\s")
+_LEADIN_MAX = 500  # a clause lead-in repeated on continuation chunks must stay short
 _SECTION = re.compile(r"^\s*(\d{1,2})\.\s+(\S.*)$")
 _MD_HEADING = re.compile(r"^(#{1,3})\s+(.*)$")
 _PART_TITLE = re.compile(r"^\s*(QUY CHẾ|QUY ĐỊNH|ĐIỀU LỆ|PHỤ LỤC)\b")
@@ -65,14 +70,22 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
     articles: List[Article] = []
     annexes: List[Tuple[str, List[str]]] = []
     in_annex = False
+    awaiting_chapter_title = False
     last_no = 0
     chapter = pending_chapter = ""
     part, part_label, pending_part = 0, "", ""
     for line in lines:
         if articles and _ANNEX_START.match(line):
             lm = _ANNEX_LABEL.match(line)
+            if not lm and in_annex and annexes and annexes[-1][0] != "Nơi nhận":
+                # "Nơi nhận:" inside an annex belongs to that annex's form (recipients, signature
+                # block), not to the decision's distribution list: keep it in the annex.
+                annexes[-1][1].append(line)
+                continue
             if lm:
-                label = f"Phụ lục {lm.group(1)}" if lm.group(1) else "Phụ lục"
+                num = lm.group(1)
+                num = str(int(num)) if num and num.isdigit() else num
+                label = f"Phụ lục {num}" if num else "Phụ lục"
                 annexes.append((label, [line]))
             else:
                 annexes.append(("Nơi nhận", [line]))  # distribution list: kept out of articles, not indexed
@@ -115,7 +128,15 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
         cm = _CHAPTER.match(line)
         if cm and len(line) < 160:
             pending_chapter = " ".join(p for p in (cm.group(1).strip(), cm.group(2).strip()) if p)
+            awaiting_chapter_title = not cm.group(2).strip()
             continue
+        if awaiting_chapter_title:
+            awaiting_chapter_title = False
+            # "Chương II" with its title on the next line ("QUY ĐỊNH CHUNG"): the title belongs to the
+            # chapter, not to the end of the previous article.
+            if len(line) < 160 and line.strip().upper() == line.strip() and not _ARTICLE.match(line):
+                pending_chapter = f"{pending_chapter} {line.strip()}"
+                continue
         if articles:
             articles[-1][4].append(line)
         else:
@@ -155,11 +176,39 @@ def _split_long(text: str, budget: int) -> List[str]:
     return out
 
 
+def _split_with_leadin(lines: List[str], budget: int) -> List[str]:
+    """Split a long clause on its lettered items (a), b) ...), repeating the clause lead-in.
+
+    The lead-in carries the rule the items depend on (e.g. TT96 Điều 11 khoản 1: "... trong thời hạn
+    24 giờ, kể từ khi xảy ra một trong các sự kiện sau đây:"); without it a continuation chunk
+    lists events with no deadline.
+    """
+    full = "\n".join(lines).strip()
+    lead = lines[0].strip()
+    rest = lines[1:]
+    sub_budget = budget - len(lead) - 1
+    if not rest or len(lead) > _LEADIN_MAX or sub_budget < 200 or not any(_LETTER_ITEM.match(l) for l in rest):
+        return _split_long(full, budget)
+    items: List[List[str]] = []
+    for line in rest:
+        if _LETTER_ITEM.match(line) or not items:
+            items.append([line])
+        else:
+            items[-1].append(line)
+    pieces: List[Tuple[str, str]] = []
+    for item in items:
+        for piece in _split_long("\n".join(item).strip(), sub_budget):
+            pieces.append(("", piece))
+    return [f"{lead}\n{packed}" for _, packed in _group(pieces, sub_budget)]
+
+
 def _split_nested_amendment(lines: List[str], budget: int) -> List[str]:
     """Split a long amending clause on nested quoted-clause boundaries while repeating its lead-in."""
     full = "\n".join(lines).strip()
-    if len(full) <= budget or not _AMEND_CLAUSE.match(lines[0]):
-        return _split_long(full, budget)
+    if len(full) <= budget:
+        return [full]
+    if not _AMEND_CLAUSE.match(lines[0]):
+        return _split_with_leadin(lines, budget)
     prefix_n = 2 if len(lines) > 1 and _QUOTED_ARTICLE.match(lines[1]) else 1
     prefix = "\n".join(lines[:prefix_n]).strip()
     body_lines = lines[prefix_n:]
@@ -277,7 +326,12 @@ def chunk_legal(doc_id: str, doc_number: str, text: str, short_name: str) -> Lis
         seen_annex[label] = n + 1
         key = label.replace(" ", "_") + (f"_{n + 1}" if n else "")
         header = f"{short_name} — {label}"
-        body_text = "\n".join(annex_lines[1:] if len(annex_lines) > 1 else annex_lines).strip()
+        first = annex_lines[0]
+        lm = _ANNEX_LABEL.match(first)
+        # Keep the heading line when it carries the annex title ("Phụ lục số 1 : Mẫu báo cáo ...").
+        has_title = bool(lm and first[lm.end():].strip(" :.-\t"))
+        body_lines = annex_lines if has_title or len(annex_lines) == 1 else annex_lines[1:]
+        body_text = "\n".join(body_lines).strip()
         for i, block in enumerate(_pack_text(body_text, MAX_CHARS - len(header) - 1) if body_text else []):
             chunks.append(Chunk(f"{doc_id}:annex:{key}:{i}", doc_id, f"{header}\n{block}", f"{doc_number}, {label}",
                                 None, None, None, None, label))
