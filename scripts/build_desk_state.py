@@ -286,6 +286,7 @@ def build_desk_state(
     expected_policy_id: UUID | None = None,
     expected_source_run_id: UUID | None = _UNSET,
     historical_policy_only: bool = False,
+    memo_use_llm: bool = False,
 ) -> dict[str, Any]:
     """Build (and optionally publish) full-universe desk state for ``workspace_id`` at ``as_of``.
 
@@ -848,7 +849,24 @@ def build_desk_state(
         },
     }
 
+    memo_eligible = job_uuid is None and not historical_policy_only and proposal_rows is not None
+    memo_kwargs = dict(
+        workspace_id=ws_uuid,
+        as_of=call_snapshot.as_of,
+        run_id=run_id,
+        policy_id=policy_snapshot.version.id,
+        policy_as_of=policy_snapshot.version.as_of,
+        policy_approved_at=policy_snapshot.version.approved_at,
+        proposals=proposal_rows,
+        call_rows=call_snapshot.rows,
+        lists=lists,
+        events=events,
+        use_llm=bool(memo_use_llm),
+    )
+
     if dry_run:
+        if memo_eligible:
+            summary["memo"] = publish_daily_memo(repo=None, dry_run=True, **memo_kwargs)
         return summary
 
     assert active_repo is not None
@@ -902,6 +920,97 @@ def build_desk_state(
         },
     )
     summary["published"] = published
+    if memo_eligible:
+        summary["memo"] = publish_daily_memo(repo=active_repo, dry_run=False, **memo_kwargs)
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# Daily memo (Phase 4 Task 4): deterministic Vietnamese memo after each EOD run
+# ---------------------------------------------------------------------------
+def publish_daily_memo(
+    *,
+    repo: Any | None,
+    workspace_id: UUID,
+    as_of: date,
+    run_id: UUID,
+    policy_id: UUID,
+    proposals: Any,
+    call_rows: Any,
+    lists: Any,
+    events: Any,
+    use_llm: bool = False,
+    dry_run: bool = False,
+    retriever: Any | None = None,
+    policy_as_of: date | None = None,
+    policy_approved_at: Any = None,
+) -> dict[str, Any]:
+    """Build the day's memo from the run's own inputs and publish it via ``desk_publish_memo``.
+
+    Deterministic template by default (``use_llm=False``). The SQL function never overwrites a
+    human-edited demo draft. Failures are reported in the result and never undo the published run.
+    """
+    from risk.desk.memo import (
+        InsufficientRegulatoryEvidence,
+        _to_vn_business_date,
+        build_memo_context,
+        generate_daily_memo,
+        memo_publish_payload,
+    )
+
+    # Point-in-time: a policy that took effect or was approved after the session never feeds its memo.
+    approved_on = _to_vn_business_date(policy_approved_at) if policy_approved_at is not None else None
+    if (policy_as_of is not None and policy_as_of > as_of) or (approved_on is not None and approved_on > as_of):
+        return {"status": "skipped", "skip_reason": "policy_after_as_of"}
+
+    try:
+        ctx = build_memo_context(
+            as_of,
+            proposals=list(proposals or []),
+            # The EOD job cannot see the session's human decisions: the memo says so instead of "0".
+            decisions=None,
+            call_rows=list(call_rows or []),
+            call_rows_as_of=as_of,
+            disclosures=events if events is not None and len(events) else None,
+            official_lists=lists,
+            retriever=retriever,
+        )
+        result = generate_daily_memo(ctx, use_llm=use_llm)
+    except Exception as exc:  # noqa: BLE001 - the run is already published; report, do not fail the EOD job
+        return {"status": "failed", "error": type(exc).__name__, "message": str(exc)[:300]}
+
+    if isinstance(result, InsufficientRegulatoryEvidence):
+        return {"status": "insufficient_regulatory_evidence", "message": result.message,
+                "citation_errors": len(result.citation_errors), "rejected_numbers": len(result.rejected_numbers)}
+
+    summary: dict[str, Any] = {
+        "status": "dry_run" if dry_run else "built",
+        "source_kind": result.source_kind.value,
+        "sections": len(result.sections),
+        "citations": len(result.citations),
+        "guard_passed": bool(result.guard_meta.guard_passed),
+    }
+    if dry_run:
+        return summary
+
+    payload = memo_publish_payload(
+        result,
+        run_id=run_id,
+        policy_id=policy_id,
+        actor_role="system",
+        # Deterministic key per workspace/session/run: a re-run of the same EOD job replays, never duplicates.
+        idempotency_key=uuid5(NAMESPACE_URL, f"desk:daily-memo:{workspace_id}:{as_of.isoformat()}:{run_id}"),
+    )
+    try:
+        published = repo.rpc("desk_publish_memo", {"p_workspace_id": workspace_id, "p_payload": payload})
+    except Exception as exc:  # noqa: BLE001
+        return {**summary, "status": "failed", "error": type(exc).__name__, "message": str(exc)[:300]}
+    published = published if isinstance(published, dict) else {}
+    summary.update({
+        "status": "skipped" if published.get("skipped") else ("replayed" if published.get("replayed") else "published"),
+        "memo_id": published.get("memo_id"),
+        "skip_reason": published.get("skip_reason"),
+    })
     return summary
 
 
@@ -914,8 +1023,11 @@ def publish_daily_eod(
     repo: Any | None = None,
     dry_run: bool = False,
     inputs: Mapping[str, Any] | None = None,
+    memo_use_llm: bool = False,
 ) -> dict[str, Any]:
-    """Complete the ``system`` workspace run first, then refresh the active ``demo`` workspace."""
+    """Complete the ``system`` workspace run first, then refresh the active ``demo`` workspace.
+
+    Each fresh EOD run also publishes that workspace's daily memo (deterministic by default)."""
     from risk.desk.repository import DeskRepository
 
     active_repo = repo if repo is not None else DeskRepository()
@@ -929,6 +1041,7 @@ def publish_daily_eod(
         dry_run=dry_run,
         repo=active_repo,
         inputs=inputs,
+        memo_use_llm=memo_use_llm,
     )
 
     demo_result: dict[str, Any] | None = None
@@ -940,6 +1053,7 @@ def publish_daily_eod(
             dry_run=dry_run,
             repo=active_repo,
             inputs=inputs,
+            memo_use_llm=memo_use_llm,
         )
 
     return {"system": sys_result, "demo": demo_result}
@@ -1056,6 +1170,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-jobs", type=int, default=5, help="Maximum queued jobs drained per recovery run")
     parser.add_argument("--check-pending", action="store_true", help="Stdlib-only check for queued jobs before install")
     parser.add_argument("--dry-run", action="store_true", help="Compute counts/hashes without writing to Postgres")
+    parser.add_argument(
+        "--memo-llm",
+        action="store_true",
+        help="Draft the daily memo with Gemini (experimental). Default: deterministic Vietnamese template.",
+    )
     args = parser.parse_args(argv)
 
     if args.dry_run and (args.job_id or args.claim_next_job):
@@ -1093,14 +1212,15 @@ def main(argv: list[str] | None = None) -> int:
     as_of_d = _to_date(args.as_of) if args.as_of else today_vn()
     if args.dry_run:
         ws_id = UUID(args.workspace_id) if args.workspace_id else uuid5(NAMESPACE_URL, f"desk:dry-run:{as_of_d.isoformat()}")
-        res = build_desk_state(as_of_d, workspace_id=ws_id, dry_run=True)
+        res = build_desk_state(as_of_d, workspace_id=ws_id, dry_run=True, memo_use_llm=args.memo_llm)
         print(json.dumps(res, indent=2, sort_keys=True))
         return 0
 
     if args.workspace_id:
-        res = build_desk_state(as_of_d, workspace_id=UUID(args.workspace_id), dry_run=False)
+        res = build_desk_state(as_of_d, workspace_id=UUID(args.workspace_id), dry_run=False,
+                               memo_use_llm=args.memo_llm)
     else:
-        res = publish_daily_eod(as_of_d, dry_run=False)
+        res = publish_daily_eod(as_of_d, dry_run=False, memo_use_llm=args.memo_llm)
     print(json.dumps(res, indent=2, sort_keys=True))
     return 0
 

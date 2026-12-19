@@ -155,4 +155,7 @@ jobs:
             python scripts/build_desk_state.py --dry-run
             exit 0
           fi
+          # Publishes the desk run and the daily memo for the system and active demo workspaces.
+          # The memo is the deterministic Vietnamese template; add --memo-llm only once the Gemini
+          # path is cleared (memo.llm_enabled stays false until then).
           python scripts/build_desk_state.py

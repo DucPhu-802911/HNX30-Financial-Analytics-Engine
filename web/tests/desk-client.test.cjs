@@ -907,3 +907,50 @@ for (const check of ['button', 'handler']) {
     harness.unmount();
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4 memo client
+// ---------------------------------------------------------------------------
+const memoRow = {
+  workspace_id: 'ws', id: 'memo-1', as_of: '2026-12-11', run_id: 'run', policy_id: 'pol', revision: 1,
+  status: 'draft', source_kind: 'deterministic_template', title: 'Bản tin',
+  sections: [{ id: 'market_overview', title: '1. Bối cảnh', body: '- Phiên ngày 2026-12-11.' }],
+  rendered_markdown: '## 1', citations: [], allowed_numbers: [], prompt_hash: 'h',
+  guard_meta: { source: 'deterministic_template', guard_passed: true, repaired: false,
+    rejected_numbers: [], citation_errors: [], missing_sections: [], mode_used: 'bm25' },
+  maker_id: null, checker_id: null, checker_reason: null, created_at: '2026-12-11T00:00:00Z',
+};
+
+test('accepts memo pages, details and transitions', async () => {
+  const api = loadClient(async (url) => {
+    const u = String(url);
+    if (u.includes('/memos/memo-1/submit')) return Response.json({ ...memoRow, status: 'submitted', revision: 2 });
+    if (u.endsWith('/memos/memo-1')) return Response.json({ memo: memoRow, revisions: [{ id: 'r1', revision: 1 }] });
+    if (u.includes('/memos/draft')) return Response.json({ workspace_id: 'ws', memo_id: 'memo-1', memo: memoRow,
+      created: true, skipped: false, replayed: false, skip_reason: null });
+    return Response.json({ workspace_id: 'ws', items: [memoRow], limit: 100, next_cursor: null });
+  });
+  assert.equal((await api.fetchMemos('ws', { asOf: '2026-12-11' })).items[0].id, 'memo-1');
+  assert.equal((await api.fetchMemoDetail('ws', 'memo-1')).revisions.length, 1);
+  assert.equal((await api.draftMemo('ws', {}, 'token', 'key')).memo_id, 'memo-1');
+  assert.equal((await api.submitMemo('ws', 'memo-1', { expected_revision: 1 }, 'token', 'key')).status, 'submitted');
+});
+
+for (const bad of [{ ...memoRow, status: 'shipped' }, { ...memoRow, sections: 'x' }, { ...memoRow, revision: '1' }]) {
+  test(`rejects malformed memo row ${JSON.stringify(Object.keys(bad).length)}-${bad.status}`, async () => {
+    const api = loadClient(async () => Response.json(bad));
+    await assert.rejects(api.reviewMemo('ws', 'memo-1', { action: 'approve', expected_revision: 1 }, 't', 'k'),
+      /invalid|malformed/i);
+  });
+}
+
+test('memo mutations send the caller Idempotency-Key', async () => {
+  let seen = null;
+  const api = loadClient(async (_url, init) => {
+    seen = new Headers(init.headers).get('Idempotency-Key');
+    return Response.json({ ...memoRow, source_kind: 'maker_edit', revision: 2 });
+  });
+  await api.editMemo('ws', 'memo-1', { sections: [{ id: 'market_overview', body: 'x' }], expected_revision: 1 },
+    'token', 'idem-123');
+  assert.equal(seen, 'idem-123');
+});

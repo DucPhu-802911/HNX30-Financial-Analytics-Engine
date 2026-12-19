@@ -117,6 +117,12 @@ def _make_minimal_market_inputs(last_session: date) -> dict[str, Any]:
     }
 
 
+
+def _last_publish_run_payload(repo: Any) -> dict[str, Any]:
+    """Payload of the latest desk_publish_run call (the daily memo step publishes after it)."""
+    return next(params["p_payload"] for name, params in reversed(repo.rpc_calls) if name == "desk_publish_run")
+
+
 class _InMemoryLifecycleRepo:
     """In-memory stand-in implementing Task 6 publish/claim/complete/rate-limit RPCs."""
 
@@ -990,7 +996,7 @@ def test_publish_reuses_cloned_run_and_snapshot_ids() -> None:
         snap.update(id=cloned_snapshot_id, run_id=cloned_run_id,
                     book_id=next(iter(repo.books)), created_at="2026-12-11T01:00:00Z")
     build_desk_state(date(2026, 12, 11), workspace_id=ws_id, repo=repo, inputs=inputs)
-    payload = repo.rpc_calls[-1][1]["p_payload"]
+    payload = _last_publish_run_payload(repo)
     assert payload["run"]["id"] == cloned_run_id
     assert payload["call_snapshot"]["id"] == cloned_snapshot_id
     assert payload["export_artifacts"][0]["manifest"]["snapshot_id"] == cloned_snapshot_id
@@ -1026,7 +1032,7 @@ def test_run_hash_changes_on_1pct_volume_value_correction() -> None:
     inputs = _make_minimal_market_inputs(date(2026, 12, 11))
 
     first = build_desk_state(date(2026, 12, 11), workspace_id=ws_id, repo=repo, inputs=inputs)
-    first_props = {p["ticker"]: p for p in repo.rpc_calls[-1][1]["p_payload"]["proposals"]}
+    first_props = {p["ticker"]: p for p in _last_publish_run_payload(repo)["proposals"]}
     first_rf = next(r for r in first_props["AAA"]["reasons"] if r.get("code") == "risk_factors")
 
     # Apply a 1% volume/value correction to AAA that preserves close, tier, and suggested ratio
@@ -1039,7 +1045,7 @@ def test_run_hash_changes_on_1pct_volume_value_correction() -> None:
     corrected["ohlcv"] = ohlcv_corr
 
     second = build_desk_state(date(2026, 12, 11), workspace_id=ws_id, repo=repo, inputs=corrected)
-    second_props = {p["ticker"]: p for p in repo.rpc_calls[-1][1]["p_payload"]["proposals"]}
+    second_props = {p["ticker"]: p for p in _last_publish_run_payload(repo)["proposals"]}
     second_rf = next(r for r in second_props["AAA"]["reasons"] if r.get("code") == "risk_factors")
 
     assert second_rf["metrics"]["adtv_20d_bn_vnd"] != first_rf["metrics"]["adtv_20d_bn_vnd"]
@@ -1980,7 +1986,7 @@ def test_artifact_retention_cap_and_retired_workspace_job_filter(monkeypatch: py
     repo = _InMemoryLifecycleRepo()
     repo.add_workspace(ws_id, "system")
     build_desk_state(date(2026, 12, 11), workspace_id=ws_id, repo=repo, inputs=_make_minimal_market_inputs(date(2026, 12, 11)))
-    publish_payload = repo.rpc_calls[-1][1]["p_payload"]
+    publish_payload = _last_publish_run_payload(repo)
     assert publish_payload["max_retained_artifacts"] == 50
 
     # 2. check_pending_jobs_stdlib and list_pending_jobs filter out retired workspaces.
@@ -2288,7 +2294,7 @@ def test_build_desk_state_allows_zero_volume_held_ticker_in_full_market_live() -
     )
     assert pub["data_mode"] == "full_market_live"
     assert pub["call_data_mode"] == "eod_close_proxy"
-    eod_payload = repo.rpc_calls[-1][1]["p_payload"]
+    eod_payload = _last_publish_run_payload(repo)
     assert eod_payload["run"]["data_mode"] == "full_market_live"
     assert eod_payload["call_snapshot"]["data_mode"] == "eod_close_proxy"
     call_art = eod_payload["export_artifacts"][0]
@@ -2308,7 +2314,7 @@ def test_build_desk_state_allows_zero_volume_held_ticker_in_full_market_live() -
     )
     assert job_res["data_mode"] == "full_market_live"
     assert job_res["call_data_mode"] == "eod_close_proxy"
-    job_payload = repo.rpc_calls[-1][1]["p_payload"]
+    job_payload = _last_publish_run_payload(repo)
     assert job_payload["call_snapshot"]["data_mode"] == "eod_close_proxy"
 
     # 4. Explicit caller override inputs["data_mode"] = "full_market_live" still raises on contradiction.
@@ -2751,6 +2757,7 @@ class _PgServiceRepo:
         "desk_runs": ("workspace_id", (("as_of", "desc"), ("id", "asc"))),
         "policy_versions": ("workspace_id", (("version", "desc"), ("id", "asc"))),
         "policy_items": ("workspace_id", (("exchange", "asc"), ("ticker", "asc"), ("policy_id", "asc"))),
+        "memos": ("workspace_id", (("as_of", "desc"), ("revision", "desc"), ("id", "asc"))),
         "proposals": ("workspace_id", (("as_of", "desc"), ("id", "asc"))),
         "loan_books": ("workspace_id", (("as_of", "desc"), ("id", "asc"))),
         "call_snapshots": ("workspace_id", (("as_of", "desc"), ("id", "asc"))),
@@ -2849,6 +2856,11 @@ class _PgServiceRepo:
                                 _s(params["p_idempotency_key"]),
                             ),
                         )
+                    elif name == "desk_publish_memo":
+                        cur.execute(
+                            "SELECT public.desk_publish_memo(%s::uuid, %s::jsonb)",
+                            (_s(params["p_workspace_id"]), json.dumps(params["p_payload"])),
+                        )
                     else:
                         raise AssertionError(f"Unsupported RPC in _PgServiceRepo: {name}")
                     res = cur.fetchone()[0]
@@ -2885,6 +2897,11 @@ def test_pg_volume_value_correction_replaces_revision_and_invalidates_batch(desk
 
     inputs = _make_minimal_market_inputs(date(2026, 12, 11))
     first = build_desk_state(date(2026, 12, 11), workspace_id=demo_ws, repo=pg_repo, inputs=inputs)
+    # The daily memo step publishes through the real desk_publish_memo SQL (never a silent failure).
+    assert first["memo"]["status"] == "published", first["memo"]
+    assert first["memo"]["source_kind"] == "deterministic_template"
+    memo_rows = pg_repo.page("memos", demo_ws, limit=5, filters={"as_of": date(2026, 12, 11)})["items"]
+    assert [m["id"] for m in memo_rows] == [first["memo"]["memo_id"]] and memo_rows[0]["status"] == "draft"
     first_run_id = first["published"]["run_id"]
     pol_v1_id = first["published"]["policy_id"]
 

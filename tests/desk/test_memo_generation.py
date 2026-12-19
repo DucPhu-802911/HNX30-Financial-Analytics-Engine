@@ -1029,7 +1029,7 @@ def test_decisions_scoped_to_as_of_cutoff_and_session() -> None:
         retriever=retriever,
     )
 
-    assert ctx_base.prompt_facts["decisions"] == {
+    assert ctx_base.prompt_facts["decisions"] == {"available": True,
         "total_decisions": 1,
         "approve_count": 1,
         "override_count": 0,
@@ -2262,3 +2262,21 @@ def test_small_shortfall_changes_use_exact_integer_vnd() -> None:
     draft = build_deterministic_memo(ctx)
     assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
     assert "tăng 2000 đồng" in draft.rendered_markdown and "51000 đồng" in draft.rendered_markdown
+
+
+def test_memo_build_scales_to_a_full_loan_book() -> None:
+    """5,000+ known identifiers used to cost ~6 minutes (one regex compile per ID per string)."""
+    import time
+
+    from risk.desk.memo import _contains_account_pii, _redact_account_identifiers
+
+    rows = [_mapping_call_row(f"KH{i:05d}" if i % 2 else str(700000 + i)) for i in range(5000)]
+    started = time.monotonic()
+    ctx = _ctx_with(call_rows=rows, decisions=[])
+    draft = build_deterministic_memo(ctx)
+    assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
+    assert time.monotonic() - started < 30
+    # Same matching semantics as before: case-insensitive alpha IDs, whole-run numeric IDs with context.
+    ids = ("KH00001", "700002")
+    assert _redact_account_identifiers("ghi chú kh00001 và tài khoản 700002", ids) == "ghi chú [REDACTED] và tài khoản [REDACTED]"
+    assert not _contains_account_pii("giá 7000020 đồng, mã XKH00001", forbidden_ids=ids)

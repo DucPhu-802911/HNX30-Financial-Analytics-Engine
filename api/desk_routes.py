@@ -1143,3 +1143,469 @@ def download_export_file(
             "X-Export-Historical-Policy": historical_flag,
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 Task 4: daily risk memo routes (read, draft, edit, submit, review)
+# ---------------------------------------------------------------------------
+_MAX_MEMO_CALL_PAGES = 40        # 40 x MAX_PAGE_LIMIT = 8000 rows (book: 5000 accounts); larger is refused, never truncated
+_MAX_MEMO_PROPOSAL_PAGES = 10
+_MAX_MEMO_DECISION_PAGES = 5
+_MAX_MEMO_REVISION_PAGES = 5
+
+
+class DraftMemoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: date | None = None
+    # None -> config (memo.llm_enabled, off by default); the deterministic template is the default memo.
+    use_llm: bool | None = None
+
+
+class MemoSectionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    title: str | None = Field(default=None, max_length=200)
+    body: str = Field(min_length=1, max_length=8000)
+
+
+class EditMemoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sections: list[MemoSectionInput] = Field(min_length=1, max_length=10)
+    edit_note: str | None = Field(default=None, max_length=1000)
+    expected_revision: int = Field(ge=1)
+
+
+class SubmitMemoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: int = Field(ge=1)
+
+
+class ReviewMemoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["approve", "reject"]
+    reason: str | None = Field(default=None, max_length=2000)
+    expected_revision: int = Field(ge=1)
+
+
+def _memo_retriever() -> Any:
+    """Shared lazy RAG retriever of the API process (BM25 when no Gemini key)."""
+    from api.main import _rag_retriever  # local import: api.main includes this router
+
+    return _rag_retriever()
+
+
+def _load_memo_feeds() -> tuple[Any, Any]:
+    """Causal disclosure events and official non-marginable lists (small committed CSVs)."""
+    import pandas as pd
+
+    from ingestion.disclosures import DEFAULT_EVENTS_PATH
+    from ingestion.margin_lists.store import DEFAULT_LISTS_PATH, load_lists
+
+    events = pd.read_csv(DEFAULT_EVENTS_PATH, dtype=str).fillna("") if Path(DEFAULT_EVENTS_PATH).exists() else None
+    lists = load_lists(DEFAULT_LISTS_PATH) if Path(DEFAULT_LISTS_PATH).exists() else None
+    return events, lists
+
+
+def _page_all(repo: Any, table: str, workspace_id: UUID, *, filters: dict[str, Any] | None, max_pages: int,
+              stop: Any = None) -> list[dict[str, Any]]:
+    """Read up to ``max_pages`` pages; refuse (503) rather than silently truncate."""
+    rows: list[dict[str, Any]] = []
+    cursor: str | None = None
+    for _ in range(max_pages):
+        try:
+            page = repo.page(table, workspace_id, cursor=cursor, limit=MAX_PAGE_LIMIT, filters=filters)
+        except DeskRepositoryError as exc:
+            _raise_http(map_repository_error(exc))
+        items = page.get("items") or []
+        rows.extend(items)
+        cursor = page.get("next_cursor")
+        if cursor is None or (stop is not None and items and stop(items[-1])):
+            return rows
+    raise HTTPException(status_code=503, detail=f"Too many {table} rows to build a memo safely.",
+                        headers=_NO_STORE_HEADERS)
+
+
+def _load_call_snapshot_rows(repo: Any, workspace_id: UUID, as_of: date | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    rows: list[dict[str, Any]] = []
+    meta: dict[str, Any] = {}
+    cursor_values: Any = None
+    for _ in range(_MAX_MEMO_CALL_PAGES):
+        try:
+            page = repo.rpc("desk_read_calls", {"p_workspace_id": workspace_id, "p_as_of": as_of,
+                                                "p_cursor": cursor_values, "p_limit": MAX_PAGE_LIMIT})
+        except DeskRepositoryError as exc:
+            _raise_http(map_repository_error(exc))
+        if not isinstance(page, dict):
+            raise HTTPException(status_code=503, detail="Desk service unavailable", headers=_NO_STORE_HEADERS)
+        if page.get("status") != "ready":
+            raise HTTPException(
+                status_code=409,
+                detail={"message": "Call snapshot for the current policy is recomputing; retry later.",
+                        "code": "calls_recomputing"},
+                headers=_NO_STORE_HEADERS,
+            )
+        if not meta:
+            meta = {k: page.get(k) for k in ("as_of", "run_id", "policy_id", "snapshot_id")}
+        rows.extend(page.get("items") or [])
+        cursor_values = page.get("next_cursor")
+        if cursor_values is None:
+            return meta, rows
+    raise HTTPException(status_code=503, detail="Call snapshot too large to build a memo safely.",
+                        headers=_NO_STORE_HEADERS)
+
+
+def _load_memo_or_404(repo: Any, workspace_id: UUID, memo_id: UUID) -> dict[str, Any]:
+    try:
+        page = repo.page("memos", workspace_id, cursor=None, limit=1, filters={"id": memo_id})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    items = page.get("items") or []
+    if not items:
+        raise HTTPException(status_code=404, detail="Memo not found.", headers=_NO_STORE_HEADERS)
+    return items[0]
+
+
+def _memo_conflict(message: str, code: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={"message": message, "code": code}, headers=_NO_STORE_HEADERS)
+
+
+def _memo_account_ids(repo: Any, workspace_id: UUID, memo: dict[str, Any]) -> list[str]:
+    """Account identifiers of the memo's OWN immutable call snapshot (its as_of, run and policy).
+
+    The PII deny-list for human free text. A later snapshot of the same day (new policy or rerun)
+    is never substituted: if the memo's snapshot is not exactly one row, the request is refused.
+    """
+    try:
+        page = repo.page("call_snapshots", workspace_id, cursor=None, limit=2, filters={
+            "as_of": str(memo.get("as_of"))[:10], "run_id": memo.get("run_id"), "policy_id": memo.get("policy_id"),
+        })
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    items = page.get("items") or []
+    if len(items) != 1 or not isinstance(items[0].get("rows"), list):
+        raise _memo_conflict("The memo's call snapshot cannot be identified; text cannot be checked for "
+                             "account identifiers.", "memo_snapshot_unverifiable")
+    rows = items[0]["rows"]
+    return sorted({str(r.get("account_id")).strip() for r in rows
+                   if isinstance(r, dict) and str(r.get("account_id") or "").strip()})
+
+
+def _latest_call_meta(repo: Any, workspace_id: UUID) -> dict[str, Any]:
+    try:
+        page = repo.rpc("desk_read_calls", {"p_workspace_id": workspace_id, "p_as_of": None,
+                                            "p_cursor": None, "p_limit": 1})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    if not isinstance(page, dict):
+        raise HTTPException(status_code=503, detail="Desk service unavailable", headers=_NO_STORE_HEADERS)
+    return {k: page.get(k) for k in ("as_of", "run_id", "policy_id", "snapshot_id", "status")}
+
+
+def _reject_account_ids_in_text(texts: Any, account_ids: list[str]) -> None:
+    from risk.desk.memo import _contains_account_pii
+
+    if any(t and _contains_account_pii(str(t), forbidden_ids=account_ids) for t in texts):
+        raise HTTPException(status_code=422, detail="Memo text must not contain account identifiers.",
+                            headers=_NO_STORE_HEADERS)
+
+
+def _check_memo_policy_cutoff(repo: Any, workspace_id: UUID, policy_id: Any, as_of: date) -> None:
+    """Refuse before any memo input is built when the policy took effect or was approved after as_of."""
+    from risk.desk.memo import _to_vn_business_date
+
+    try:
+        page = repo.page("policy_versions", workspace_id, cursor=None, limit=1, filters={"id": policy_id})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    items = page.get("items") or []
+    if not items:
+        raise _memo_conflict("The call snapshot's policy version was not found.", "policy_not_found")
+    policy = items[0]
+    eff = date.fromisoformat(str(policy.get("as_of"))[:10]) if policy.get("as_of") else None
+    approved = _to_vn_business_date(policy.get("approved_at")) if policy.get("approved_at") else None
+    if eff is None or approved is None:
+        raise _memo_conflict("The policy version has no effective or approval date.", "policy_undated")
+    if eff > as_of or approved > as_of:
+        raise _memo_conflict(
+            "The snapshot's policy took effect or was approved after the memo date; a memo for that session "
+            "cannot be built from it.",
+            "policy_after_as_of",
+        )
+
+
+@desk_router.get("/workspaces/{workspace_id}/memos")
+def list_memos(
+    request: Request,
+    workspace_id: UUID,
+    as_of: date | None = Query(default=None),
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    _reject_query_tokens(request)
+    repo = get_desk_repository()
+    _load_accessible_workspace(repo, workspace_id, for_write=False)
+    if authorization is not None:
+        _resolve_actor_or_http(authorization, workspace_id, repo)
+    try:
+        page = repo.page("memos", workspace_id, cursor=cursor, limit=limit,
+                         filters={"as_of": as_of} if as_of is not None else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc), headers=_NO_STORE_HEADERS) from exc
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    return _json_response(page)
+
+
+@desk_router.get("/workspaces/{workspace_id}/memos/{memo_id}")
+def get_memo_detail(
+    request: Request,
+    workspace_id: UUID,
+    memo_id: UUID,
+    authorization: str | None = Header(default=None),
+) -> JSONResponse:
+    _reject_query_tokens(request)
+    repo = get_desk_repository()
+    _load_accessible_workspace(repo, workspace_id, for_write=False)
+    if authorization is not None:
+        _resolve_actor_or_http(authorization, workspace_id, repo)
+    memo = _load_memo_or_404(repo, workspace_id, memo_id)
+    revisions = _page_all(repo, "memo_revisions", workspace_id, filters={"memo_id": memo_id},
+                          max_pages=_MAX_MEMO_REVISION_PAGES)
+    return _json_response({"memo": memo, "revisions": revisions})
+
+
+@desk_router.post("/workspaces/{workspace_id}/memos/draft")
+def draft_memo(
+    request: Request,
+    workspace_id: UUID,
+    body: DraftMemoRequest = Body(default_factory=DraftMemoRequest),
+    authorization: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JSONResponse:
+    """Build and persist the day's memo from bounded workspace state (maker or checker)."""
+    from risk.desk.memo import (
+        InsufficientRegulatoryEvidence,
+        build_memo_context,
+        generate_daily_memo,
+        memo_publish_payload,
+    )
+
+    repo, actor, idem_uuid = _require_mutation_context(request, workspace_id, authorization, idempotency_key)
+    if actor.role not in {"maker", "checker"}:
+        raise HTTPException(status_code=403, detail="Drafting a memo requires the maker or checker role.",
+                            headers=_NO_STORE_HEADERS)
+
+    # Only the latest session can be rebuilt: carried-forward proposals are re-dated to each new run,
+    # so an older session's proposal set (and its decisions) cannot be reconstructed from live rows.
+    meta, call_rows = _load_call_snapshot_rows(repo, workspace_id, None)
+    snap_as_of = date.fromisoformat(str(meta.get("as_of"))[:10]) if meta.get("as_of") else None
+    if snap_as_of is None or meta.get("run_id") is None or meta.get("policy_id") is None:
+        raise _memo_conflict("No call snapshot available to anchor the memo.", "no_call_snapshot")
+    as_of = body.as_of or snap_as_of
+    if snap_as_of != as_of:
+        raise _memo_conflict(
+            "Only the latest session's memo can be drafted; an earlier session cannot be rebuilt from current "
+            "workspace state.",
+            "historical_session_unverifiable",
+        )
+    _check_memo_policy_cutoff(repo, workspace_id, meta["policy_id"], as_of)
+
+    proposals = _page_all(repo, "proposals", workspace_id, filters={"as_of": as_of},
+                          max_pages=_MAX_MEMO_PROPOSAL_PAGES)
+    if any(str(p.get("run_id") or "") != str(meta["run_id"]) for p in proposals):
+        raise _memo_conflict("Proposals do not all belong to the call snapshot's run.", "proposal_run_mismatch")
+    decisions = _page_all(
+        repo, "decisions", workspace_id, filters=None, max_pages=_MAX_MEMO_DECISION_PAGES,
+        # newest first: once a page reaches decisions older than the memo date, stop reading
+        stop=lambda row: str(row.get("created_at") or "")[:10] < as_of.isoformat(),
+    )
+    # A run published while we read (EOD re-dates carried-over proposals in the same transaction as the
+    # new snapshot) would leave a partial proposal set: re-check the session before building anything.
+    after = _latest_call_meta(repo, workspace_id)
+    if after.get("status") != "ready" or any(
+        str(after.get(k)) != str(meta.get(k)) for k in ("as_of", "run_id", "policy_id", "snapshot_id")
+    ):
+        raise _memo_conflict("The session changed while the memo inputs were read; retry.", "session_changed")
+    events, lists = _load_memo_feeds()
+    try:
+        ctx = build_memo_context(
+            as_of,
+            proposals=proposals,
+            decisions=decisions,
+            call_rows=call_rows,
+            call_rows_as_of=as_of,
+            disclosures=events,
+            official_lists=lists,
+            retriever=_memo_retriever(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"message": "Memo inputs failed validation.",
+                                                       "reason": str(exc)[:300]}, headers=_NO_STORE_HEADERS) from exc
+    result = generate_daily_memo(ctx, use_llm=body.use_llm)
+    if isinstance(result, InsufficientRegulatoryEvidence):
+        raise HTTPException(status_code=422, detail={
+            "message": result.message,
+            "code": result.reason,
+            "citation_errors": result.citation_errors,
+            "rejected_numbers": result.rejected_numbers,
+            "missing_sections": result.missing_sections,
+        }, headers=_NO_STORE_HEADERS)
+
+    payload = memo_publish_payload(
+        result,
+        run_id=meta["run_id"],
+        policy_id=meta["policy_id"],
+        actor_role=actor.role,
+        actor_id=actor.user_id,
+        idempotency_key=idem_uuid,
+    )
+    try:
+        published = repo.rpc("desk_publish_memo", {"p_workspace_id": workspace_id, "p_payload": payload})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    if not isinstance(published, dict):
+        raise HTTPException(status_code=503, detail="Desk service unavailable", headers=_NO_STORE_HEADERS)
+    status_code = 200 if published.get("replayed") else 201
+    return _json_response(published, status_code=status_code)
+
+
+@desk_router.post("/workspaces/{workspace_id}/memos/{memo_id}/edit")
+def edit_memo(
+    request: Request,
+    workspace_id: UUID,
+    memo_id: UUID,
+    body: EditMemoRequest,
+    authorization: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JSONResponse:
+    """Maker edit: the fixed five sections, re-validated against the memo's stored grounding."""
+    from risk.desk.contracts import MemoCitation, MemoGuardMeta, MemoSection
+    from risk.desk.memo import (
+        FIXED_MEMO_SECTION_IDS,
+        FIXED_MEMO_SECTION_TITLES,
+        _scrub_diagnostics,
+        _strip_valid_citation_markers,
+        bound_measure_values_from_sections,
+        validate_memo_output,
+    )
+
+    repo, actor, idem_uuid = _require_mutation_context(request, workspace_id, authorization, idempotency_key)
+    if actor.role != "maker":
+        raise HTTPException(status_code=403, detail="Editing a memo requires the maker role.",
+                            headers=_NO_STORE_HEADERS)
+    memo = _load_memo_or_404(repo, workspace_id, memo_id)
+
+    ids = [s.id.strip() for s in body.sections]
+    if ids != list(FIXED_MEMO_SECTION_IDS):
+        raise HTTPException(status_code=422, detail={
+            "message": "Edits must contain exactly the five fixed memo sections, in order.",
+            "expected_section_ids": list(FIXED_MEMO_SECTION_IDS),
+        }, headers=_NO_STORE_HEADERS)
+    if any(not (s.body or "").strip() for s in body.sections):
+        raise HTTPException(status_code=422, detail="Memo sections must contain non-empty prose.",
+                            headers=_NO_STORE_HEADERS)
+    sections = [
+        MemoSection(id=s.id.strip(), title=FIXED_MEMO_SECTION_TITLES[s.id.strip()], body=s.body.strip())
+        for s in body.sections
+    ]
+    citations = [MemoCitation.model_validate(c) for c in (memo.get("citations") or [])]
+    # Every human text field is stored and served back: check all of them against the memo's own
+    # accounts. Verified [n] markers are not identifiers; the note is free text and checked as is.
+    account_ids = _memo_account_ids(repo, workspace_id, memo)
+    _reject_account_ids_in_text(
+        [*(_strip_valid_citation_markers(s.body, citations) for s in sections), body.edit_note], account_ids
+    )
+
+    # Figures stay bound to the measure (and exchange) the guarded stored memo stated them for,
+    # whatever the phrasing (strict clause check).
+    stored_bindings = bound_measure_values_from_sections(memo.get("sections") or [], citations)
+    validation = validate_memo_output(sections, memo.get("allowed_numbers") or [], citations,
+                                      bound_values=stored_bindings, strict_bindings=True)
+    if not validation.passed:
+        raise HTTPException(status_code=422, detail={
+            "message": "Edited memo is not grounded in the memo's facts and citations.",
+            "rejected_numbers": _scrub_diagnostics(validation.rejected_numbers, account_ids),
+            "citation_errors": _scrub_diagnostics(validation.citation_errors, account_ids),
+            "missing_sections": validation.missing_sections,
+        }, headers=_NO_STORE_HEADERS)
+    prev_meta = memo.get("guard_meta") if isinstance(memo.get("guard_meta"), dict) else {}
+    guard_meta = MemoGuardMeta(source="maker_edit", guard_passed=True, repaired=False,
+                               mode_used=str(prev_meta.get("mode_used") or "bm25"))
+
+    cmd = TransitionCommand(
+        kind=TransitionKind.EDIT_MEMO,
+        entity_id=memo_id,
+        expected_revision=body.expected_revision,
+        idempotency_key=idem_uuid,
+        payload={
+            "sections": [s.model_dump(mode="json") for s in sections],
+            "guard_meta": guard_meta.model_dump(mode="json"),
+            "edit_note": body.edit_note,
+        },
+    )
+    try:
+        result = DeskWorkflow(repo).memo_transition(actor, cmd)
+    except DeskWorkflowError as exc:
+        _raise_http(exc)
+    return _json_response(result.entity, status_code=200)
+
+
+@desk_router.post("/workspaces/{workspace_id}/memos/{memo_id}/submit")
+def submit_memo(
+    request: Request,
+    workspace_id: UUID,
+    memo_id: UUID,
+    body: SubmitMemoRequest,
+    authorization: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JSONResponse:
+    repo, actor, idem_uuid = _require_mutation_context(request, workspace_id, authorization, idempotency_key)
+    cmd = TransitionCommand(
+        kind=TransitionKind.SUBMIT_MEMO,
+        entity_id=memo_id,
+        expected_revision=body.expected_revision,
+        idempotency_key=idem_uuid,
+        payload={},
+    )
+    try:
+        result = DeskWorkflow(repo).memo_transition(actor, cmd)
+    except DeskWorkflowError as exc:
+        _raise_http(exc)
+    return _json_response(result.entity, status_code=200)
+
+
+@desk_router.post("/workspaces/{workspace_id}/memos/{memo_id}/review")
+def review_memo(
+    request: Request,
+    workspace_id: UUID,
+    memo_id: UUID,
+    body: ReviewMemoRequest,
+    authorization: str | None = Header(default=None),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JSONResponse:
+    repo, actor, idem_uuid = _require_mutation_context(request, workspace_id, authorization, idempotency_key)
+    if actor.role != "checker":
+        # Role first (API contract: 403), before any read done only for the review.
+        raise HTTPException(status_code=403, detail="Reviewing a memo requires the checker role.",
+                            headers=_NO_STORE_HEADERS)
+    if body.reason:
+        memo = _load_memo_or_404(repo, workspace_id, memo_id)
+        _reject_account_ids_in_text([body.reason], _memo_account_ids(repo, workspace_id, memo))
+    cmd = TransitionCommand(
+        kind=TransitionKind.REVIEW_MEMO,
+        entity_id=memo_id,
+        expected_revision=body.expected_revision,
+        idempotency_key=idem_uuid,
+        payload={"action": body.action, "reason": body.reason},
+    )
+    try:
+        result = DeskWorkflow(repo).memo_transition(actor, cmd)
+    except DeskWorkflowError as exc:
+        _raise_http(exc)
+    return _json_response(result.entity, status_code=200)
