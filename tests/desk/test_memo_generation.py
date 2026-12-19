@@ -1,7 +1,7 @@
 """Phase 4 Task 3 tests: grounded Vietnamese daily risk memo context, guard, and fallback."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -2325,3 +2325,27 @@ def test_small_per_exchange_shortfall_is_shown_in_dong() -> None:
     md = build_deterministic_memo(ctx).rendered_markdown
     assert "HNX: 1 gọi ký quỹ, 0 giải chấp (30000 đồng)" in md
     assert "(hiện tại hoặc dưới kịch bản căng thẳng)" in md
+
+
+@pytest.mark.parametrize("field", ["prev_session_date", "prev_proposals_as_of", "prev_call_rows_as_of"])
+@pytest.mark.parametrize("offset_days", [0, 3])
+def test_previous_session_dates_must_precede_as_of(field: str, offset_days: int) -> None:
+    """A same-day or future "previous session" would read list changes / deltas after the cutoff."""
+    as_of = date(2026, 12, 11)
+    bad = as_of + timedelta(days=offset_days)
+    kwargs: dict[str, Any] = {field: bad}
+    if field == "prev_proposals_as_of":
+        kwargs["prev_proposals"] = []
+    with pytest.raises(ValueError, match=f"{field} .* must be strictly before as_of"):
+        _build_memo_context_strict(
+            as_of,
+            proposals=_sample_proposals(),
+            decisions=_sample_decisions(),
+            call_rows=_sample_call_rows(10),
+            call_rows_as_of=as_of,
+            prev_call_rows=_sample_prev_call_rows(),
+            disclosures=_sample_disclosures(),
+            official_lists=_sample_official_lists(),
+            retriever=_offline_retriever(),
+            **kwargs,
+        )

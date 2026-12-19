@@ -1667,6 +1667,15 @@ def build_memo_context(
 ) -> MemoContext:
     """Build causal, PII-free structured facts and retrieved regulation citations for ``as_of``."""
     as_of_d = _to_date(as_of)
+    # Every "previous session" date must lie strictly before as_of: a same-day or future date would let
+    # list changes, proposal deltas or call deltas read data published after the memo's cutoff.
+    for label, value in (
+        ("prev_session_date", prev_session_date),
+        ("prev_proposals_as_of", prev_proposals_as_of),
+        ("prev_call_rows_as_of", prev_call_rows_as_of),
+    ):
+        if value is not None and _to_date(value) >= as_of_d:
+            raise ValueError(f"{label} {_to_date(value).isoformat()} must be strictly before as_of {as_of_d.isoformat()}")
     memo_cfg, disclosure_lookback_days = load_memo_config(desk_cfg)
 
     max_proposals = int(memo_cfg["max_proposals_in_prompt"])
