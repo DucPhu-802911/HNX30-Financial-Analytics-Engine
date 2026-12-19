@@ -53,7 +53,7 @@ Latency excludes the query-embedding API call (cached vectors); it measures loca
 
 ## Daily Risk Memo Evaluation
 
-6 real trading days (`data/rag/eval/memo_eval_days.jsonl`), mode **offline** (`scripts/eval_memo.py`, run 2026-12-19 15:29). Inputs come from the EOD pipeline dry run (committed full-market data, official lists, disclosures, synthetic 5,000-account book); expected facts are computed independently from the committed CSVs at each date.
+6 real trading days (`data/rag/eval/memo_eval_days.jsonl`), mode **offline** (`scripts/eval_memo.py`, run 2026-12-19 22:47). Inputs come from the EOD pipeline dry run (committed full-market data, official lists, disclosures, synthetic 5,000-account book); expected facts are computed independently from the committed CSVs at each date.
 
 | Metric | Value |
 |---|---:|
@@ -64,7 +64,7 @@ Latency excludes the query-embedding API call (cached vectors); it measures loca
 | Fact recall (fact in memo facts and stated in text) | 100% |
 | Fallback rate | 0% |
 | PII leaks | 0 |
-| Memo build latency median / max | 140.0 ms / 156.0 ms |
+| Memo build latency median / max | 125.0 ms / 219.0 ms |
 
 | Day | Source | Grounding | Citation precision | Regulation recall | Fact recall | Cited documents |
 |---|---|---|---:|---:|---:|---|
@@ -75,7 +75,7 @@ Latency excludes the query-embedding API call (cached vectors); it measures loca
 | 2025-04-03 | deterministic_template | pass | 100% | 60% | 100% | qd87_2017_ubck, tt120_2020, tt96_2020 |
 | 2026-03-31 | deterministic_template | pass | 100% | 60% | 100% | qd87_2017_ubck, tt120_2020, tt96_2020 |
 
-Offline mode only: the Gemini drafting path is off by default (`memo.llm_enabled: false`), so no live numbers are reported. The synthetic book is stressed: most accounts are in warning on every evaluated day, so the call figures test grounding, not realism.
+Offline mode only: the Gemini drafting path is off by default (`memo.llm_enabled: false`), so no live numbers are reported. The committed marginability model was trained on list labels announced up to 2026-10-08, so its scores are withheld from every evaluated session (proposals are built without model scores, never with a model that saw later labels). The synthetic book is stressed: most accounts are in warning on every evaluated day, so the call figures test grounding, not realism.
 
 ## Live agent evaluation (Gemini, free tier)
 

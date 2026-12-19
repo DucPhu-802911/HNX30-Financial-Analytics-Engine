@@ -147,3 +147,72 @@ def test_memo_section_update_is_non_destructive(tmp_path: Path) -> None:
     assert text.count(MEMO_SECTION_HEADING) == 1 and "| Fact recall (fact in memo facts and stated in text) | 50% |" in text
     assert text.index("retrieval table") < text.index(MEMO_SECTION_HEADING) < text.index("## Live agent evaluation")
     assert text.rstrip().endswith("live")
+
+
+# -- dot review of PR #6: HIGH regressions -------------------------------------------------------------
+def test_eval_withholds_model_scores_from_sessions_before_its_label_cutoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scripts.build_desk_state as bds
+    from risk.desk import memo_eval
+    from risk.marginability.score import DEFAULT_MODEL_PATH, load_model_bundle
+
+    if not Path(DEFAULT_MODEL_PATH).is_file():
+        pytest.skip("committed marginability model not present")
+    cutoff = date.fromisoformat(str(load_model_bundle(DEFAULT_MODEL_PATH)["trained_max_next_announce_date"])[:10])
+    for case in load_memo_eval_days():  # every evaluated session predates the model's last label
+        inp = memo_eval._point_in_time_score_inputs(date.fromisoformat(case["as_of"]))
+        assert "model_bundle" not in inp and inp["scores"].empty and inp["model_version"].startswith("withheld")
+    assert "model_bundle" in memo_eval._point_in_time_score_inputs(cutoff)
+
+    seen: dict = {}
+
+    def fake_build(as_of, **kwargs):
+        seen.update(kwargs)
+        kwargs["memo_capture"].update(as_of=as_of, proposals=[], call_rows=[], lists=None, events=None)
+        return {}
+
+    monkeypatch.setattr(bds, "build_desk_state", fake_build)
+    memo_eval.pipeline_memo_inputs(date(2025, 1, 8))
+    assert seen["inputs"]["scores"].empty and "model_bundle" not in seen["inputs"]
+
+
+def test_capture_dry_run_never_builds_a_memo_or_opens_a_socket(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    import scripts.build_desk_state as bds
+    from risk.desk.memo_eval import pipeline_memo_inputs
+
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-key-for-test")
+
+    def no_memo(**_kwargs):
+        raise AssertionError("the capture dry run must not build a memo")
+
+    def no_network(*_a, **_k):
+        raise AssertionError("network access during an offline evaluation capture")
+
+    monkeypatch.setattr(bds, "publish_daily_memo", no_memo)
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    inputs = pipeline_memo_inputs(date(2024, 1, 5))
+    assert inputs.as_of == date(2024, 1, 5) and inputs.call_rows
+
+
+def test_llm_text_is_checked_strictly_for_numeric_account_ids_and_diagnostics_are_scrubbed() -> None:
+    from risk.desk.contracts import MemoSourceKind
+
+    ctx = build_memo_context(
+        AS_OF, proposals=[], decisions=[],
+        call_rows=[_row("908172"), _row("KH0002", "FORCE_SELL"), _row("KH0003", "OK")],
+        call_rows_as_of=AS_OF, retriever=HybridRetriever(load_index(), embed_query=None),
+    )
+    draft = build_deterministic_memo(ctx)
+    case = {"id": "t", "as_of": AS_OF.isoformat(), "expected_reg_doc_ids": [], "expected_facts": {}}
+
+    def leak(secs):
+        secs[2] = MemoSection(id=secs[2].id, title=secs[2].title, body=secs[2].body + "\n- Theo dõi riêng 908172.")
+        return secs
+
+    leaked = _with_sections(draft, leak)
+    as_llm = dataclasses.replace(leaked, source_kind=MemoSourceKind.GEMINI)
+    s = score_memo_case(as_llm, ctx, case)
+    assert s["has_pii_leak"] is True
+    assert s["numeric_grounding_passed"] is False
+    assert not any("908172" in x for x in s["rejected_numbers"] + s["citation_errors"])

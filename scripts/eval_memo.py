@@ -91,7 +91,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.live:
         report["note"] = (
             "Offline mode only: the Gemini drafting path is off by default (`memo.llm_enabled: false`), so no live "
-            "numbers are reported. The synthetic book is stressed: most accounts are in "
+            "numbers are reported. The committed marginability model was trained on list labels announced up "
+            "to 2026-10-08, so its scores are withheld from every evaluated session (proposals are built without "
+            "model scores, never with a model that saw later labels). The synthetic book is stressed: most accounts are in "
             "warning on every evaluated day, so the call figures test grounding, not realism."
         )
     summary = {k: v for k, v in report.items() if k != "per_day"}

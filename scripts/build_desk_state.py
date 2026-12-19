@@ -871,7 +871,11 @@ def build_desk_state(
         memo_capture.update(memo_kwargs)
 
     if dry_run:
-        if memo_eligible:
+        if memo_capture is not None:
+            # Evaluation capture: the caller builds the memo itself (with its own retriever); building it
+            # here too would be wasted work and could reach the network through a hybrid retriever.
+            summary["memo"] = {"status": "captured" if memo_eligible else "not_eligible"}
+        elif memo_eligible:
             summary["memo"] = publish_daily_memo(repo=None, dry_run=True, **memo_kwargs)
         return summary
 

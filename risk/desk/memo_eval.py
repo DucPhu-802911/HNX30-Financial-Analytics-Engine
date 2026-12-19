@@ -29,6 +29,8 @@ from risk.desk.memo import (
     _ACCOUNT_KEY_RE,
     _contains_account_pii,
     _previous_weekday,
+    _scrub_diagnostics,
+    _strip_valid_citation_markers,
     build_memo_context,
     collect_bound_measure_values,
     generate_daily_memo,
@@ -166,10 +168,14 @@ def score_memo_case(draft: MemoDraft, ctx: MemoContext, case: Mapping[str, Any])
             fact_hits[key] = actual[key] == exp and (exp == 0 or _number_in_text(exp, rendered))
     fact_recall = sum(fact_hits.values()) / len(fact_hits) if fact_hits else None
 
+    # Only the deterministic template's own bare counts may rely on an account cue; any other source
+    # (an LLM draft, a repair) is free text and is checked strictly, minus its valid [n] markers.
+    trusted_template = draft.source_kind.value == "deterministic_template"
+    pii_text = rendered if trusted_template else _strip_valid_citation_markers(rendered, draft.citations)
     has_pii_leak = bool(
         _ACCOUNT_KEY_RE.search(rendered)
         or _ACC_TOKEN_RE.search(rendered)
-        or _contains_account_pii(rendered, forbidden_ids=ctx.known_account_ids, numeric_requires_cue=True)
+        or _contains_account_pii(pii_text, forbidden_ids=ctx.known_account_ids, numeric_requires_cue=trusted_template)
     )
     return {
         "id": case.get("id"),
@@ -184,8 +190,9 @@ def score_memo_case(draft: MemoDraft, ctx: MemoContext, case: Mapping[str, Any])
         "fact_recall": None if fact_recall is None else round(fact_recall, 4),
         "fact_hits": fact_hits,
         "has_pii_leak": has_pii_leak,
-        "citation_errors": list(validation.citation_errors),
-        "rejected_numbers": list(validation.rejected_numbers),
+        # Diagnostics are written to the report: drop any entry that carries an account identifier.
+        "citation_errors": _scrub_diagnostics(validation.citation_errors, ctx.known_account_ids),
+        "rejected_numbers": _scrub_diagnostics(validation.rejected_numbers, ctx.known_account_ids),
     }
 
 
@@ -201,6 +208,28 @@ class MemoInputs:
     events: pd.DataFrame | None
 
 
+def _point_in_time_score_inputs(as_of: date, model_path: Path | None = None) -> dict[str, Any]:
+    """Withhold the committed model's scores from a session its training labels post-date.
+
+    The model is trained once on labels announced up to ``trained_max_next_announce_date``; scoring an
+    earlier session with it would leak later list announcements into that session's proposals. Such a
+    session gets no model scores (the pipeline's "model unavailable" path), never the future model.
+    """
+    import pandas as pd
+
+    from risk.marginability.score import DEFAULT_MODEL_PATH, SCORE_COLUMNS, load_model_bundle
+
+    path = Path(model_path or DEFAULT_MODEL_PATH)
+    if not path.is_file():
+        return {}
+    bundle = load_model_bundle(path)
+    raw = bundle.get("trained_max_next_announce_date") or bundle.get("trained_as_of_max")
+    label_cutoff = date.fromisoformat(str(raw)[:10]) if raw else None
+    if label_cutoff is not None and label_cutoff <= as_of:
+        return {"model_bundle": bundle}
+    return {"scores": pd.DataFrame(columns=SCORE_COLUMNS), "model_version": "withheld:labels-after-as_of"}
+
+
 def pipeline_memo_inputs(as_of: date) -> MemoInputs:
     """The exact memo inputs the EOD pipeline builds for ``as_of`` (dry run, no database writes)."""
     from uuid import NAMESPACE_URL, uuid5
@@ -213,6 +242,7 @@ def pipeline_memo_inputs(as_of: date) -> MemoInputs:
         workspace_id=uuid5(NAMESPACE_URL, f"desk:memo-eval:{as_of.isoformat()}"),
         dry_run=True,
         memo_capture=captured,
+        inputs=_point_in_time_score_inputs(as_of),
     )
     if summary.get("is_stale_session") or not captured:
         raise ValueError(f"{as_of} is not a fresh trading session in the committed market data")
