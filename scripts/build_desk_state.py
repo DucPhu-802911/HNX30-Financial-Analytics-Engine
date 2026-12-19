@@ -855,6 +855,8 @@ def build_desk_state(
         as_of=call_snapshot.as_of,
         run_id=run_id,
         policy_id=policy_snapshot.version.id,
+        policy_as_of=policy_snapshot.version.as_of,
+        policy_approved_at=policy_snapshot.version.approved_at,
         proposals=proposal_rows,
         call_rows=call_snapshot.rows,
         lists=lists,
@@ -940,6 +942,8 @@ def publish_daily_memo(
     use_llm: bool = False,
     dry_run: bool = False,
     retriever: Any | None = None,
+    policy_as_of: date | None = None,
+    policy_approved_at: Any = None,
 ) -> dict[str, Any]:
     """Build the day's memo from the run's own inputs and publish it via ``desk_publish_memo``.
 
@@ -948,16 +952,23 @@ def publish_daily_memo(
     """
     from risk.desk.memo import (
         InsufficientRegulatoryEvidence,
+        _to_vn_business_date,
         build_memo_context,
         generate_daily_memo,
         memo_publish_payload,
     )
 
+    # Point-in-time: a policy that took effect or was approved after the session never feeds its memo.
+    approved_on = _to_vn_business_date(policy_approved_at) if policy_approved_at is not None else None
+    if (policy_as_of is not None and policy_as_of > as_of) or (approved_on is not None and approved_on > as_of):
+        return {"status": "skipped", "skip_reason": "policy_after_as_of"}
+
     try:
         ctx = build_memo_context(
             as_of,
             proposals=list(proposals or []),
-            decisions=[],
+            # The EOD job cannot see the session's human decisions: the memo says so instead of "0".
+            decisions=None,
             call_rows=list(call_rows or []),
             call_rows_as_of=as_of,
             disclosures=events if events is not None and len(events) else None,

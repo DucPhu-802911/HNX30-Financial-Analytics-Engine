@@ -1029,7 +1029,7 @@ def test_decisions_scoped_to_as_of_cutoff_and_session() -> None:
         retriever=retriever,
     )
 
-    assert ctx_base.prompt_facts["decisions"] == {
+    assert ctx_base.prompt_facts["decisions"] == {"available": True,
         "total_decisions": 1,
         "approve_count": 1,
         "override_count": 0,

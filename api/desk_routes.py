@@ -1270,6 +1270,49 @@ def _load_memo_or_404(repo: Any, workspace_id: UUID, memo_id: UUID) -> dict[str,
     return items[0]
 
 
+def _memo_conflict(message: str, code: str) -> HTTPException:
+    return HTTPException(status_code=409, detail={"message": message, "code": code}, headers=_NO_STORE_HEADERS)
+
+
+def _memo_account_ids(repo: Any, workspace_id: UUID, as_of: Any) -> list[str]:
+    """Account identifiers of the memo session's call snapshot: the PII deny-list for human free text."""
+    snap_date = date.fromisoformat(str(as_of)[:10]) if as_of else None
+    _, rows = _load_call_snapshot_rows(repo, workspace_id, snap_date)
+    return sorted({str(r.get("account_id")).strip() for r in rows if str(r.get("account_id") or "").strip()})
+
+
+def _reject_account_ids_in_text(texts: Any, account_ids: list[str]) -> None:
+    from risk.desk.memo import _contains_account_pii
+
+    if any(t and _contains_account_pii(str(t), forbidden_ids=account_ids) for t in texts):
+        raise HTTPException(status_code=422, detail="Memo text must not contain account identifiers.",
+                            headers=_NO_STORE_HEADERS)
+
+
+def _check_memo_policy_cutoff(repo: Any, workspace_id: UUID, policy_id: Any, as_of: date) -> None:
+    """Refuse before any memo input is built when the policy took effect or was approved after as_of."""
+    from risk.desk.memo import _to_vn_business_date
+
+    try:
+        page = repo.page("policy_versions", workspace_id, cursor=None, limit=1, filters={"id": policy_id})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    items = page.get("items") or []
+    if not items:
+        raise _memo_conflict("The call snapshot's policy version was not found.", "policy_not_found")
+    policy = items[0]
+    eff = date.fromisoformat(str(policy.get("as_of"))[:10]) if policy.get("as_of") else None
+    approved = _to_vn_business_date(policy.get("approved_at")) if policy.get("approved_at") else None
+    if eff is None or approved is None:
+        raise _memo_conflict("The policy version has no effective or approval date.", "policy_undated")
+    if eff > as_of or approved > as_of:
+        raise _memo_conflict(
+            "The snapshot's policy took effect or was approved after the memo date; a memo for that session "
+            "cannot be built from it.",
+            "policy_after_as_of",
+        )
+
+
 @desk_router.get("/workspaces/{workspace_id}/memos")
 def list_memos(
     request: Request,
@@ -1333,18 +1376,25 @@ def draft_memo(
         raise HTTPException(status_code=403, detail="Drafting a memo requires the maker or checker role.",
                             headers=_NO_STORE_HEADERS)
 
-    meta, call_rows = _load_call_snapshot_rows(repo, workspace_id, body.as_of)
-    snap_as_of = date.fromisoformat(str(meta.get("as_of"))[:10]) if meta.get("as_of") else body.as_of
+    # Only the latest session can be rebuilt: carried-forward proposals are re-dated to each new run,
+    # so an older session's proposal set (and its decisions) cannot be reconstructed from live rows.
+    meta, call_rows = _load_call_snapshot_rows(repo, workspace_id, None)
+    snap_as_of = date.fromisoformat(str(meta.get("as_of"))[:10]) if meta.get("as_of") else None
     if snap_as_of is None or meta.get("run_id") is None or meta.get("policy_id") is None:
-        raise HTTPException(status_code=409, detail={"message": "No call snapshot available to anchor the memo.",
-                                                       "code": "no_call_snapshot"}, headers=_NO_STORE_HEADERS)
+        raise _memo_conflict("No call snapshot available to anchor the memo.", "no_call_snapshot")
     as_of = body.as_of or snap_as_of
     if snap_as_of != as_of:
-        raise HTTPException(status_code=409, detail={"message": "Call snapshot date does not match the memo date.",
-                                                       "code": "snapshot_date_mismatch"}, headers=_NO_STORE_HEADERS)
+        raise _memo_conflict(
+            "Only the latest session's memo can be drafted; an earlier session cannot be rebuilt from current "
+            "workspace state.",
+            "historical_session_unverifiable",
+        )
+    _check_memo_policy_cutoff(repo, workspace_id, meta["policy_id"], as_of)
 
     proposals = _page_all(repo, "proposals", workspace_id, filters={"as_of": as_of},
                           max_pages=_MAX_MEMO_PROPOSAL_PAGES)
+    if any(str(p.get("run_id") or "") != str(meta["run_id"]) for p in proposals):
+        raise _memo_conflict("Proposals do not all belong to the call snapshot's run.", "proposal_run_mismatch")
     decisions = _page_all(
         repo, "decisions", workspace_id, filters=None, max_pages=_MAX_MEMO_DECISION_PAGES,
         # newest first: once a page reaches decisions older than the memo date, stop reading
@@ -1407,7 +1457,7 @@ def edit_memo(
     from risk.desk.memo import (
         FIXED_MEMO_SECTION_IDS,
         FIXED_MEMO_SECTION_TITLES,
-        _contains_account_pii,
+        bound_measure_values_from_sections,
         validate_memo_output,
     )
 
@@ -1423,19 +1473,22 @@ def edit_memo(
             "message": "Edits must contain exactly the five fixed memo sections, in order.",
             "expected_section_ids": list(FIXED_MEMO_SECTION_IDS),
         }, headers=_NO_STORE_HEADERS)
+    if any(not (s.body or "").strip() for s in body.sections):
+        raise HTTPException(status_code=422, detail="Memo sections must contain non-empty prose.",
+                            headers=_NO_STORE_HEADERS)
     sections = [
         MemoSection(id=s.id.strip(), title=FIXED_MEMO_SECTION_TITLES[s.id.strip()], body=s.body.strip())
         for s in body.sections
     ]
-    if any(not s.body for s in sections):
-        raise HTTPException(status_code=422, detail="Memo sections must contain non-empty prose.",
-                            headers=_NO_STORE_HEADERS)
-    if any(_contains_account_pii(s.body) for s in sections):
-        raise HTTPException(status_code=422, detail="Memo prose must not contain account identifiers.",
-                            headers=_NO_STORE_HEADERS)
+    # Every human text field is stored and served back: check all of them against the session's accounts.
+    _reject_account_ids_in_text([*(s.body for s in sections), body.edit_note],
+                                _memo_account_ids(repo, workspace_id, memo.get("as_of")))
 
     citations = [MemoCitation.model_validate(c) for c in (memo.get("citations") or [])]
-    validation = validate_memo_output(sections, memo.get("allowed_numbers") or [], citations)
+    # Figures stay bound to the measure (and exchange) the guarded stored memo stated them for.
+    stored_bindings = bound_measure_values_from_sections(memo.get("sections") or [], citations)
+    validation = validate_memo_output(sections, memo.get("allowed_numbers") or [], citations,
+                                      bound_values=stored_bindings)
     if not validation.passed:
         raise HTTPException(status_code=422, detail={
             "message": "Edited memo is not grounded in the memo's facts and citations.",
@@ -1499,6 +1552,9 @@ def review_memo(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> JSONResponse:
     repo, actor, idem_uuid = _require_mutation_context(request, workspace_id, authorization, idempotency_key)
+    if body.reason:
+        memo = _load_memo_or_404(repo, workspace_id, memo_id)
+        _reject_account_ids_in_text([body.reason], _memo_account_ids(repo, workspace_id, memo.get("as_of")))
     cmd = TransitionCommand(
         kind=TransitionKind.REVIEW_MEMO,
         entity_id=memo_id,

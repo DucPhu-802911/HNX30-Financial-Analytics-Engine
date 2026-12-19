@@ -22,7 +22,7 @@ Invariants:
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -800,7 +800,7 @@ def _previous_weekday(day: date) -> date:
 
 def _summarize_proposals_and_decisions(
     proposals: Sequence[Mapping[str, Any] | Proposal | ProposalDraft],
-    decisions: Sequence[Mapping[str, Any] | Decision],
+    decisions: Sequence[Mapping[str, Any] | Decision] | None,
     prev_proposals: Sequence[Mapping[str, Any] | Proposal | ProposalDraft] | None,
     as_of: date,
     max_proposals: int,
@@ -952,7 +952,7 @@ def _summarize_proposals_and_decisions(
     approve_count = 0
     override_count = 0
     unattributed_decisions = 0
-    for raw_dec in decisions:
+    for raw_dec in decisions or ():
         dec = _row_to_dict(raw_dec)
 
         # Enforce explicit session as_of if supplied on the decision.
@@ -996,7 +996,12 @@ def _summarize_proposals_and_decisions(
         elif act == "override":
             override_count += 1
 
+    if decisions is None:
+        # The caller could not read the session's decisions: report that, never "0 decisions".
+        decisions_summary: dict[str, Any] = {"available": False, "data_status": "unavailable"}
+        return proposals_summary, decisions_summary, trigger_codes
     decisions_summary = {
+        "available": True,
         "total_decisions": approve_count + override_count,
         "approve_count": approve_count,
         "override_count": override_count,
@@ -1650,7 +1655,7 @@ def build_memo_context(
     as_of: date,
     *,
     proposals: Sequence[Mapping[str, Any] | Proposal | ProposalDraft],
-    decisions: Sequence[Mapping[str, Any] | Decision],
+    decisions: Sequence[Mapping[str, Any] | Decision] | None,
     prev_proposals: Sequence[Mapping[str, Any] | Proposal | ProposalDraft] | None = None,
     call_rows: Sequence[Mapping[str, Any] | CallRow],
     prev_call_rows: Sequence[Mapping[str, Any] | CallRow] | None = None,
@@ -1861,12 +1866,9 @@ def collect_bound_measure_values(facts: Any) -> dict[str, set[float]]:
 _ANY_BOUND_KW_RE = re.compile("|".join(f"(?:{kw.pattern})" for _, kw, _, _ in _BOUND_MEASURES), re.IGNORECASE | re.UNICODE)
 
 
-def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]]) -> list[str]:
-    errors: list[str] = []
+def _iter_bound_mentions(unit: str) -> Iterator[tuple[str, str | None, str | None, str, bool, str | None]]:
+    """Every figure the prose binds to a measure: (name, exchange scope, direction, raw, is_pct, delta_key)."""
     for name, kw_re, _, delta_key in _BOUND_MEASURES:
-        if name not in bound_values:
-            continue
-        deltas = bound_values.get("delta:" + name, set())
         for m in kw_re.finditer(unit):
             # Scope: an exchange named earlier in the same clause binds the figure to that exchange.
             clause_start = 0
@@ -1875,7 +1877,6 @@ def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]])
                     clause_start = cm.end()
             ex_hits = list(_EXCHANGE_MENTION_RE.finditer(unit, clause_start, m.start()))
             scope = _norm_exchange(ex_hits[-1].group(1)) if ex_hits else None
-            levels = bound_values.get(f"{name}@{scope}", set()) if scope else bound_values.get(name, set())
 
             candidates: list[tuple[str | None, str, bool]] = []
             before = _BOUND_NUM_BEFORE_RE.search(unit[: m.start()])
@@ -1898,21 +1899,62 @@ def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]])
                 if after:
                     candidates.append((None, after.group(1), False))
             for direction, raw, is_pct in candidates:
+                yield name, scope, direction, raw, is_pct, delta_key
+
+
+def _bound_measure_violations(unit: str, bound_values: Mapping[str, set[float]]) -> list[str]:
+    errors: list[str] = []
+    for name, scope, direction, raw, is_pct, delta_key in _iter_bound_mentions(unit):
+        if name not in bound_values:
+            continue
+        deltas = bound_values.get("delta:" + name, set())
+        levels = bound_values.get(f"{name}@{scope}", set()) if scope else bound_values.get(name, set())
+        num = _to_float_or_none(raw.replace(",", "").rstrip("."))
+        if num is None:
+            errors.append(f"{name}={raw}")
+            continue
+        if direction:
+            signed = num if direction.lower() == "tăng" else -num
+            # A directional figure is a session change of THIS measure, never a percentage,
+            # a level, a section index or another measure's change.
+            if is_pct or delta_key is None or scope or not any(abs(signed - d) < 1e-9 for d in deltas):
+                errors.append(f"{name}:{direction.lower()} {raw}{'%' if is_pct else ''}")
+        elif is_pct:
+            continue  # a percentage next to the keyword is not a count of this measure
+        elif not any(abs(num - a) < 1e-9 for a in levels):
+            errors.append(f"{name}{'@' + scope if scope else ''}={raw}")
+    return errors
+
+
+def bound_measure_values_from_sections(
+    sections: Sequence[MemoSection | Mapping[str, Any]],
+    citations: Sequence[MemoCitation | Mapping[str, Any]] = (),
+) -> dict[str, set[float]]:
+    """Measure/value pairs stated in a memo that already passed the guard (its stored version).
+
+    A maker edit is re-validated against these: the stored memo was checked against the real facts,
+    so its pairings are true; an edit may reword or drop them, never re-bind a figure to another
+    measure or scope. Every measure is present, so one the stored memo never stated cannot gain a
+    figure in an edit.
+    """
+    out: dict[str, set[float]] = {name: set() for name, _, _, _ in _BOUND_MEASURES}
+    bibliography = {_nfc(_bibliography_line(c)) for c in citations}
+    for raw_sec in sections:
+        get = (lambda k, c=raw_sec: c.get(k)) if isinstance(raw_sec, Mapping) else (lambda k, c=raw_sec: getattr(c, k, None))
+        body = _nfc(get("body") or "")
+        if str(get("id") or "") == "regulatory_basis":
+            body = "\n".join(ln for ln in body.splitlines() if _nfc(ln.strip()) not in bibliography)
+        for unit in _split_claim_units(body):
+            for name, scope, direction, raw, is_pct, delta_key in _iter_bound_mentions(unit):
                 num = _to_float_or_none(raw.replace(",", "").rstrip("."))
-                if num is None:
-                    errors.append(f"{name}={raw}")
+                if num is None or is_pct:
                     continue
                 if direction:
-                    signed = num if direction.lower() == "tăng" else -num
-                    # A directional figure is a session change of THIS measure, never a percentage,
-                    # a level, a section index or another measure's change.
-                    if is_pct or delta_key is None or scope or not any(abs(signed - d) < 1e-9 for d in deltas):
-                        errors.append(f"{name}:{direction.lower()} {raw}{'%' if is_pct else ''}")
-                elif is_pct:
-                    continue  # a percentage next to the keyword is not a count of this measure
-                elif not any(abs(num - a) < 1e-9 for a in levels):
-                    errors.append(f"{name}{'@' + scope if scope else ''}={raw}")
-    return errors
+                    if delta_key is not None and not scope:
+                        out.setdefault("delta:" + name, set()).add(num if direction.lower() == "tăng" else -num)
+                    continue
+                out.setdefault(f"{name}@{scope}" if scope else name, set()).add(num)
+    return out
 
 
 def render_memo_markdown(sections: Sequence[MemoSection]) -> str:
@@ -2319,6 +2361,9 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
         (
             f"- Tiến độ xử lý của bàn rủi ro: {decs['total_decisions']} lượt xử lý "
             f"(phê duyệt: {decs['approve_count']}, ghi đè: {decs['override_count']})."
+            if decs.get("available", True)
+            else "- Tiến độ xử lý của bàn rủi ro: chưa xác minh được "
+            "(bản tin được lập trước khi có dữ liệu xử lý của phiên)."
         ),
     ]
     if (props.get("missing_ratio_count") or 0) > 0:
