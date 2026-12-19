@@ -23,6 +23,24 @@ from rag.retriever import HybridRetriever  # noqa: E402
 
 REPORT_MD = _REPO / "docs" / "rag_eval_report.md"
 REPORT_JSON = EVAL_DIR / "retrieval_report.json"
+_PRESERVED_SECTION_MARKERS = (
+    "\n## Live agent evaluation",
+    "\n## Daily Risk Memo Evaluation",
+)
+
+
+def write_report_markdown(report_md: Path, retrieval_md: str) -> None:
+    """Write the retrieval evaluation section while preserving any appended live-agent / memo sections."""
+    tail = ""
+    if report_md.exists():
+        existing = report_md.read_text(encoding="utf-8")
+        positions = [existing.find(marker) for marker in _PRESERVED_SECTION_MARKERS if marker in existing]
+        if positions:
+            tail = existing[min(positions):].lstrip("\n")
+    content = retrieval_md.rstrip() + "\n"
+    if tail:
+        content += "\n" + tail.rstrip() + "\n"
+    report_md.write_text(content, encoding="utf-8", newline="\n")
 
 
 def main() -> None:
@@ -41,8 +59,8 @@ def main() -> None:
         raise SystemExit("query_vectors.npy is out of date with questions.jsonl: run with --embed")
     index = load_index()
     report = evaluate(HybridRetriever(index), questions, qv)
-    REPORT_JSON.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    REPORT_MD.write_text(render_markdown(report, index.manifest), encoding="utf-8")
+    REPORT_JSON.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write_report_markdown(REPORT_MD, render_markdown(report, index.manifest))
     for mode, m in report["modes"].items():  # type: ignore[union-attr]
         print(f"{mode:7s} hit@1={m['hit@1']:.3f} hit@3={m['hit@3']:.3f} hit@5={m['hit@5']:.3f} mrr={m['mrr@10']:.3f}")
 
