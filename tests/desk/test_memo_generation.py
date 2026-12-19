@@ -1,7 +1,7 @@
 """Phase 4 Task 3 tests: grounded Vietnamese daily risk memo context, guard, and fallback."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -2262,3 +2262,90 @@ def test_small_shortfall_changes_use_exact_integer_vnd() -> None:
     draft = build_deterministic_memo(ctx)
     assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
     assert "tăng 2000 đồng" in draft.rendered_markdown and "51000 đồng" in draft.rendered_markdown
+
+
+# ---------------------------------------------------------------------------
+# Review round 7 follow-ups (MEDIUM/LOW)
+# ---------------------------------------------------------------------------
+def test_empty_previous_snapshot_needs_an_explicit_session_date() -> None:
+    ctx = _ctx_with(prev_proposals=[])
+    ps = ctx.prompt_facts["proposals"]
+    assert ps["has_previous_session"] is False and ps["delta_actionable_count"] is None
+    assert "So với phiên trước" not in build_deterministic_memo(ctx).rendered_markdown
+    ctx2 = _ctx_with(prev_proposals=[], prev_proposals_as_of=date(2026, 12, 10))
+    assert ctx2.prompt_facts["proposals"]["has_previous_session"] is True
+
+
+def test_official_list_coverage_gaps_are_reported() -> None:
+    ctx = _ctx_with()
+    off = ctx.prompt_facts["official_ineligible"]
+    assert off["missing_coverage_exchanges"] == ["HNX"] and off["data_status"] == "partial"
+    md = build_deterministic_memo(ctx).rendered_markdown
+    assert "Thiếu dữ liệu danh sách đầy đủ của Sở" in md and "sàn HNX do thiếu dữ liệu danh sách gốc" in md
+    old = build_memo_context(date(2020, 1, 6), proposals=[], decisions=[], call_rows=[],
+                             official_lists=_sample_official_lists(), retriever=_offline_retriever())
+    assert old.prompt_facts["official_ineligible"]["missing_coverage_exchanges"] == ["HNX", "HOSE"]
+
+
+def test_unknown_exchange_bucket_has_its_own_validator_scope() -> None:
+    rows = [_mapping_call_row(f"K{i}", exchange=ex) for i, ex in enumerate(["HOSE", "OTC", "HOSE", "HOSE"])]
+    rows[1]["status_now"] = rows[1]["status_stress"] = "FORCE_SELL"
+    ctx = _ctx_with(call_rows=rows, decisions=[])
+    draft = build_deterministic_memo(ctx)
+    assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
+    assert "UNKNOWN: 0 gọi ký quỹ, 1 giải chấp" in draft.rendered_markdown
+
+
+def test_llm_flag_strings_fail_closed() -> None:
+    def _no_llm(*a: Any, **k: Any) -> dict[str, Any]:
+        raise AssertionError("string 'false' must not enable the LLM path")
+
+    cfg = load_desk_workflow_config()
+    for raw in ("false", "nonsense"):
+        memo_cfg = dict(cfg.get("memo", {}), llm_enabled=raw)
+        ctx = _ctx_with(desk_cfg={**cfg, "memo": memo_cfg})
+        res = generate_daily_memo(ctx, generator_fn=_no_llm)
+        assert isinstance(res, MemoDraft) and res.source_kind == MemoSourceKind.DETERMINISTIC_TEMPLATE
+
+
+def test_official_list_changes_compare_with_previous_trading_session() -> None:
+    lists = _sample_official_lists()
+    weekend = lists.iloc[[0]].copy()
+    weekend["announce_date"] = weekend["effective_date"] = "2026-12-12"  # Saturday
+    weekend["ticker"] = "WKND"
+    weekend["list_type"] = "addition"
+    monday = build_memo_context(date(2026, 12, 14), proposals=[], decisions=[], call_rows=[],
+                                official_lists=pd.concat([lists, weekend], ignore_index=True),
+                                retriever=_offline_retriever())
+    assert "WKND" in monday.prompt_facts["official_ineligible"]["newly_added_tickers"]
+
+
+def test_small_per_exchange_shortfall_is_shown_in_dong() -> None:
+    ctx = _ctx_with(call_rows=[_mapping_call_row("Z1", exchange="HNX", shortfall_vnd=30_000)], decisions=[])
+    md = build_deterministic_memo(ctx).rendered_markdown
+    assert "HNX: 1 gọi ký quỹ, 0 giải chấp (30000 đồng)" in md
+    assert "(hiện tại hoặc dưới kịch bản căng thẳng)" in md
+
+
+@pytest.mark.parametrize("field", ["prev_session_date", "prev_proposals_as_of", "prev_call_rows_as_of"])
+@pytest.mark.parametrize("offset_days", [0, 3])
+def test_previous_session_dates_must_precede_as_of(field: str, offset_days: int) -> None:
+    """A same-day or future "previous session" would read list changes / deltas after the cutoff."""
+    as_of = date(2026, 12, 11)
+    bad = as_of + timedelta(days=offset_days)
+    kwargs: dict[str, Any] = {field: bad}
+    if field == "prev_proposals_as_of":
+        kwargs["prev_proposals"] = []
+    with pytest.raises(ValueError, match=f"{field} .* must be strictly before as_of"):
+        _build_memo_context_strict(
+            as_of,
+            proposals=_sample_proposals(),
+            decisions=_sample_decisions(),
+            call_rows=_sample_call_rows(10),
+            call_rows_as_of=as_of,
+            prev_call_rows=_sample_prev_call_rows(),
+            disclosures=_sample_disclosures(),
+            official_lists=_sample_official_lists(),
+            retriever=_offline_retriever(),
+            **kwargs,
+        )
