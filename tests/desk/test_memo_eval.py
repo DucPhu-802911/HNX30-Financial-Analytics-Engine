@@ -216,3 +216,17 @@ def test_llm_text_is_checked_strictly_for_numeric_account_ids_and_diagnostics_ar
     assert s["has_pii_leak"] is True
     assert s["numeric_grounding_passed"] is False
     assert not any("908172" in x for x in s["rejected_numbers"] + s["citation_errors"])
+
+
+@pytest.mark.parametrize("cutoff", [None, "not-a-date"])
+def test_eval_withholds_scores_when_the_label_cutoff_is_unknown(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cutoff) -> None:
+    import risk.marginability.score as score_mod
+    from risk.desk import memo_eval
+
+    model_file = tmp_path / "m.joblib"
+    model_file.write_bytes(b"x")
+    bundle = {"trained_as_of_max": "2020-01-01", "trained_max_next_announce_date": cutoff}
+    monkeypatch.setattr(score_mod, "load_model_bundle", lambda _p: bundle)
+    inp = memo_eval._point_in_time_score_inputs(date(2026, 3, 31), model_path=model_file)
+    assert "model_bundle" not in inp and inp["scores"].empty
+    assert inp["model_version"] == "withheld:label-cutoff-unknown"
