@@ -30,13 +30,28 @@ from risk.desk.memo import (
     InsufficientRegulatoryEvidence,
     MemoDraft,
     build_deterministic_memo,
-    build_memo_context,
+    build_memo_context as _build_memo_context_strict,
     build_memo_llm_prompt,
     collect_memo_allowed_numbers,
     generate_daily_memo,
     validate_memo_output,
 )
 from risk.desk.proposals import load_desk_workflow_config
+
+
+def build_memo_context(as_of, **kwargs):
+    """Fixture wrapper: the sample call snapshots belong to the target session and the previous weekday.
+
+    ``CallRow`` carries no date, so production callers must pass the snapshot dates; tests that
+    exercise that validation call ``_build_memo_context_strict`` or pass the dates explicitly.
+    """
+    from risk.desk.memo import _previous_weekday, _to_date
+
+    d = _to_date(as_of)
+    kwargs.setdefault("call_rows_as_of", d)
+    if kwargs.get("prev_call_rows") is not None:
+        kwargs.setdefault("prev_call_rows_as_of", kwargs.get("prev_session_date") or _previous_weekday(d))
+    return _build_memo_context_strict(as_of, **kwargs)
 
 
 def _offline_retriever() -> HybridRetriever:
@@ -180,7 +195,8 @@ def _sample_proposals() -> list[dict[str, Any]]:
             "p_ineligible_next": Decimal("0.91"),
             "reasons": [
                 {
-                    "code": "official_list_ineligible",
+                    "code": "regulatory",
+                    "category": "regulatory",
                     "detail": "Thuộc danh sách không đủ điều kiện giao dịch ký quỹ HNX",
                 }
             ],
@@ -230,11 +246,13 @@ def _sample_decisions() -> list[dict[str, Any]]:
     return [
         {
             "action": "approve",
+            "as_of": "2026-12-11",
             "ratio_pct": Decimal("20"),
             "reason": "Đồng ý hạ tỷ lệ theo mô hình",
         },
         {
             "action": "override",
+            "as_of": "2026-12-11",
             "ratio_pct": Decimal("10"),
             "reason": "Siết chặt thêm do thanh khoản yếu",
         },
@@ -1267,10 +1285,10 @@ def test_retrieval_interleaving_preserves_trigger_passages_under_six_slot_cap() 
     from rag.retriever import Hit
 
     sources = {
-        "qd87_2017_ubck": {"doc_id": "qd87_2017_ubck", "kind": "regulation", "title": "Quy chế ký quỹ", "doc_number": "87/QĐ-UBCK"},
-        "qd1205_2017_ubck": {"doc_id": "qd1205_2017_ubck", "kind": "regulation", "title": "Sửa đổi 87/QĐ-UBCK", "doc_number": "1205/QĐ-UBCK"},
-        "tt96_2020": {"doc_id": "tt96_2020", "kind": "regulation", "title": "Công bố thông tin", "doc_number": "96/2020/TT-BTC"},
-        "tt120_2020": {"doc_id": "tt120_2020", "kind": "regulation", "title": "Giao dịch chứng khoán", "doc_number": "120/2020/TT-BTC"},
+        "qd87_2017_ubck": {"doc_id": "qd87_2017_ubck", "kind": "regulation", "issued": "2017-01-25", "title": "Quy chế ký quỹ", "doc_number": "87/QĐ-UBCK"},
+        "qd1205_2017_ubck": {"doc_id": "qd1205_2017_ubck", "kind": "regulation", "issued": "2017-11-24", "title": "Sửa đổi 87/QĐ-UBCK", "doc_number": "1205/QĐ-UBCK"},
+        "tt96_2020": {"doc_id": "tt96_2020", "kind": "regulation", "issued": "2020-11-16", "title": "Công bố thông tin", "doc_number": "96/2020/TT-BTC"},
+        "tt120_2020": {"doc_id": "tt120_2020", "kind": "regulation", "issued": "2020-12-31", "title": "Giao dịch chứng khoán", "doc_number": "120/2020/TT-BTC"},
     }
 
     def _hit(doc_id: str, cid: str, cit: str, text: str, score: float) -> Hit:
@@ -1338,6 +1356,7 @@ def test_unrelated_maintenance_citation_not_cited_as_eligibility_authority() -> 
             "doc_id": "qd87_2017_ubck",
             "kind": "regulation",
             "title": "Quy chế hướng dẫn giao dịch ký quỹ chứng khoán",
+            "issued": "2017-01-25",
             "doc_number": "87/QĐ-UBCK",
         }
     }
@@ -1581,7 +1600,7 @@ def test_no_regulation_sources_yields_insufficient_evidence_not_disclosure_citat
 def test_non_regulation_hit_dropped_even_if_retriever_ignores_filter() -> None:
     from rag.retriever import Hit
     sources = {
-        "qd87_2017_ubck": {"kind": "regulation", "doc_title": "Quy chế ký quỹ", "doc_number": "87/QĐ-UBCK"},
+        "qd87_2017_ubck": {"kind": "regulation", "issued": "2017-01-25", "doc_title": "Quy chế ký quỹ", "doc_number": "87/QĐ-UBCK"},
         "hbs_disclosure_2026": {"kind": "disclosure", "doc_title": "HBS CBTT", "doc_number": "CBTT-1"},
     }
     leak = Hit(
@@ -1827,3 +1846,220 @@ def test_decisions_need_positive_session_attribution() -> None:
         [], [{"proposal_id": "p0", "action": "approve", "created_at": "2026-12-11T03:00:00Z"}], None, date(2026, 12, 11), 10
     )
     assert dec2["total_decisions"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Review round 4 HIGH regressions
+# ---------------------------------------------------------------------------
+def _ctx_with(**overrides: Any):
+    kwargs: dict[str, Any] = dict(
+        proposals=_sample_proposals(),
+        decisions=_sample_decisions(),
+        call_rows=_sample_call_rows(4),
+        disclosures=_sample_disclosures(),
+        official_lists=_sample_official_lists(),
+        retriever=_offline_retriever(),
+    )
+    kwargs.update(overrides)
+    return build_memo_context(date(2026, 12, 11), **kwargs)
+
+
+def test_missing_official_coverage_is_not_a_regulatory_removal() -> None:
+    props = [
+        {
+            "ticker": "XYZ", "exchange": "UPCOM", "as_of": "2026-12-11", "action": "remove",
+            "current_ratio_pct": 30, "proposed_ratio_pct": 0, "p_ineligible_next": 0.9,
+            "reasons": [
+                {"code": "model_remove", "message": "model probability above threshold"},
+                {"code": "missing_official_list_coverage", "message": "No verified exchange full-list coverage"},
+            ],
+        }
+    ]
+    ctx = _ctx_with(proposals=props, decisions=[])
+    assert ctx.prompt_facts["proposals"]["remove_count"] == 1
+    assert ctx.prompt_facts["proposals"]["regulatory_remove_count"] == 0
+    assert ctx.prompt_facts["proposals"]["top_actionable"][0]["is_regulatory"] is False
+
+
+def test_duplicate_disclosure_index_labels_cannot_admit_future_events() -> None:
+    past = _sample_disclosures()
+    future = pd.DataFrame(
+        [{"event_date": "2026-12-20", "ticker": "FUT", "exchange": "HOSE", "event_type": "suspension",
+          "detail": "future", "source_url": "https://x", "fetched_at": "2026-12-20T08:00:00Z"}] * 2
+    )
+    mixed = pd.concat([past, future])  # index labels 0,1,0,1 overlap
+    ctx = _ctx_with(disclosures=mixed)
+    discs = ctx.prompt_facts["disclosures"]
+    assert discs["total_disclosures_in_window"] == 2
+    assert all(ev["ticker"] != "FUT" for ev in discs["recent"])
+
+
+def test_call_snapshot_session_dates_are_validated() -> None:
+    from risk.desk.memo import build_memo_context as strict
+
+    base = dict(
+        proposals=_sample_proposals(), decisions=[], call_rows=_sample_call_rows(4),
+        disclosures=_sample_disclosures(), official_lists=_sample_official_lists(), retriever=_offline_retriever(),
+    )
+    with pytest.raises(ValueError, match="session date is unknown"):
+        strict(date(2026, 12, 11), **base)
+    with pytest.raises(ValueError, match="does not match target"):
+        strict(date(2026, 12, 11), call_rows_as_of=date(2026, 12, 12), **base)
+    # A week-old previous snapshot is never compared as "the previous session".
+    ctx = strict(
+        date(2026, 12, 11), call_rows_as_of=date(2026, 12, 11),
+        prev_call_rows=_sample_call_rows(2), prev_call_rows_as_of=date(2026, 12, 4), **base,
+    )
+    ew = ctx.prompt_facts["early_warning"]
+    assert ew["has_previous_session"] is False
+    assert ew["delta_warning_count"] is None
+    assert "2026-12-04" in ew["previous_session_unavailable_reason"]
+    with pytest.raises(ValueError, match="strictly before"):
+        strict(
+            date(2026, 12, 11), call_rows_as_of=date(2026, 12, 11),
+            prev_call_rows=_sample_call_rows(2), prev_call_rows_as_of=date(2026, 12, 11), **base,
+        )
+
+
+def test_retrieval_excludes_regulations_issued_after_the_memo_date() -> None:
+    from rag.retriever import Hit
+
+    sources = {
+        "qd87_2017_ubck": {"doc_id": "qd87_2017_ubck", "kind": "regulation", "issued": "2017-01-25",
+                           "accessed": "2026-12-06", "status_note": "Đã được sửa đổi năm 2025"},
+        "hose_2025": {"doc_id": "hose_2025", "kind": "regulation", "issued": "2025-04-26"},
+        "hnx_2025": {"doc_id": "hnx_2025", "kind": "regulation", "issued": "2025-05"},
+    }
+    seen_filters: list[list[str]] = []
+
+    def _hits(doc_id: str) -> Hit:
+        return Hit(
+            chunk={"chunk_id": f"{doc_id}:1", "doc_id": doc_id, "citation": doc_id,
+                   "text": "Chứng khoán không đủ điều kiện giao dịch ký quỹ."},
+            score=1.0, bm25_rank=1, source=sources[doc_id],
+        )
+
+    class _Rec(_StubRetriever):
+        def search(self, query: str, k: int = 5, mode: str = "hybrid", **kwargs: Any) -> dict[str, Any]:
+            seen_filters.append(list(kwargs.get("doc_ids") or []))
+            return {"query": query, "mode_used": "bm25", "hits": [_hits(d) for d in sources]}
+
+    ctx = build_memo_context(
+        date(2024, 6, 3), proposals=[], decisions=[], call_rows=[], retriever=_Rec(lambda q, k: [], sources=sources),
+    )
+    assert seen_filters and all(f == ["qd87_2017_ubck"] for f in seen_filters)
+    assert {c.doc_id for c in ctx.citations} == {"qd87_2017_ubck"}
+    # The access-date status note (later amendments) is not visible to a 2024 memo.
+    assert all(c.status_note is None for c in ctx.citations)
+
+
+def test_decision_counts_and_signed_deltas_are_bound_to_their_measures() -> None:
+    from risk.desk.memo import collect_bound_measure_values
+
+    ctx = _ctx_with(
+        decisions=[{"action": "approve"}, {"action": "override"}],  # undated + unlinked -> not counted
+        prev_call_rows=_sample_call_rows(6),
+    )
+    facts = ctx.prompt_facts
+    assert facts["decisions"]["total_decisions"] == 0
+    bound = collect_bound_measure_values(facts)
+    allowed = collect_memo_allowed_numbers(ctx)
+    base_sections = {
+        "market_overview": "Phiên 2026-12-11.",
+        "proposals_and_decisions": "Bàn rủi ro ghi nhận 1 phê duyệt và 1 ghi đè.",
+        "early_warning_calls": "Tổng hợp tài khoản cảnh báo sớm.",
+        "disclosures_and_watch": "Không có sự kiện mới.",
+        "regulatory_basis": "Theo tài liệu [1].",
+    }
+    res = validate_memo_output(
+        [{"id": k, "body": v} for k, v in base_sections.items()], allowed, ctx.citations, bound_values=bound
+    )
+    assert not res.passed
+    assert "approve_count=1" in res.rejected_numbers and "override_count=1" in res.rejected_numbers
+
+    delta = facts["early_warning"]["delta_warning_count"]
+    assert delta is not None and delta != 0
+    flipped = "tăng" if delta < 0 else "giảm"
+    sections = dict(base_sections, proposals_and_decisions="Không có quyết định trong phiên.",
+                    early_warning_calls=f"Nhóm cảnh báo sớm {flipped} {abs(delta)} tài khoản.")
+    res2 = validate_memo_output(
+        [{"id": k, "body": v} for k, v in sections.items()], allowed, ctx.citations, bound_values=bound
+    )
+    assert any(r.startswith("warning_count:") for r in res2.rejected_numbers)
+    # Section numbering (1..5) is not a free-floating allowed number.
+    from risk.desk.memo import MemoContext
+
+    bare = MemoContext(as_of=date(2026, 12, 11), prompt_facts={}, citations=[], mode_used="bm25", prompt_hash="x")
+    assert not {"1", "3", "4", "5"} & set(collect_memo_allowed_numbers(bare))
+
+
+def test_regulatory_basis_prose_and_normative_claims_need_supporting_citations() -> None:
+    from rag.retriever import Hit
+
+    src = {"qd87_2017_ubck": {"doc_id": "qd87_2017_ubck", "kind": "regulation", "issued": "2017-01-25"}}
+    maint = Hit(
+        chunk={"chunk_id": "qd87:7", "doc_id": "qd87_2017_ubck", "citation": "87/QĐ-UBCK, Điều 7",
+               "text": "Tỷ lệ ký quỹ duy trì không thấp hơn 30%."},
+        score=1.0, bm25_rank=1, source=src["qd87_2017_ubck"],
+    )
+    ctx = _ctx_with(retriever=_StubRetriever(lambda q, k: [maint], sources=src))
+    allowed = collect_memo_allowed_numbers(ctx)
+    secs = {
+        "market_overview": "Tổng quan phiên.",
+        "proposals_and_decisions": "Không có thay đổi.",
+        "early_warning_calls": "Không có cảnh báo mới.",
+        "disclosures_and_watch": "Không có sự kiện.",
+        # Eligibility claim supported only by a maintenance-ratio passage, inside regulatory_basis.
+        "regulatory_basis": "Mã HBS không đủ điều kiện giao dịch ký quỹ [1].",
+    }
+    res = validate_memo_output([{"id": k, "body": v} for k, v in secs.items()], allowed, ctx.citations)
+    assert any("eligibility" in e and "regulatory_basis" in e for e in res.citation_errors)
+
+    # Maintenance-ratio assertion with no legal keyword still needs a citation.
+    secs2 = dict(secs, regulatory_basis="Theo [1].",
+                 early_warning_calls="Tỷ lệ ký quỹ duy trì bắt buộc là 30%.")
+    res2 = validate_memo_output([{"id": k, "body": v} for k, v in secs2.items()], allowed, ctx.citations)
+    assert any("Uncited regulatory claim in section 'early_warning_calls'" in e for e in res2.citation_errors)
+
+    # The deterministic bibliography itself still validates.
+    draft = build_deterministic_memo(ctx)
+    assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
+
+
+def test_unicode_equivalent_account_ids_are_redacted() -> None:
+    import unicodedata as ud
+
+    from risk.desk.memo import _contains_account_pii, _redact_account_identifiers
+
+    nfd_id = ud.normalize("NFD", "KHÁCH01")
+    nfc_text = "Ghi chú về KHÁCH01 trong công bố"
+    assert "KHÁCH01" not in _redact_account_identifiers(nfc_text, [nfd_id])
+    assert _contains_account_pii(nfc_text, forbidden_ids=[nfd_id])
+    # Full-width digits are compatibility-equivalent to the numeric ID.
+    assert _contains_account_pii("khách hàng ７７１２３", forbidden_ids=["77123"])
+
+
+def test_memo_context_never_serializes_account_ids() -> None:
+    import copy
+    import dataclasses
+    import pickle
+
+    ctx = _ctx_with()
+    assert len(ctx.known_account_ids) == 4
+    dumped = json.dumps(dataclasses.asdict(ctx), ensure_ascii=False, default=str)
+    assert "ACC_0001" not in dumped and "ACC_000" not in repr(ctx) and "ACC_000" not in str(ctx.known_account_ids)
+    assert copy.deepcopy(ctx.known_account_ids) is ctx.known_account_ids
+    with pytest.raises(TypeError):
+        pickle.dumps(ctx)
+
+
+def test_single_margin_call_account_with_numeric_id_one_builds_deterministic_memo() -> None:
+    row = {
+        "account_id": "1", "status_now": "MARGIN_CALL", "status_stress": "MARGIN_CALL",
+        "data_quality": "OK", "shortfall_vnd": 100_000_000, "newly_crossing": False, "zero_capacity": False,
+    }
+    ctx = _ctx_with(call_rows=[row], decisions=[])
+    assert ctx.prompt_facts["early_warning"]["margin_call_count"] == 1
+    draft = build_deterministic_memo(ctx)
+    assert isinstance(draft, MemoDraft) and draft.guard_meta.guard_passed
+    assert "tài khoản: 1" not in draft.rendered_markdown
