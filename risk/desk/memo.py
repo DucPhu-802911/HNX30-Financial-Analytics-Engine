@@ -695,7 +695,7 @@ def _normalize_proposal_rows(
                 if txt.lower() in _REGULATORY_REASON_CODES:
                     is_regulatory = True
 
-        staged.append((ticker, rev, pid, 
+        staged.append((ticker, rev, pid,
             {
                 "ticker": ticker,
                 "exchange": exchange,
