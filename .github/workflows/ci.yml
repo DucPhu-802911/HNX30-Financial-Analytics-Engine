@@ -65,6 +65,11 @@ jobs:
           python scripts/build_desk_state.py --as-of 2026-12-11 --dry-run
           python scripts/reset_desk_sandbox.py --dry-run
 
+      # The full offline memo suite (6 real days, metric thresholds) runs inside pytest
+      # (tests/desk/test_memo_eval.py); this checks the CLI end to end without rewriting tracked docs.
+      - name: Offline daily-memo evaluation (CLI, no network, no file writes)
+        run: python scripts/eval_memo.py --offline --dry-run --limit 1
+
   test-desk-postgres:
     needs: secret-scan
     runs-on: ubuntu-latest

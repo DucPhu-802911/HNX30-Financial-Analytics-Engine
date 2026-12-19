@@ -47,6 +47,32 @@ Latency excludes the query-embedding API call (cached vectors); it measures loca
 | q30 | internal | ADTV 20 ngày được tính từ dữ liệu nào trong hệ thống? | 7 | 1 | 1 |
 | q31 | internal | Dòng dữ liệu OHLCV sai được đưa vào quarantine theo những quy tắc kiểm tra nào? | — | 1 | 6 |
 
+## Daily Risk Memo Evaluation
+
+6 real trading days (`data/rag/eval/memo_eval_days.jsonl`), mode **offline** (`scripts/eval_memo.py`, run 2026-12-19 12:52). Inputs come from the EOD pipeline dry run (committed full-market data, official lists, disclosures, synthetic 5,000-account book); expected facts are computed independently from the committed CSVs at each date.
+
+| Metric | Value |
+|---|---:|
+| Numeric grounding pass rate | 100% |
+| Citation precision (cited refs that are regulations) | 100% |
+| Expected regulation recall | 89% |
+| Section completeness | 100% |
+| Fact recall (fact in memo facts and stated in text) | 100% |
+| Fallback rate | 0% |
+| PII leaks | 0 |
+| Memo build latency median / max | 109.5 ms / 125.0 ms |
+
+| Day | Source | Grounding | Citation precision | Regulation recall | Fact recall | Cited documents |
+|---|---|---|---:|---:|---:|---|
+| 2024-01-05 | deterministic_template | pass | 100% | 67% | 100% | qd87_2017_ubck, tt120_2020 |
+| 2024-04-03 | deterministic_template | pass | 100% | 100% | 100% | qd87_2017_ubck, tt120_2020, tt121_2020 |
+| 2024-09-05 | deterministic_template | pass | 100% | 100% | 100% | qd87_2017_ubck, tt120_2020, tt121_2020 |
+| 2025-01-08 | deterministic_template | pass | 100% | 67% | 100% | qd87_2017_ubck, tt120_2020 |
+| 2025-04-03 | deterministic_template | pass | 100% | 100% | 100% | qd87_2017_ubck, tt120_2020, tt121_2020 |
+| 2026-03-31 | deterministic_template | pass | 100% | 100% | 100% | qd87_2017_ubck, tt120_2020, tt121_2020 |
+
+Offline mode only: the Gemini drafting path is off by default (`memo.llm_enabled: false`), so no live numbers are reported. Expected regulations are limited to the committed corpus; QĐ 1205/QĐ-UBCK and TT 96/2020 join with Phase 4 Task 1's index. The synthetic book is stressed: most accounts are in warning on every evaluated day, so the call figures test grounding, not realism.
+
 ## Live agent evaluation (Gemini, free tier)
 
 10 questions mixing data tools and regulation search (`scripts/eval_agent_live.py`, run 2026-12-06 06:42, models: gemini-flash-lite-latest).

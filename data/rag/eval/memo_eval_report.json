@@ -1,0 +1,185 @@
+{
+  "mode": "offline",
+  "n_days": 6,
+  "numeric_grounding_pass_rate": 1.0,
+  "citation_precision": 1.0,
+  "expected_doc_recall": 0.8889,
+  "section_completeness": 1.0,
+  "fact_recall": 1.0,
+  "fallback_rate": 0.0,
+  "pii_leak_count": 0,
+  "latency_ms": {
+    "median": 109.5,
+    "max": 125.0
+  },
+  "per_day": [
+    {
+      "id": "d1",
+      "as_of": "2024-01-05",
+      "source_kind": "deterministic_template",
+      "numeric_grounding_passed": true,
+      "pre_fallback_grounding_passed": null,
+      "citation_precision": 1.0,
+      "expected_doc_recall": 0.6667,
+      "cited_doc_ids": [
+        "qd87_2017_ubck",
+        "tt120_2020"
+      ],
+      "section_completeness": 1.0,
+      "fact_recall": 1.0,
+      "fact_hits": {
+        "official_ineligible_count": true,
+        "newly_added_tickers": true,
+        "disclosure_events_in_window": true,
+        "call_warning_count": true,
+        "force_sell_count": true
+      },
+      "has_pii_leak": false,
+      "citation_errors": [],
+      "rejected_numbers": [],
+      "latency_ms": 94.0,
+      "fallback": false
+    },
+    {
+      "id": "d2",
+      "as_of": "2024-04-03",
+      "source_kind": "deterministic_template",
+      "numeric_grounding_passed": true,
+      "pre_fallback_grounding_passed": null,
+      "citation_precision": 1.0,
+      "expected_doc_recall": 1.0,
+      "cited_doc_ids": [
+        "qd87_2017_ubck",
+        "tt120_2020",
+        "tt121_2020"
+      ],
+      "section_completeness": 1.0,
+      "fact_recall": 1.0,
+      "fact_hits": {
+        "official_ineligible_count": true,
+        "newly_added_tickers": true,
+        "disclosure_events_in_window": true,
+        "call_warning_count": true,
+        "force_sell_count": true
+      },
+      "has_pii_leak": false,
+      "citation_errors": [],
+      "rejected_numbers": [],
+      "latency_ms": 110.0,
+      "fallback": false
+    },
+    {
+      "id": "d3",
+      "as_of": "2024-09-05",
+      "source_kind": "deterministic_template",
+      "numeric_grounding_passed": true,
+      "pre_fallback_grounding_passed": null,
+      "citation_precision": 1.0,
+      "expected_doc_recall": 1.0,
+      "cited_doc_ids": [
+        "qd87_2017_ubck",
+        "tt120_2020",
+        "tt121_2020"
+      ],
+      "section_completeness": 1.0,
+      "fact_recall": 1.0,
+      "fact_hits": {
+        "official_ineligible_count": true,
+        "newly_added_tickers": true,
+        "disclosure_events_in_window": true,
+        "call_warning_count": true,
+        "force_sell_count": true
+      },
+      "has_pii_leak": false,
+      "citation_errors": [],
+      "rejected_numbers": [],
+      "latency_ms": 125.0,
+      "fallback": false
+    },
+    {
+      "id": "d4",
+      "as_of": "2025-01-08",
+      "source_kind": "deterministic_template",
+      "numeric_grounding_passed": true,
+      "pre_fallback_grounding_passed": null,
+      "citation_precision": 1.0,
+      "expected_doc_recall": 0.6667,
+      "cited_doc_ids": [
+        "qd87_2017_ubck",
+        "tt120_2020"
+      ],
+      "section_completeness": 1.0,
+      "fact_recall": 1.0,
+      "fact_hits": {
+        "official_ineligible_count": true,
+        "newly_added_tickers": true,
+        "disclosure_events_in_window": true,
+        "call_warning_count": true,
+        "force_sell_count": true
+      },
+      "has_pii_leak": false,
+      "citation_errors": [],
+      "rejected_numbers": [],
+      "latency_ms": 110.0,
+      "fallback": false
+    },
+    {
+      "id": "d5",
+      "as_of": "2025-04-03",
+      "source_kind": "deterministic_template",
+      "numeric_grounding_passed": true,
+      "pre_fallback_grounding_passed": null,
+      "citation_precision": 1.0,
+      "expected_doc_recall": 1.0,
+      "cited_doc_ids": [
+        "qd87_2017_ubck",
+        "tt120_2020",
+        "tt121_2020"
+      ],
+      "section_completeness": 1.0,
+      "fact_recall": 1.0,
+      "fact_hits": {
+        "official_ineligible_count": true,
+        "newly_added_tickers": true,
+        "disclosure_events_in_window": true,
+        "call_warning_count": true,
+        "force_sell_count": true
+      },
+      "has_pii_leak": false,
+      "citation_errors": [],
+      "rejected_numbers": [],
+      "latency_ms": 109.0,
+      "fallback": false
+    },
+    {
+      "id": "d6",
+      "as_of": "2026-03-31",
+      "source_kind": "deterministic_template",
+      "numeric_grounding_passed": true,
+      "pre_fallback_grounding_passed": null,
+      "citation_precision": 1.0,
+      "expected_doc_recall": 1.0,
+      "cited_doc_ids": [
+        "qd87_2017_ubck",
+        "tt120_2020",
+        "tt121_2020"
+      ],
+      "section_completeness": 1.0,
+      "fact_recall": 1.0,
+      "fact_hits": {
+        "official_ineligible_count": true,
+        "newly_added_tickers": true,
+        "disclosure_events_in_window": true,
+        "call_warning_count": true,
+        "force_sell_count": true
+      },
+      "has_pii_leak": false,
+      "citation_errors": [],
+      "rejected_numbers": [],
+      "latency_ms": 109.0,
+      "fallback": false
+    }
+  ],
+  "run_at": "2026-12-19 12:52",
+  "note": "Offline mode only: the Gemini drafting path is off by default (`memo.llm_enabled: false`), so no live numbers are reported. Expected regulations are limited to the committed corpus; QĐ 1205/QĐ-UBCK and TT 96/2020 join with Phase 4 Task 1's index. The synthetic book is stressed: most accounts are in warning on every evaluated day, so the call figures test grounding, not realism."
+}
