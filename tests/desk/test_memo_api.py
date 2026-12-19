@@ -439,7 +439,6 @@ def test_draft_refuses_policy_after_memo_date_before_building(memo_env, monkeypa
 
 
 def test_eod_memo_reports_decisions_as_unverified_not_zero() -> None:
-    from risk.desk.memo import build_memo_context
     from scripts.build_desk_state import publish_daily_memo
 
     repo = _InMemoryMemoRepo()
@@ -451,8 +450,8 @@ def test_eod_memo_reports_decisions_as_unverified_not_zero() -> None:
     )
     assert res["status"] == "published"
     body = next(s["body"] for s in repo.memos[0]["sections"] if s["id"] == "proposals_and_decisions")
-    assert "Tiến độ xử lý của bàn rủi ro: chưa xác minh được" in body and "0 lượt xử lý" not in body
-    assert build_memo_context  # API path still counts real decisions (covered by test_memo_generation)
+    assert "Tiến độ xử lý của bàn rủi ro: chưa xác minh được dữ liệu xử lý của phiên." in body
+    assert "0 lượt xử lý" not in body and "trước khi" not in body  # no guessed timing
 
 
 def test_eod_memo_skips_policy_approved_after_session() -> None:
@@ -467,3 +466,88 @@ def test_eod_memo_skips_policy_approved_after_session() -> None:
         policy_as_of=date(2026, 12, 11), policy_approved_at="2026-12-11T18:30:00+00:00",  # 01:30 ICT on the 12th
     )
     assert res == {"status": "skipped", "skip_reason": "policy_after_as_of"} and repo.memos == []
+
+
+
+# -- dot review of PR #5, round 2: HIGH regressions ----------------------------------------------------
+def _rotate_policy_with_new_snapshot(repo: _InMemoryMemoRepo, account_id: str) -> None:
+    """A newer same-day snapshot under a new current policy, holding different accounts."""
+    new_pol = {**repo.policy_versions[0], "id": str(uuid.uuid4()), "version": 2}
+    repo.policy_versions.insert(0, new_pol)
+    repo.workspaces[str(repo.demo_ws_id)]["current_policy_id"] = new_pol["id"]
+    new_snap = {**repo.call_snapshots[0], "id": str(uuid.uuid4()), "policy_id": new_pol["id"],
+                "rows": [{**repo.call_snapshots[0]["rows"][0], "account_id": account_id}]}
+    repo.call_snapshots.insert(0, new_snap)
+
+
+def test_edit_pii_check_uses_the_memos_own_snapshot(memo_env) -> None:
+    client, repo = memo_env
+    original_acc = repo.call_snapshots[0]["rows"][0]["account_id"]
+    memo = _draft(client, repo).json()["memo"]
+    base = f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}"
+    _rotate_policy_with_new_snapshot(repo, "ACC-7777")  # the latest snapshot no longer holds the memo's account
+    leak = _sections(memo)
+    leak[3]["body"] += f"\n- Theo dõi riêng {original_acc}."
+    r = client.post(f"{base}/edit", json={"sections": leak, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422 and "account identifiers" in r.text
+
+    repo.call_snapshots[:] = [s for s in repo.call_snapshots if s["run_id"] != memo["run_id"] or s["policy_id"] != memo["policy_id"]]
+    r = client.post(f"{base}/edit", json={"sections": _sections(memo), "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "memo_snapshot_unverifiable"
+
+
+def test_draft_refuses_when_the_session_changes_while_reading(memo_env) -> None:
+    client, repo = memo_env
+    original_rpc = repo.rpc
+
+    def rpc(name: str, params: dict[str, Any]) -> Any:
+        res = original_rpc(name, params)
+        if name == "desk_read_calls" and params.get("p_limit") == 1:
+            res = {**res, "run_id": str(uuid.uuid4())}  # next EOD published between the two reads
+        return res
+
+    repo.rpc = rpc  # type: ignore[method-assign]
+    r = _draft(client, repo)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "session_changed"
+    assert not any(n == "desk_publish_memo" for n, _ in repo.rpc_log)
+
+
+@pytest.mark.parametrize("swapped", [
+    "0 tài khoản phải gọi ký quỹ, 1 tài khoản thuộc diện giải chấp",
+    "0 tài khoản phải gọi ký quỹ và 1 tài khoản thuộc diện giải chấp",
+    "số tài khoản thuộc diện giải chấp là 1; số tài khoản phải gọi ký quỹ là 0",
+])
+def test_edit_swap_is_caught_whatever_the_phrasing(memo_env, swapped: str) -> None:
+    client, repo = memo_env
+    memo = _draft(client, repo).json()["memo"]
+    base = f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}"
+    sections = _sections(memo)
+    calls = next(s for s in sections if s["id"] == "early_warning_calls")
+    calls["body"] = calls["body"].replace("1 tài khoản gọi ký quỹ, 0 tài khoản giải chấp", swapped)
+    r = client.post(f"{base}/edit", json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422, r.text
+
+    calls["body"] = calls["body"].replace(swapped, "1 tài khoản phải gọi ký quỹ, 0 tài khoản thuộc diện giải chấp")
+    ok = client.post(f"{base}/edit", json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert ok.status_code == 200, ok.text
+
+
+def test_edit_422_never_echoes_a_numeric_account_id(memo_env) -> None:
+    client, repo = memo_env
+    repo.call_snapshots[0]["rows"].append({**repo.call_snapshots[0]["rows"][0], "account_id": "908172"})
+    memo = _draft(client, repo).json()["memo"]
+    sections = _sections(memo)
+    sections[0]["body"] += "\n- Dự kiến 908172 tài khoản bị gọi ký quỹ."
+    r = client.post(f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}/edit",
+                    json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422 and "908172" not in r.text
+
+
+def test_review_checks_the_role_before_reading_anything(memo_env) -> None:
+    client, repo = memo_env
+    memo = _draft(client, repo).json()["memo"]
+    reads_before = len(repo.rpc_log)
+    r = client.post(f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}/review",
+                    json={"action": "reject", "reason": "không đạt", "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 403
+    assert len(repo.rpc_log) == reads_before

@@ -1274,11 +1274,36 @@ def _memo_conflict(message: str, code: str) -> HTTPException:
     return HTTPException(status_code=409, detail={"message": message, "code": code}, headers=_NO_STORE_HEADERS)
 
 
-def _memo_account_ids(repo: Any, workspace_id: UUID, as_of: Any) -> list[str]:
-    """Account identifiers of the memo session's call snapshot: the PII deny-list for human free text."""
-    snap_date = date.fromisoformat(str(as_of)[:10]) if as_of else None
-    _, rows = _load_call_snapshot_rows(repo, workspace_id, snap_date)
-    return sorted({str(r.get("account_id")).strip() for r in rows if str(r.get("account_id") or "").strip()})
+def _memo_account_ids(repo: Any, workspace_id: UUID, memo: dict[str, Any]) -> list[str]:
+    """Account identifiers of the memo's OWN immutable call snapshot (its as_of, run and policy).
+
+    The PII deny-list for human free text. A later snapshot of the same day (new policy or rerun)
+    is never substituted: if the memo's snapshot is not exactly one row, the request is refused.
+    """
+    try:
+        page = repo.page("call_snapshots", workspace_id, cursor=None, limit=2, filters={
+            "as_of": str(memo.get("as_of"))[:10], "run_id": memo.get("run_id"), "policy_id": memo.get("policy_id"),
+        })
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    items = page.get("items") or []
+    if len(items) != 1 or not isinstance(items[0].get("rows"), list):
+        raise _memo_conflict("The memo's call snapshot cannot be identified; text cannot be checked for "
+                             "account identifiers.", "memo_snapshot_unverifiable")
+    rows = items[0]["rows"]
+    return sorted({str(r.get("account_id")).strip() for r in rows
+                   if isinstance(r, dict) and str(r.get("account_id") or "").strip()})
+
+
+def _latest_call_meta(repo: Any, workspace_id: UUID) -> dict[str, Any]:
+    try:
+        page = repo.rpc("desk_read_calls", {"p_workspace_id": workspace_id, "p_as_of": None,
+                                            "p_cursor": None, "p_limit": 1})
+    except DeskRepositoryError as exc:
+        _raise_http(map_repository_error(exc))
+    if not isinstance(page, dict):
+        raise HTTPException(status_code=503, detail="Desk service unavailable", headers=_NO_STORE_HEADERS)
+    return {k: page.get(k) for k in ("as_of", "run_id", "policy_id", "snapshot_id", "status")}
 
 
 def _reject_account_ids_in_text(texts: Any, account_ids: list[str]) -> None:
@@ -1400,6 +1425,13 @@ def draft_memo(
         # newest first: once a page reaches decisions older than the memo date, stop reading
         stop=lambda row: str(row.get("created_at") or "")[:10] < as_of.isoformat(),
     )
+    # A run published while we read (EOD re-dates carried-over proposals in the same transaction as the
+    # new snapshot) would leave a partial proposal set: re-check the session before building anything.
+    after = _latest_call_meta(repo, workspace_id)
+    if after.get("status") != "ready" or any(
+        str(after.get(k)) != str(meta.get(k)) for k in ("as_of", "run_id", "policy_id", "snapshot_id")
+    ):
+        raise _memo_conflict("The session changed while the memo inputs were read; retry.", "session_changed")
     events, lists = _load_memo_feeds()
     try:
         ctx = build_memo_context(
@@ -1457,6 +1489,8 @@ def edit_memo(
     from risk.desk.memo import (
         FIXED_MEMO_SECTION_IDS,
         FIXED_MEMO_SECTION_TITLES,
+        _scrub_diagnostics,
+        _strip_valid_citation_markers,
         bound_measure_values_from_sections,
         validate_memo_output,
     )
@@ -1480,20 +1514,24 @@ def edit_memo(
         MemoSection(id=s.id.strip(), title=FIXED_MEMO_SECTION_TITLES[s.id.strip()], body=s.body.strip())
         for s in body.sections
     ]
-    # Every human text field is stored and served back: check all of them against the session's accounts.
-    _reject_account_ids_in_text([*(s.body for s in sections), body.edit_note],
-                                _memo_account_ids(repo, workspace_id, memo.get("as_of")))
-
     citations = [MemoCitation.model_validate(c) for c in (memo.get("citations") or [])]
-    # Figures stay bound to the measure (and exchange) the guarded stored memo stated them for.
+    # Every human text field is stored and served back: check all of them against the memo's own
+    # accounts. Verified [n] markers are not identifiers; the note is free text and checked as is.
+    account_ids = _memo_account_ids(repo, workspace_id, memo)
+    _reject_account_ids_in_text(
+        [*(_strip_valid_citation_markers(s.body, citations) for s in sections), body.edit_note], account_ids
+    )
+
+    # Figures stay bound to the measure (and exchange) the guarded stored memo stated them for,
+    # whatever the phrasing (strict clause check).
     stored_bindings = bound_measure_values_from_sections(memo.get("sections") or [], citations)
     validation = validate_memo_output(sections, memo.get("allowed_numbers") or [], citations,
-                                      bound_values=stored_bindings)
+                                      bound_values=stored_bindings, strict_bindings=True)
     if not validation.passed:
         raise HTTPException(status_code=422, detail={
             "message": "Edited memo is not grounded in the memo's facts and citations.",
-            "rejected_numbers": validation.rejected_numbers,
-            "citation_errors": validation.citation_errors,
+            "rejected_numbers": _scrub_diagnostics(validation.rejected_numbers, account_ids),
+            "citation_errors": _scrub_diagnostics(validation.citation_errors, account_ids),
             "missing_sections": validation.missing_sections,
         }, headers=_NO_STORE_HEADERS)
     prev_meta = memo.get("guard_meta") if isinstance(memo.get("guard_meta"), dict) else {}
@@ -1552,9 +1590,13 @@ def review_memo(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> JSONResponse:
     repo, actor, idem_uuid = _require_mutation_context(request, workspace_id, authorization, idempotency_key)
+    if actor.role != "checker":
+        # Role first (API contract: 403), before any read done only for the review.
+        raise HTTPException(status_code=403, detail="Reviewing a memo requires the checker role.",
+                            headers=_NO_STORE_HEADERS)
     if body.reason:
         memo = _load_memo_or_404(repo, workspace_id, memo_id)
-        _reject_account_ids_in_text([body.reason], _memo_account_ids(repo, workspace_id, memo.get("as_of")))
+        _reject_account_ids_in_text([body.reason], _memo_account_ids(repo, workspace_id, memo))
     cmd = TransitionCommand(
         kind=TransitionKind.REVIEW_MEMO,
         entity_id=memo_id,
