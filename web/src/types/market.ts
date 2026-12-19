@@ -7,6 +7,8 @@ export type FunctionCode =
   | 'DESK'
   | 'CALL'
   | 'AUDIT'
+  | 'MEMO'
+  | 'MLST'
   | 'BRF'
   | 'VAL'
   | 'PIPE'

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 const WS_GEN2_ID = '11111111-1111-4111-8111-111111111112';
@@ -65,6 +67,42 @@ interface MockServerState {
   createBatchPayloads: Array<{ decision_ids: string[]; base_policy_id: string; run_id: string }>;
   observedAuthHeaders: Array<{ path: string; auth: string }>;
   restTableRequests: string[];
+  memos: Array<Record<string, any>>;
+  memoRevisions: Array<Record<string, any>>;
+}
+
+const MEMO_SEED_ID = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
+const MEMO_CITATION = {
+  ref: 1,
+  chunk_id: 'qd87_2017_ubck:p1:Điều 5',
+  doc_id: 'qd87_2017_ubck',
+  citation: '87/QĐ-UBCK, Quy chế, Điều 5',
+  doc_title: 'Quy chế hướng dẫn giao dịch ký quỹ chứng khoán',
+  doc_number: '87/QĐ-UBCK',
+  url: 'https://example.test/qd87.pdf',
+  status_note: 'Hiệu lực từ 01/04/2017',
+  text: 'Tỷ lệ ký quỹ duy trì do công ty chứng khoán quy định nhưng không được thấp hơn 30%.',
+};
+
+function seedMemo(wsId: string, id: string, overrides: Record<string, unknown> = {}): Record<string, any> {
+  const sections = [
+    { id: 'market_overview', title: '1. Bối cảnh & Biến động so với phiên trước', body: '- Phiên ngày 2026-12-11 ghi nhận tổng 2 đề xuất.' },
+    { id: 'proposals_and_decisions', title: '2. Đề xuất danh mục ký quỹ & Quyết định bàn rủi ro', body: '- Phân bổ đề xuất: 1 mã loại bỏ, 1 mã hạ tỷ lệ.' },
+    { id: 'early_warning_calls', title: '3. Cảnh báo sớm tài khoản (Tổng hợp)', body: '- 1 tài khoản gọi ký quỹ, 0 tài khoản giải chấp.' },
+    { id: 'disclosures_and_watch', title: '4. Sự kiện công bố thông tin & Lưu ý giám sát', body: '- 2026-12-11 | LGC (HOSE): chậm công bố thông tin.' },
+    { id: 'regulatory_basis', title: '5. Cơ sở pháp lý & Trích dẫn quy định', body: '- Tỷ lệ ký quỹ duy trì tối thiểu [1].' },
+  ];
+  return {
+    workspace_id: wsId, id, as_of: '2026-12-11', run_id: RUN_ID, policy_id: POL_V1_ID, revision: 1,
+    status: 'draft', source_kind: 'deterministic_template', title: 'Bản tin rủi ro ký quỹ ngày 2026-12-11',
+    sections, rendered_markdown: sections.map((s) => `## ${s.title}\n\n${s.body}`).join('\n\n'),
+    citations: [MEMO_CITATION], allowed_numbers: ['2026', '12', '11', '2', '1', '0', '30'],
+    guard_meta: { source: 'deterministic_template', guard_passed: true, repaired: false, rejected_numbers: [],
+      citation_errors: [], missing_sections: [], mode_used: 'bm25' },
+    prompt_hash: 'e'.repeat(64), maker_id: null, checker_id: null, checker_reason: null,
+    created_at: '2026-12-11T09:00:00Z', updated_at: '2026-12-11T09:00:00Z', submitted_at: null, reviewed_at: null,
+    ...overrides,
+  };
 }
 
 function createInitialState(): MockServerState {
@@ -200,6 +238,8 @@ function createInitialState(): MockServerState {
     createBatchPayloads: [],
     observedAuthHeaders: [],
     restTableRequests: [],
+    memos: [seedMemo(WS_GEN2_ID, MEMO_SEED_ID)],
+    memoRevisions: [],
   };
 }
 
@@ -1073,6 +1113,75 @@ async function installDeskMocks(page: Page, state: MockServerState) {
       return;
     }
 
+    // ---- Phase 4 memo routes (mirror api/desk_routes.py role and revision rules) ----
+    const memoJson = async (status: number, body: unknown) =>
+      route.fulfill({ status, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' }, body: JSON.stringify(body) });
+    const addMemoRevision = (memo: Record<string, any>, role: string, note: string | null) =>
+      state.memoRevisions.push({
+        workspace_id: memo.workspace_id, id: `rev-${memo.id}-${memo.revision}`, memo_id: memo.id, revision: memo.revision,
+        editor_id: actor.user_id ?? 'system', editor_role: role, source_kind: memo.source_kind, sections: memo.sections,
+        rendered_markdown: memo.rendered_markdown, citations: memo.citations, guard_meta: memo.guard_meta,
+        edit_note: note, created_at: '2026-12-11T10:00:00Z',
+      });
+    if (subPath === '/memos' && method === 'GET') {
+      const items = state.memos.filter((m) => m.workspace_id === wsId).slice().reverse();
+      await memoJson(200, { items, next_cursor: null, limit: 50, workspace_id: wsId });
+      return;
+    }
+    if (subPath === '/memos/draft' && method === 'POST') {
+      if (actor.role === 'visitor') return void (await memoJson(403, { detail: 'Drafting a memo requires the maker or checker role.' }));
+      for (const m of state.memos) if (m.workspace_id === wsId && (m.status === 'draft' || m.status === 'rejected')) m.status = 'superseded';
+      const memo = seedMemo(wsId, `dddddddd-dddd-4ddd-8ddd-${String(state.memos.length + 1).padStart(12, '0')}`);
+      state.memos.push(memo);
+      addMemoRevision(memo, actor.role, null);
+      await memoJson(201, { workspace_id: wsId, memo_id: memo.id, memo, created: true, skipped: false, replayed: false, skip_reason: null });
+      return;
+    }
+    const memoMatch = subPath.match(/^\/memos\/([^/]+)(\/(edit|submit|review))?$/);
+    if (memoMatch) {
+      const memo = state.memos.find((m) => m.workspace_id === wsId && m.id === memoMatch[1]);
+      if (!memo) return void (await memoJson(404, { detail: 'Memo not found.' }));
+      const action = memoMatch[3];
+      if (!action && method === 'GET') {
+        await memoJson(200, { memo, revisions: state.memoRevisions.filter((r) => r.memo_id === memo.id) });
+        return;
+      }
+      const body = (req.postDataJSON() ?? {}) as Record<string, any>;
+      if (body.expected_revision !== memo.revision) {
+        return void (await memoJson(409, { detail: { message: 'Memo changed since it was loaded.', code: 'stale_revision' } }));
+      }
+      if (action === 'edit' || action === 'submit') {
+        if (actor.role !== 'maker') return void (await memoJson(403, { detail: 'Maker role required.' }));
+        if (memo.status !== 'draft' && memo.status !== 'rejected') return void (await memoJson(409, { detail: 'Memo is not editable.' }));
+        if (action === 'edit') {
+          memo.sections = memo.sections.map((s: Record<string, any>) => ({
+            ...s, body: (body.sections as Array<{ id: string; body: string }>).find((e) => e.id === s.id)?.body ?? s.body,
+          }));
+          memo.source_kind = 'maker_edit';
+          memo.guard_meta = { ...memo.guard_meta, source: 'maker_edit' };
+        } else {
+          memo.status = 'submitted';
+        }
+        memo.maker_id = actor.user_id;
+        memo.revision += 1;
+        addMemoRevision(memo, 'maker', action === 'edit' ? (body.edit_note ?? null) : null);
+        await memoJson(200, memo);
+        return;
+      }
+      if (action === 'review') {
+        if (actor.role !== 'checker') return void (await memoJson(403, { detail: 'Checker role required.' }));
+        if (memo.maker_id === actor.user_id) return void (await memoJson(403, { detail: 'Self-check prohibited.' }));
+        if (body.action === 'reject' && !String(body.reason ?? '').trim()) return void (await memoJson(422, { detail: 'Reason required.' }));
+        memo.status = body.action === 'approve' ? 'approved' : 'rejected';
+        memo.checker_id = actor.user_id;
+        memo.checker_reason = body.action === 'approve' ? null : body.reason;
+        memo.revision += 1;
+        addMemoRevision(memo, 'checker', null);
+        await memoJson(200, memo);
+        return;
+      }
+    }
+
     await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Unknown endpoint' }) });
   });
 }
@@ -1273,7 +1382,7 @@ test('desk_refresh_and_layout', async ({ page }) => {
   await proposalsPanel.getByRole('button', { name: /Refresh/i }).click();
   await expect(proposalsPanel.getByTestId('proposals-stale-badge')).toHaveCount(0);
 
-  // Unlock grid, drag a panel, verify vn_desk_layout_v1 persists after reload (and vn_risk_layout_v4 untouched)
+  // Unlock grid, drag a panel, verify vn_desk_layout_v2 persists after reload (and vn_risk_layout_v4 untouched)
   const riskLayoutBefore = await page.evaluate(() => localStorage.getItem('vn_risk_layout_v4'));
   await page.getByRole('button', { name: /Locked/i }).click();
   await expect(page.getByRole('button', { name: /Editing Grid/i })).toBeVisible();
@@ -1290,7 +1399,7 @@ test('desk_refresh_and_layout', async ({ page }) => {
     await page.mouse.up();
   }
 
-  const savedDeskLayout = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v1'));
+  const savedDeskLayout = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v2'));
   const savedRiskLayout = await page.evaluate(() => localStorage.getItem('vn_risk_layout_v4'));
   expect(savedDeskLayout).not.toBeNull();
   expect(savedDeskLayout).not.toBe(savedRiskLayout);
@@ -1299,7 +1408,7 @@ test('desk_refresh_and_layout', async ({ page }) => {
   await page.reload();
   await expect(page.locator('.topbar')).toBeVisible();
   await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
-  const persistedAfterReload = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v1'));
+  const persistedAfterReload = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v2'));
   expect(persistedAfterReload).toBe(savedDeskLayout);
 
   // Maximize panel -> single mounted dialog, Escape restores
@@ -1708,6 +1817,8 @@ test('desk_and_risk_reset_counters_are_isolated', async ({ page }) => {
       { i: 'proposals', x: 0, y: 0, w: 12, h: 10 },
       { i: 'calls', x: 0, y: 10, w: 8, h: 10 },
       { i: 'audit', x: 8, y: 10, w: 8, h: 10 },
+      { i: 'memo', x: 0, y: 20, w: 8, h: 12 },
+      { i: 'mlst', x: 8, y: 20, w: 8, h: 12 },
     ],
   });
 
@@ -1715,7 +1826,7 @@ test('desk_and_risk_reset_counters_are_isolated', async ({ page }) => {
     ({ riskVal, deskVal }) => {
       if (!window.localStorage.getItem('__test_seeded_layouts')) {
         window.localStorage.setItem('vn_risk_layout_v4', riskVal);
-        window.localStorage.setItem('vn_desk_layout_v1', deskVal);
+        window.localStorage.setItem('vn_desk_layout_v2', deskVal);
         window.localStorage.setItem('__test_seeded_layouts', '1');
       }
     },
@@ -1732,16 +1843,131 @@ test('desk_and_risk_reset_counters_are_isolated', async ({ page }) => {
 
   await page.locator('.sidebar button[title="Risk Desk [DESK]"]').click();
   await expect(page.locator('[data-panel-id="proposals"]')).toBeVisible();
-  const deskAfterRiskPreset = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v1'));
+  const deskAfterRiskPreset = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v2'));
   expect(deskAfterRiskPreset).toBe(customDeskLayout);
 
   // Now reset DESK grid — RISK saved layout MUST remain untouched when RISK next mounts
   await page.locator('.topbar button[title="Reset dashboard layout to default"]').click();
-  const deskAfterDeskReset = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v1'));
+  const deskAfterDeskReset = await page.evaluate(() => localStorage.getItem('vn_desk_layout_v2'));
   expect(deskAfterDeskReset).not.toBe(customDeskLayout);
 
   await page.locator('.sidebar button[title="Today\'s Risk [RISK]"]').click();
   await expect(page.locator('[data-panel-id="proposals"]')).toHaveCount(0);
   const riskAfterDeskReset = await page.evaluate(() => localStorage.getItem('vn_risk_layout_v4'));
   expect(riskAfterDeskReset).toBe(riskAfterPreset);
+});
+
+test('memo_draft_edit_citations_and_checker_approval', async ({ page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+
+  await page.keyboard.press('/');
+  await page.locator('.cmdk-input').fill('MEMO');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-panel-id="memo"]')).toHaveAttribute('data-focused-panel', 'true');
+  const memoPanel = page.locator('[data-panel-id="memo"]');
+
+  // Visitor: full read-only memo, citations inspectable, no mutation controls
+  await expect(memoPanel.getByTestId('memo-section-market_overview')).toContainText('2026-12-11');
+  await expect(memoPanel.getByTestId('memo-guard-badge')).toContainText(/guard passed/i);
+  for (const name of [/Tạo \/ Làm mới nháp/, /Chỉnh sửa/, /Trình duyệt/, /Phê duyệt/]) {
+    await expect(memoPanel.getByRole('button', { name })).toHaveCount(0);
+  }
+  await memoPanel.getByTestId('memo-cite-1').click();
+  await expect(memoPanel.getByTestId('memo-citation-card')).toContainText('87/QĐ-UBCK');
+  await expect(memoPanel.getByTestId('memo-citation-card')).toContainText('Hiệu lực từ 01/04/2017');
+
+  // Maker drafts, edits a Vietnamese section, and the unsaved text survives maximize/Escape
+  await page.getByRole('button', { name: /Sign In as Maker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/MAKER/i);
+  await memoPanel.getByRole('button', { name: /Tạo \/ Làm mới nháp/ }).click();
+  await expect(memoPanel.getByTestId('memo-status')).toHaveText('draft');
+  await memoPanel.getByRole('button', { name: /^Chỉnh sửa$/ }).click();
+  const editor = memoPanel.getByLabel(/Edit 4\. Sự kiện công bố thông tin/);
+  const edited = '- 2026-12-11 | LGC (HOSE): chậm công bố thông tin.\n- Ghi chú bàn rủi ro: theo dõi thanh khoản.';
+  await editor.fill(edited);
+  await page.locator('[data-panel-id="memo"] button[aria-label^="Maximize"]').click();
+  const dialog = page.locator('[role="dialog"]');
+  await expect(dialog.getByLabel(/Edit 4\. Sự kiện công bố thông tin/)).toHaveValue(edited);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(editor).toHaveValue(edited);
+  await memoPanel.getByRole('button', { name: /Lưu chỉnh sửa/ }).click();
+  await expect(memoPanel.getByTestId('memo-guard-badge')).toContainText(/Maker edit/);
+  await expect(memoPanel.getByTestId('memo-section-disclosures_and_watch')).toContainText('theo dõi thanh khoản');
+  await memoPanel.getByRole('button', { name: /Trình duyệt/ }).click();
+  await expect(memoPanel.getByTestId('memo-status')).toHaveText('submitted');
+  await expect(memoPanel.getByRole('button', { name: /Phê duyệt/ })).toHaveCount(0); // maker cannot approve
+
+  // Checker approves (reject needs a non-blank reason)
+  await page.getByRole('button', { name: /Sign Out/i }).click();
+  await page.getByRole('button', { name: /Sign In as Checker/i }).click();
+  await expect(page.locator('[data-testid="desk-role-badge"]')).toContainText(/CHECKER/i);
+  await expect(memoPanel.getByRole('button', { name: /^Từ chối$/ })).toBeDisabled();
+  await memoPanel.getByPlaceholder(/Lý do từ chối/).fill('   ');
+  await expect(memoPanel.getByRole('button', { name: /^Từ chối$/ })).toBeDisabled();
+  await memoPanel.getByRole('button', { name: /Phê duyệt/ }).click();
+  await expect(memoPanel.getByTestId('memo-status')).toHaveText('approved');
+  await expect(memoPanel.getByTestId('memo-timeline')).toContainText('checker');
+
+  // 409 workspace rotation clears the old selection cleanly
+  state.forceNextMutationRetired409 = true;
+  await memoPanel.getByRole('button', { name: /Tạo \/ Làm mới nháp/ }).click();
+  await expect(page.getByText(/rotated to generation 3/)).toBeVisible();
+  await expect(memoPanel).toContainText('No memo for this workspace yet.');
+});
+
+test('mlst_displays_phase2_metrics_and_top_scores', async ({ page }) => {
+  const state = createInitialState();
+  await installDeskMocks(page, state);
+  const bundle = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/dashboard_bundle.json'), 'utf-8'));
+  const mg = bundle.marginability;
+  test.skip(!mg, 'dashboard bundle has no marginability block');
+  const headline = mg.eval_summary.models.find((m: { model: string }) => m.model === 'selected_procedure');
+
+  await page.goto('/');
+  await expect(page.locator('.topbar')).toBeVisible();
+  await page.keyboard.press('/');
+  await page.locator('.cmdk-input').fill('MLST');
+  await page.keyboard.press('Enter');
+  const panel = page.locator('[data-panel-id="mlst"]');
+  await expect(panel).toHaveAttribute('data-focused-panel', 'true');
+
+  await expect(panel.getByTestId('mlst-kpi-prauc')).toHaveText(headline.macro_pr_auc.toFixed(3));
+  await expect(panel.getByTestId('mlst-kpi-pk')).toHaveText(`${(headline.macro_precision_at_k * 100).toFixed(1)}%`);
+  await expect(panel.getByTestId('mlst-exchange-HOSE')).toBeVisible();
+  await expect(panel.getByTestId('mlst-exchange-HNX')).toBeVisible();
+  await expect(panel.getByTestId('mlst-model-table').locator('tbody tr')).toHaveCount(mg.eval_summary.models.length);
+
+  const table = panel.getByTestId('mlst-scores-table');
+  await expect(table.locator('tbody tr')).toHaveCount(mg.scores_top.length);
+  const hnx = mg.scores_top.filter((r: { exchange: string }) => r.exchange === 'HNX');
+  await panel.getByRole('button', { name: 'HNX', exact: true }).click();
+  await expect(table.locator('tbody tr')).toHaveCount(hnx.length);
+
+  for (const theme of ['classic', 'dark']) {
+    if (theme === 'dark') {
+      await page.getByRole('button', { name: /Dark/i }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    }
+    const fvn = await panel.getByTestId('mlst-kpi-prauc').evaluate((el) => getComputedStyle(el).fontVariantNumeric);
+    expect(fvn).toContain('tabular-nums');
+  }
+
+  // Ticker click routes to SEC only for tickers SEC can show; others are plain text (no wrong-stock jump).
+  const universe = new Set(bundle.scorecard.map((r: { ticker: string }) => r.ticker));
+  await panel.getByRole('button', { name: 'ALL', exact: true }).click();
+  const outside = mg.scores_top.find((r: { ticker: string }) => !universe.has(r.ticker));
+  if (outside) {
+    await expect(table.getByRole('button', { name: outside.ticker, exact: true })).toHaveCount(0);
+    await expect(table.getByText(outside.ticker, { exact: true }).first()).toBeVisible();
+  }
+  const inside = mg.scores_top.find((r: { ticker: string }) => universe.has(r.ticker));
+  if (inside) {
+    await table.getByRole('button', { name: inside.ticker, exact: true }).click();
+    await expect(page.locator('.topbar')).toContainText('Security Analysis');
+    await expect(page.locator('main select').first()).toHaveValue(inside.ticker);
+  }
 });

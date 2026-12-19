@@ -6,6 +6,9 @@ import { DeskLogin } from '../components/DeskLogin';
 import { ProposalsPanel } from '../components/desk/ProposalsPanel';
 import { CallListPanel } from '../components/desk/CallListPanel';
 import { AuditPanel } from '../components/desk/AuditPanel';
+import { MemoPanel } from '../components/desk/MemoPanel';
+import { MlstPanel } from '../components/desk/MlstPanel';
+import type { MarginabilityBundle } from '../types/market';
 import type {
   DeskFunctionCode,
   DeskPanelId,
@@ -20,7 +23,9 @@ const DESK_GRID_COLS = { lg: 16, md: 10, sm: 6, xs: 4 };
 const DESK_GRID_MARGIN: [number, number] = [8, 8];
 const DESK_GRID_PADDING: [number, number] = [4, 4];
 
-export const DESK_LAYOUT_STORAGE_KEY = 'vn_desk_layout_v1';
+export const DESK_LAYOUT_STORAGE_KEY = 'vn_desk_layout_v2';
+/** Pre-MEMO/MLST layout key: ignored (it has no slots for the new panels) and removed on first save. */
+export const LEGACY_DESK_LAYOUT_STORAGE_KEY = 'vn_desk_layout_v1';
 
 // Module-scoped tracker matching TodayRiskView so view re-mounts do not clobber persisted layouts.
 let lastAppliedDeskResetSignal = 0;
@@ -30,35 +35,67 @@ export const DEFAULT_DESK_LAYOUTS: Layouts = {
     { i: 'proposals', x: 0, y: 0, w: 16, h: 12, minW: 6, minH: 6 },
     { i: 'calls', x: 0, y: 12, w: 9, h: 11, minW: 5, minH: 6 },
     { i: 'audit', x: 9, y: 12, w: 7, h: 11, minW: 5, minH: 6 },
+    { i: 'memo', x: 0, y: 23, w: 9, h: 14, minW: 5, minH: 6 },
+    { i: 'mlst', x: 9, y: 23, w: 7, h: 14, minW: 5, minH: 6 },
   ],
   md: [
     { i: 'proposals', x: 0, y: 0, w: 10, h: 12, minW: 5, minH: 6 },
     { i: 'calls', x: 0, y: 12, w: 10, h: 10, minW: 5, minH: 6 },
     { i: 'audit', x: 0, y: 22, w: 10, h: 10, minW: 5, minH: 6 },
+    { i: 'memo', x: 0, y: 32, w: 10, h: 14, minW: 5, minH: 6 },
+    { i: 'mlst', x: 0, y: 46, w: 10, h: 14, minW: 5, minH: 6 },
   ],
   sm: [
     { i: 'proposals', x: 0, y: 0, w: 6, h: 12, minW: 4, minH: 6 },
     { i: 'calls', x: 0, y: 12, w: 6, h: 10, minW: 4, minH: 6 },
     { i: 'audit', x: 0, y: 22, w: 6, h: 10, minW: 4, minH: 6 },
+    { i: 'memo', x: 0, y: 32, w: 6, h: 14, minW: 4, minH: 6 },
+    { i: 'mlst', x: 0, y: 46, w: 6, h: 14, minW: 4, minH: 6 },
   ],
   xs: [
     { i: 'proposals', x: 0, y: 0, w: 4, h: 12, minW: 4, minH: 6 },
     { i: 'calls', x: 0, y: 12, w: 4, h: 10, minW: 4, minH: 6 },
     { i: 'audit', x: 0, y: 22, w: 4, h: 10, minW: 4, minH: 6 },
+    { i: 'memo', x: 0, y: 32, w: 4, h: 14, minW: 4, minH: 6 },
+    { i: 'mlst', x: 0, y: 46, w: 4, h: 14, minW: 4, minH: 6 },
   ],
 };
+
+const DESK_PANEL_IDS = ['proposals', 'calls', 'audit', 'memo', 'mlst'];
+
+/** A saved layout is used only if every breakpoint it has places all five panels. */
+export function loadDeskLayouts(storage: Pick<Storage, 'getItem'> | null): Layouts {
+  try {
+    const saved = storage?.getItem(DESK_LAYOUT_STORAGE_KEY);
+    if (!saved) return DEFAULT_DESK_LAYOUTS;
+    const parsed = JSON.parse(saved) as Layouts;
+    const ok =
+      parsed &&
+      typeof parsed === 'object' &&
+      Object.values(parsed).every(
+        (items) => Array.isArray(items) && DESK_PANEL_IDS.every((id) => items.some((it) => it && it.i === id))
+      );
+    return ok ? parsed : DEFAULT_DESK_LAYOUTS;
+  } catch {
+    return DEFAULT_DESK_LAYOUTS;
+  }
+}
 
 function fnToPanelId(activePanel: DeskFunctionCode): DeskPanelId {
   if (activePanel === 'CALL') return 'calls';
   if (activePanel === 'AUDIT') return 'audit';
+  if (activePanel === 'MEMO') return 'memo';
+  if (activePanel === 'MLST') return 'mlst';
   return 'proposals';
 }
 
 export interface DeskWorkspaceViewProps {
-  activePanel: 'DESK' | 'CALL' | 'AUDIT';
+  activePanel: DeskFunctionCode;
   gridLocked: boolean;
   resetSignal: number;
   onSelectTicker: (ticker: string) => void;
+  marginability?: MarginabilityBundle | null;
+  secTickers?: ReadonlySet<string>;
 }
 
 export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
@@ -66,15 +103,15 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
   gridLocked,
   resetSignal,
   onSelectTicker,
+  marginability = null,
+  secTickers,
 }) => {
   const [layouts, setLayouts] = useState<Layouts>(() => {
     try {
-      const saved = localStorage.getItem(DESK_LAYOUT_STORAGE_KEY);
-      if (saved) return JSON.parse(saved) as Layouts;
+      return loadDeskLayouts(localStorage);
     } catch {
-      // ignore storage errors
+      return DEFAULT_DESK_LAYOUTS;
     }
-    return DEFAULT_DESK_LAYOUTS;
   });
 
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
@@ -147,6 +184,7 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
     setLayouts(allLayouts);
     try {
       localStorage.setItem(DESK_LAYOUT_STORAGE_KEY, JSON.stringify(allLayouts));
+      localStorage.removeItem(LEGACY_DESK_LAYOUT_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -320,6 +358,28 @@ export const DeskWorkspaceView: React.FC<DeskWorkspaceViewProps> = ({
           onPoliciesLoaded={handlePoliciesLoaded}
         />
       ),
+    },
+    {
+      id: 'memo',
+      code: 'MEMO',
+      title: 'MEMO · Daily Risk Memo (grounded, cited)',
+      meta: 'Deterministic template',
+      content: (
+        <MemoPanel
+          workspaceId={workspaceId}
+          session={session}
+          refreshToken={refreshToken}
+          onDataChanged={handleDataChanged}
+          onWorkspaceRetired={(activeId) => void handleWorkspaceRetired(activeId)}
+        />
+      ),
+    },
+    {
+      id: 'mlst',
+      code: 'MLST',
+      title: 'MLST · Marginability Model vs Baselines',
+      meta: marginability ? `As of ${marginability.as_of}` : 'Unavailable',
+      content: <MlstPanel marginability={marginability} onSelectTicker={onSelectTicker} secTickers={secTickers} />,
     },
   ];
 
