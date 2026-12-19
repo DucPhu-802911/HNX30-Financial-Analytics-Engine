@@ -1,13 +1,13 @@
 # RAG Retrieval Evaluation
 
 Labelled set: **35** Vietnamese/English questions about margin trading, price bands, trading rules, the Securities Law and the platform's own methodology (`data/rag/eval/questions.jsonl`). Relevance is labelled at article/section level.
-Index: **597** chunks, `gemini-embedding-001` (768d), corpus hash `c12cfdc630f652a4`.
+Index: **597** chunks, `gemini-embedding-001` (768d), corpus hash `1c4ce8a8f73af405`.
 
 | Retriever | Hit@1 | Hit@3 | Hit@5 | MRR@10 | p50 latency (ms) |
 |---|---:|---:|---:|---:|---:|
-| BM25 (syllable uni+bigrams, diacritic folding) | 62.9% | 71.4% | 74.3% | 0.681 | 1.4 |
-| Dense vector (Qdrant, cosine) | 88.6% | 100.0% | 100.0% | 0.938 | 4.3 |
-| Hybrid (Reciprocal Rank Fusion) | 68.6% | 80.0% | 88.6% | 0.767 | 4.3 |
+| BM25 (syllable uni+bigrams, diacritic folding) | 62.9% | 71.4% | 74.3% | 0.681 | 1.8 |
+| Dense vector (Qdrant, cosine) | 88.6% | 100.0% | 100.0% | 0.938 | 5.7 |
+| Hybrid (Reciprocal Rank Fusion) | 68.6% | 80.0% | 88.6% | 0.767 | 5.5 |
 
 Latency excludes the query-embedding API call (cached vectors); it measures local ranking only.
 

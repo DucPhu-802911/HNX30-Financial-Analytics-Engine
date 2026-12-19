@@ -34,6 +34,7 @@ _LETTER_ITEM = re.compile(r"^\s*[a-zđ]\)\s")
 _LEADIN_MAX = 500      # lead-ins up to this size fit the normal budget
 _LEADIN_EXTRA = 150    # longer lead-ins (e.g. TT96 Điều 33 khoản 1, ~1500 chars) may stretch the chunk by this much
 _LEADIN_MIN_ITEM = 250
+_LEADIN_HARD_EXTRA = 190  # absolute stretch for lead-in + one whole item (header included: <= MAX_CHARS + 200)
 _SECTION = re.compile(r"^\s*(\d{1,2})\.\s+(\S.*)$")
 _MD_HEADING = re.compile(r"^(#{1,3})\s+(.*)$")
 _PART_TITLE = re.compile(r"^\s*(QUY CHẾ|QUY ĐỊNH|ĐIỀU LỆ|PHỤ LỤC)\b")
@@ -90,6 +91,10 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
                 num = str(int(num)) if num and num.isdigit() else num
                 label = f"Phụ lục {num}" if num else "Phụ lục"
                 annexes.append((label, [line]))
+                if not pending_part:
+                    # If articles restart (Điều 1) inside this annex it is regulation text cited as
+                    # "<doc>, Phụ lục I, Điều 1"; a later upper-case title (QUY CHẾ ...) may refine it.
+                    pending_part = label
             else:
                 annexes.append(("Nơi nhận", [line]))  # distribution list: kept out of articles, not indexed
             in_annex = True
@@ -98,7 +103,7 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
             # A part title ("QUY CHẾ ...") inside an annex/distribution block announces a new body of
             # articles (e.g. a decision followed by the regulation it issues): remember it.
             pt = _PART_TITLE.match(line)
-            if pt and line.strip().upper() == line.strip() and pt.group(1) != "PHỤ LỤC" and pending_part in ("", "Phụ lục"):
+            if pt and line.strip().upper() == line.strip() and pt.group(1) != "PHỤ LỤC" and (pending_part == "" or pending_part.startswith("Phụ lục")):
                 pending_part = {"QUY CHẾ": "Quy chế", "QUY ĐỊNH": "Quy định", "ĐIỀU LỆ": "Điều lệ"}[pt.group(1)]
             am = _ARTICLE.match(line)
             if am and int(am.group(1)) == 1 and pending_part:
@@ -134,12 +139,13 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
             awaiting_chapter_title = not cm.group(2).strip()
             continue
         if awaiting_chapter_title:
-            awaiting_chapter_title = False
-            # "Chương II" with its title on the next line ("QUY ĐỊNH CHUNG"): the title belongs to the
-            # chapter, not to the end of the previous article.
-            if len(line) < 400 and line.strip().upper() == line.strip() and not _ARTICLE.match(line):
+            # "Chương II" with its title on the following line(s) ("QUY ĐỊNH CHUNG", possibly wrapped):
+            # consecutive upper-case lines belong to the chapter, not to the end of the previous article.
+            if len(line) < 400 and line.strip().upper() == line.strip() and not _ARTICLE.match(line) \
+                    and not _CHAPTER.match(line):
                 pending_chapter = f"{pending_chapter} {line.strip()}"
                 continue
+            awaiting_chapter_title = False
         if articles:
             articles[-1][4].append(line)
         else:
@@ -201,10 +207,17 @@ def _split_with_leadin(lines: List[str], budget: int) -> List[str]:
             items.append([line])
         else:
             items[-1].append(line)
+    # A lettered item is one obligation with its exceptions ("...; ngoại trừ ..."): keep it whole when
+    # lead-in + item still fit the hard cap, splitting only items that cannot fit at all.
+    hard_item = budget + _LEADIN_HARD_EXTRA - len(lead) - 1
     pieces: List[Tuple[str, str]] = []
     for item in items:
-        for piece in _split_long("\n".join(item).strip(), sub_budget):
-            pieces.append(("", piece))
+        text = "\n".join(item).strip()
+        if len(text) <= hard_item:
+            pieces.append(("", text))
+        else:
+            for piece in _split_long(text, hard_item):
+                pieces.append(("", piece))
     return [f"{lead}\n{packed}" for _, packed in _group(pieces, sub_budget)]
 
 

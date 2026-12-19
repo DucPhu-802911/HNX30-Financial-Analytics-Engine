@@ -516,3 +516,35 @@ def test_long_chapter_title_and_long_lead_in_are_kept() -> None:
     k1 = [c for c in tt96 if c.article == "Điều 33" and (c.clauses or "").startswith("khoản 1")]
     assert len(k1) >= 2 and all("50 triệu" in c.text for c in k1)
     assert max(len(c.text) for c in chunks) <= MAX_CHARS + 200
+
+
+def test_lettered_item_keeps_its_exception_together() -> None:
+    k1 = [c for c in build_chunks() if c.doc_id == "tt96_2020" and c.article == "Điều 33"
+          and (c.clauses or "").startswith("khoản 1")]
+    with_exc = [c for c in k1 if "ngoại trừ trường hợp" in c.text]
+    assert with_exc
+    for c in with_exc:
+        before = c.text.split("ngoại trừ trường hợp", 1)[0]
+        assert "chỉ được đăng ký, thực hiện giao dịch tiếp theo" in before, c.chunk_id
+
+
+def test_annex_with_restarting_articles_is_cited_as_annex_articles() -> None:
+    lines = ["Điều 1. Phạm vi", "Nội dung điều một của quyết định ban hành.",
+             "Điều 2. Hiệu lực", "Quyết định có hiệu lực kể từ ngày ký.",
+             "PHỤ LỤC I", "Điều 1. Đối tượng áp dụng", "Quy định áp dụng cho công ty chứng khoán thành viên.",
+             "Điều 2. Nguyên tắc", "Tuân thủ quy định pháp luật về chứng khoán."]
+    chunks = chunk_legal("demo", "1/QĐ-DEMO", "\n".join(lines), "1/QĐ-DEMO")
+    cites = [c.citation for c in chunks]
+    assert "1/QĐ-DEMO, Phụ lục I, Điều 1" in cites and "1/QĐ-DEMO, Phụ lục I, Điều 2" in cites
+    # A form annex without articles stays an annex chunk.
+    form = chunk_legal("demo2", "2/QĐ-DEMO", "\n".join(lines[:4] + ["Phụ lục II", "Mẫu báo cáo", "Tên công ty: ..."]),
+                       "2/QĐ-DEMO")
+    assert any(c.citation == "2/QĐ-DEMO, Phụ lục II" for c in form)
+
+
+def test_wrapped_chapter_title_lines_join_the_chapter() -> None:
+    q = [c for c in build_chunks() if c.doc_id == "qd352_2021_hose"]
+    art26 = [c for c in q if (c.article or "").endswith("Điều 26")]
+    art27 = [c for c in q if (c.article or "").endswith("Điều 27")]
+    assert art26 and not any("YẾT ĐỐI VỚI CÁC CHỨNG KHOÁN NIÊM YẾT" in c.text for c in art26)
+    assert art27 and all((c.chapter or "").endswith("HỦY BỎ NIÊM YẾT ĐỐI VỚI CÁC CHỨNG KHOÁN NIÊM YẾT") for c in art27)
