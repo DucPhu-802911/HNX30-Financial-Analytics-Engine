@@ -50,3 +50,24 @@ lifecycle:
   recovery_cron_utc: "23 * * * *"
   reset_workflow: desk_sandbox_reset.yml
   reset_cron_utc: "17 17 * * *"
+
+memo:
+  # Phase 4 AI daily risk memo generation, retrieval, and grounding guard settings.
+  language: "vi"
+  max_proposals_in_prompt: 15
+  max_disclosures_in_prompt: 15
+  max_reg_passages: 6
+  rag_mode: "hybrid"
+  llm_temperature: 0.1
+  llm_max_output_tokens: 1800
+  llm_timeout_seconds: 15.0
+  llm_total_budget_seconds: 35.0
+  # Gemini drafting is experimental (free-text validation cannot prove every paraphrase yet);
+  # the deterministic template is the default memo.
+  llm_enabled: false
+  fixed_section_ids:
+    - market_overview
+    - proposals_and_decisions
+    - early_warning_calls
+    - disclosures_and_watch
+    - regulatory_basis
