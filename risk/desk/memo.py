@@ -57,7 +57,11 @@ from risk.desk.contracts import (
     ProposalDraft,
     today_vn,
 )
-from risk.desk.proposals import load_desk_workflow_config, official_ineligibility_details_at
+from risk.desk.proposals import (
+    _official_list_coverage_at,
+    load_desk_workflow_config,
+    official_ineligibility_details_at,
+)
 
 # ---------------------------------------------------------------------------
 # Fixed Vietnamese memo structure & config defaults
@@ -123,7 +127,7 @@ def _norm_exchange(value: Any) -> str:
     identifier) becomes ``UNKNOWN`` so it can never reach the prompt as a "structured" field."""
     raw = unicodedata.normalize("NFKC", str(value or "")).strip().upper()
     raw = _EXCHANGE_ALIASES.get(raw, raw)
-    return raw if raw in _VALID_EXCHANGES else "UNKNOWN"
+    return raw if raw in _VALID_EXCHANGES else "UNKNOWN"  # "UNKNOWN" is its own validator scope
 
 
 # Reason codes emitted by risk.desk.proposals._make_regulatory_reason for official non-marginable lists.
@@ -779,6 +783,7 @@ def _summarize_proposals_and_decisions(
     as_of: date,
     max_proposals: int,
     prev_session_date: date | None = None,
+    prev_proposals_as_of: date | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], set[str]]:
     cur_rows, cur_proposal_ids = _normalize_proposal_rows(
         proposals,
@@ -855,7 +860,14 @@ def _summarize_proposals_and_decisions(
                 strict_before=as_of,
             )
             prev_dates = {_to_date(_row_to_dict(r)["as_of"]) for r in prev_proposals}
-            if prev_rows and prev_dates != {expected_prev}:
+            if prev_proposals_as_of is not None:
+                prev_dates.add(_to_date(prev_proposals_as_of))
+            if not prev_dates:
+                # An empty snapshot carries no date: "nothing proposed yesterday" is only known when the
+                # caller states which session it belongs to (prev_proposals_as_of).
+                prev_unavailable_reason = "previous snapshot is empty and has no explicit session date"
+                prev_rows = None
+            elif prev_dates != {expected_prev}:
                 prev_unavailable_reason = (
                     f"previous snapshot dated {sorted(d.isoformat() for d in prev_dates)} is not the expected "
                     f"previous trading session {expected_prev.isoformat()}"
@@ -1079,6 +1091,7 @@ def _aggregate_call_rows(
             "margin_call_count": b["margin_call_count"],
             "force_sell_count": b["force_sell_count"],
             "shortfall_bn_vnd": round(b["shortfall_vnd"] / 1_000_000_000, 4),
+            "shortfall_vnd": int(b["shortfall_vnd"]),
         }
         for ex, b in sorted(by_exchange.items())
     }
@@ -1208,6 +1221,9 @@ def _summarize_official_lists(
     official_lists: pd.DataFrame | None,
     as_of: date,
     max_items: int,
+    *,
+    prev_day: date | None = None,
+    required_exchanges: Iterable[str] = ("HOSE", "HNX"),
 ) -> tuple[dict[str, Any], set[str]]:
     """Summarize causal official non-marginable lists strictly from effective membership at ``as_of``."""
     trigger_reasons: set[str] = set()
@@ -1227,21 +1243,31 @@ def _summarize_official_lists(
             "reason_code_counts": {},
         }, trigger_reasons
 
+    # A count is only meaningful for exchanges with a cited full-list baseline at as_of; additions
+    # alone (or no rows) are a data gap, reported as such rather than as "0 names".
+    covered = {_norm_exchange(x) for x in _official_list_coverage_at(official_lists, as_of)}
+    missing_coverage = sorted({_norm_exchange(x) for x in required_exchanges} - covered)
+    coverage_facts = {
+        "covered_exchanges": sorted(covered),
+        "missing_coverage_exchanges": missing_coverage,
+        "coverage_complete": not missing_coverage,
+    }
     if official_lists.empty:
         return {
             "available": True,
-            "data_status": "available",
+            "data_status": "available" if not missing_coverage else "partial",
             "official_ineligible_count": 0,
             "by_exchange": {},
             "delta_official_ineligible_count": 0,
             "newly_added_tickers": [],
             "newly_removed_tickers": [],
             "reason_code_counts": {},
+            **coverage_facts,
         }, trigger_reasons
 
-    # Strict point-in-time effective membership at as_of and as_of - 1 day.
+    # Strict point-in-time effective membership at as_of and at the previous trading session.
     cur_details = official_ineligibility_details_at(official_lists, as_of)
-    prev_details = official_ineligibility_details_at(official_lists, as_of - timedelta(days=1))
+    prev_details = official_ineligibility_details_at(official_lists, prev_day or _previous_weekday(as_of))
 
     cur_tickers = {tk for _, tk in cur_details}
     prev_tickers = {tk for _, tk in prev_details}
@@ -1275,7 +1301,8 @@ def _summarize_official_lists(
     newly_removed = sorted(prev_tickers - cur_tickers)[:max_items]
     return {
         "available": True,
-        "data_status": "available",
+        "data_status": "available" if not missing_coverage else "partial",
+        **coverage_facts,
         "official_ineligible_count": len(cur_tickers),
         "by_exchange": {k: by_exchange[k] for k in sorted(by_exchange)},
         "delta_official_ineligible_count": len(cur_tickers) - len(prev_tickers),
@@ -1634,6 +1661,7 @@ def build_memo_context(
     desk_cfg: Mapping[str, Any] | None = None,
     rag_mode: str | None = None,
     prev_session_date: date | None = None,
+    prev_proposals_as_of: date | None = None,
     call_rows_as_of: date | None = None,
     prev_call_rows_as_of: date | None = None,
 ) -> MemoContext:
@@ -1665,9 +1693,17 @@ def build_memo_context(
         as_of_d,
         max_proposals,
         prev_session_date=_to_date(prev_session_date) if prev_session_date is not None else None,
+        prev_proposals_as_of=_to_date(prev_proposals_as_of) if prev_proposals_as_of is not None else None,
     )
+    required_exchanges = {"HOSE", "HNX"} | {
+        ex for ex in proposals_summary.get("by_exchange", {}) if ex in _VALID_EXCHANGES
+    }
     official_summary, list_triggers = _summarize_official_lists(
-        official_lists, as_of_d, max_proposals
+        official_lists,
+        as_of_d,
+        max_proposals,
+        prev_day=_to_date(prev_session_date) if prev_session_date is not None else _previous_weekday(as_of_d),
+        required_exchanges=required_exchanges,
     )
     disclosures_summary, disc_triggers = _summarize_disclosures(
         disclosures,
@@ -1788,7 +1824,7 @@ _BOUND_NUM_AFTER_RE = re.compile(
 _BOUND_DIR_RE = re.compile(rf"{_DIR}{_ADV}\s+{_NUM}(\s*%)?", re.IGNORECASE | re.UNICODE)
 # A clause ends at ";", "(", a comma or full stop that is not a decimal/thousands separator.
 _CLAUSE_END_RE = re.compile(r";|\(|\)|,(?!\d)|\.(?!\d)")
-_EXCHANGE_MENTION_RE = re.compile(r"(?<![A-Za-z])(HOSE|HSX|HNX|UPCOM)(?![A-Za-z])", re.IGNORECASE)
+_EXCHANGE_MENTION_RE = re.compile(r"(?<![A-Za-z])(HOSE|HSX|HNX|UPCOM|UNKNOWN)(?![A-Za-z])", re.IGNORECASE)
 
 
 def collect_bound_measure_values(facts: Any) -> dict[str, set[float]]:
@@ -2247,7 +2283,12 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
         s1_lines.append(
             f"- Dữ liệu danh sách hạn chế giao dịch ký quỹ của Sở chưa được cung cấp cho phiên {ctx.as_of.isoformat()} (thiếu nguồn dữ liệu)."
         )
-    elif (official.get("official_ineligible_count") or 0) > 0:
+    if official.get("available", True) and official.get("missing_coverage_exchanges"):
+        s1_lines.append(
+            "- Thiếu dữ liệu danh sách đầy đủ của Sở (chưa có danh sách gốc có nguồn) cho sàn: "
+            f"{', '.join(official['missing_coverage_exchanges'])}; số mã hạn chế của các sàn này chưa xác định."
+        )
+    if official.get("available", True) and (official.get("official_ineligible_count") or 0) > 0:
         ex_parts = [f"{ex}: {cnt}" for ex, cnt in official["by_exchange"].items()]
         ex_note = f" ({', '.join(ex_parts)})" if ex_parts else ""
         if elig_ref is not None:
@@ -2335,7 +2376,7 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
             # Never put a count right after an account cue ("tài khoản:"): a count equal to a numeric
             # account ID would then read as that ID (and the leak check would rightly reject it).
             f"- Tổng hợp danh mục gồm {calls['total_accounts']} tài khoản, trong đó "
-            f"{calls['margin_call_count']} tài khoản gọi ký quỹ, "
+            f"{calls['margin_call_count']} tài khoản gọi ký quỹ (hiện tại hoặc dưới kịch bản căng thẳng), "
             f"{calls['force_sell_count']} tài khoản giải chấp, "
             f"{calls['newly_crossing_count']} tài khoản mới vượt ngưỡng, "
             f"{calls['data_missing_count']} tài khoản thiếu dữ liệu định giá."
@@ -2346,7 +2387,8 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
     ]
     if calls.get("by_exchange"):
         ex_bits = [
-            f"{ex}: {b['margin_call_count']} gọi ký quỹ, {b['force_sell_count']} giải chấp ({_fmt_bn(b['shortfall_bn_vnd'])} tỷ VND)"
+            f"{ex}: {b['margin_call_count']} gọi ký quỹ, {b['force_sell_count']} giải chấp "
+            f"({_fmt_shortfall_total({'total_shortfall_vnd': b['shortfall_vnd'], 'total_shortfall_bn_vnd': b['shortfall_bn_vnd']})})"
             for ex, b in calls["by_exchange"].items()
         ]
         s3_lines.append("- Phân bổ theo sàn: " + "; ".join(ex_bits) + ".")
@@ -2388,6 +2430,11 @@ def build_deterministic_memo(ctx: MemoContext) -> MemoGenerationResult:
             f"- Dữ liệu danh sách hạn chế ký quỹ của Sở chưa được cung cấp cho phiên {ctx.as_of.isoformat()}."
         )
     else:
+        if official.get("missing_coverage_exchanges"):
+            s4_lines.append(
+                "- Lưu ý giám sát: chưa thể xác nhận thay đổi danh sách hạn chế ký quỹ của sàn "
+                f"{', '.join(official['missing_coverage_exchanges'])} do thiếu dữ liệu danh sách gốc."
+            )
         if official.get("newly_added_tickers"):
             tickers_str = ", ".join(official["newly_added_tickers"][:10])
             if elig_ref is not None:
@@ -2571,7 +2618,8 @@ def generate_daily_memo(
     if not ctx.citations:
         return build_deterministic_memo(ctx)
 
-    llm_on = bool(ctx.memo_cfg.get("llm_enabled", False)) if use_llm is None else bool(use_llm)
+    # Strict flag parse: a string like "false" must not enable the experimental path; invalid -> off.
+    llm_on = bool(_parse_bool_flag(ctx.memo_cfg.get("llm_enabled", False))) if use_llm is None else bool(use_llm)
     if not llm_on:
         return build_deterministic_memo(ctx)
 
