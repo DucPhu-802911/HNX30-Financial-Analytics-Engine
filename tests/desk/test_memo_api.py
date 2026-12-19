@@ -349,3 +349,121 @@ def test_daily_memo_step_publishes_deterministic_memo_and_respects_edits() -> No
     other_run = dict(kwargs, run_id=uuid.uuid4())
     protected = publish_daily_memo(repo=repo, **other_run)
     assert protected["status"] == "skipped" and protected["skip_reason"] == "existing_demo_memo_protected"
+
+
+# -- dot review of PR #5: HIGH regressions -------------------------------------------------------------
+def _sections(memo: dict[str, Any]) -> list[dict[str, str]]:
+    return [{"id": s["id"], "body": s["body"]} for s in memo["sections"]]
+
+
+def test_edit_and_review_text_reject_session_account_ids(memo_env) -> None:
+    """Prose, edit_note and reject reason are stored and served: none may carry an account id of the book."""
+    client, repo = memo_env
+    acc = repo.call_snapshots[0]["rows"][0]["account_id"]
+    assert not acc.startswith("ACC_")  # the hyphenated fixture id is not caught by the generic ACC_ pattern
+    memo = _draft(client, repo).json()["memo"]
+    base = f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}"
+
+    in_prose = _sections(memo)
+    in_prose[3]["body"] += f"\n- Theo dõi riêng {acc}."
+    r = client.post(f"{base}/edit", json={"sections": in_prose, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422 and "account identifiers" in r.text
+
+    r = client.post(f"{base}/edit", json={"sections": _sections(memo), "edit_note": f"kiểm tra {acc}",
+                                          "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422 and "account identifiers" in r.text
+    assert not any(n == "desk_memo_transition" for n, _ in repo.rpc_log)  # refused before any write
+
+    sub = client.post(f"{base}/submit", json={"expected_revision": 1}, headers=_h("maker-token"))
+    rev = sub.json()["revision"]
+    r = client.post(f"{base}/review", json={"action": "reject", "reason": f"sai số của {acc}", "expected_revision": rev},
+                    headers=_h("checker-token"))
+    assert r.status_code == 422 and acc not in r.text
+    assert repo.memos[0]["status"] == "submitted"
+
+
+def test_edit_cannot_swap_figures_between_measures(memo_env) -> None:
+    """Both figures are grounded numbers; swapping them between margin calls and force sells must fail."""
+    client, repo = memo_env
+    memo = _draft(client, repo).json()["memo"]
+    base = f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}"
+    sections = _sections(memo)
+    calls = next(s for s in sections if s["id"] == "early_warning_calls")
+    original = "1 tài khoản gọi ký quỹ, 0 tài khoản giải chấp"
+    assert original in calls["body"]
+    calls["body"] = calls["body"].replace(original, "0 tài khoản gọi ký quỹ, 1 tài khoản giải chấp")
+    r = client.post(f"{base}/edit", json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422, r.text
+    assert any("margin_call_count" in x or "force_sell_count" in x for x in r.json()["detail"]["rejected_numbers"])
+
+    # Rewording while keeping each figure on its own measure is still allowed.
+    calls["body"] = calls["body"].replace("0 tài khoản gọi ký quỹ, 1 tài khoản giải chấp",
+                                          "có 1 tài khoản gọi ký quỹ và 0 tài khoản giải chấp")
+    ok = client.post(f"{base}/edit", json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert ok.status_code == 200, ok.text
+
+
+def test_whitespace_only_section_is_a_422_not_a_503(memo_env) -> None:
+    client, repo = memo_env
+    memo = _draft(client, repo).json()["memo"]
+    sections = _sections(memo)
+    sections[2]["body"] = "   \n  "
+    r = client.post(f"/api/desk/workspaces/{repo.demo_ws_id}/memos/{memo['id']}/edit",
+                    json={"sections": sections, "expected_revision": 1}, headers=_h("maker-token"))
+    assert r.status_code == 422
+
+
+def test_draft_refuses_sessions_it_cannot_reconstruct(memo_env) -> None:
+    client, repo = memo_env
+    ws = repo.demo_ws_id
+    r = client.post(f"/api/desk/workspaces/{ws}/memos/draft", json={"as_of": "2026-12-10"}, headers=_h("maker-token"))
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "historical_session_unverifiable"
+
+    repo.proposals[0] = {**repo.proposals[0], "run_id": str(uuid.uuid4())}  # carried over from another run
+    r = _draft(client, repo)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "proposal_run_mismatch"
+    assert not any(n == "desk_publish_memo" for n, _ in repo.rpc_log)
+
+
+@pytest.mark.parametrize("field,value", [("approved_at", "2026-12-12T01:00:00+00:00"), ("as_of", "2026-12-12")])
+def test_draft_refuses_policy_after_memo_date_before_building(memo_env, monkeypatch, field, value) -> None:
+    client, repo = memo_env
+    repo.policy_versions[0][field] = value
+    built: list[Any] = []
+    import risk.desk.memo as memo_mod
+
+    monkeypatch.setattr(memo_mod, "build_memo_context", lambda *a, **k: built.append(1))
+    r = _draft(client, repo)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "policy_after_as_of"
+    assert built == []
+
+
+def test_eod_memo_reports_decisions_as_unverified_not_zero() -> None:
+    from risk.desk.memo import build_memo_context
+    from scripts.build_desk_state import publish_daily_memo
+
+    repo = _InMemoryMemoRepo()
+    snap = repo.call_snapshots[0]
+    res = publish_daily_memo(
+        repo=repo, workspace_id=repo.demo_ws_id, as_of=date(2026, 12, 11), run_id=repo.run_id,
+        policy_id=repo.pol_v1_id, proposals=repo.proposals, call_rows=snap["rows"], lists=None, events=None,
+        retriever=HybridRetriever(load_index(), embed_query=None),
+    )
+    assert res["status"] == "published"
+    body = next(s["body"] for s in repo.memos[0]["sections"] if s["id"] == "proposals_and_decisions")
+    assert "Tiến độ xử lý của bàn rủi ro: chưa xác minh được" in body and "0 lượt xử lý" not in body
+    assert build_memo_context  # API path still counts real decisions (covered by test_memo_generation)
+
+
+def test_eod_memo_skips_policy_approved_after_session() -> None:
+    from scripts.build_desk_state import publish_daily_memo
+
+    repo = _InMemoryMemoRepo()
+    snap = repo.call_snapshots[0]
+    res = publish_daily_memo(
+        repo=repo, workspace_id=repo.demo_ws_id, as_of=date(2026, 12, 11), run_id=repo.run_id,
+        policy_id=repo.pol_v1_id, proposals=repo.proposals, call_rows=snap["rows"], lists=None, events=None,
+        retriever=HybridRetriever(load_index(), embed_query=None),
+        policy_as_of=date(2026, 12, 11), policy_approved_at="2026-12-11T18:30:00+00:00",  # 01:30 ICT on the 12th
+    )
+    assert res == {"status": "skipped", "skip_reason": "policy_after_as_of"} and repo.memos == []
