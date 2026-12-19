@@ -548,3 +548,30 @@ def test_wrapped_chapter_title_lines_join_the_chapter() -> None:
     art27 = [c for c in q if (c.article or "").endswith("Điều 27")]
     assert art26 and not any("YẾT ĐỐI VỚI CÁC CHỨNG KHOÁN NIÊM YẾT" in c.text for c in art26)
     assert art27 and all((c.chapter or "").endswith("HỦY BỎ NIÊM YẾT ĐỐI VỚI CÁC CHỨNG KHOÁN NIÊM YẾT") for c in art27)
+
+
+def test_wrapped_annex_reference_is_not_an_annex_heading() -> None:
+    lines = ["Điều 1. Phạm vi", "Doanh nghiệp lập báo cáo theo mẫu tại",
+             "Phụ lục I ban hành kèm theo Thông tư này.",
+             "Điều 2. Đối tượng", "Công ty chứng khoán thành viên.", "Điều 3. Hiệu lực", "Thông tư có hiệu lực."]
+    cites = [c.citation for c in chunk_legal("w", "9/TT-DEMO", "\n".join(lines), "9/TT-DEMO")]
+    assert "9/TT-DEMO, Điều 2" in cites and "9/TT-DEMO, Điều 3" in cites
+    assert not any("Phụ lục" in c for c in cites)
+
+
+def test_consecutive_form_and_article_annexes_get_their_own_labels() -> None:
+    lines = ["Điều 1. Phạm vi", "Nội dung quyết định ban hành.", "Điều 2. Hiệu lực", "Có hiệu lực kể từ ngày ký.",
+             "Phụ lục I", "Mẫu báo cáo", "Tên công ty: ...",
+             "PHỤ LỤC II", "Điều 1. Đối tượng áp dụng", "Công ty chứng khoán thành viên của Sở."]
+    cites = [c.citation for c in chunk_legal("d", "3/QĐ-DEMO", "\n".join(lines), "3/QĐ-DEMO")]
+    assert "3/QĐ-DEMO, Phụ lục I" in cites
+    assert "3/QĐ-DEMO, Phụ lục II, Điều 1" in cites and "3/QĐ-DEMO, Phụ lục I, Điều 1" not in cites
+
+
+def test_attached_regulation_keeps_its_first_chapter_after_distribution_block() -> None:
+    chunks = build_chunks()
+    for doc in ("qd87_2017_ubck", "qd352_2021_hose"):
+        first = [c for c in chunks if c.doc_id == doc and re.match(rf"{doc}:p1:Điều 1(?::|$)", c.chunk_id)]
+        assert first and all((c.chapter or "").startswith("Chương I QUY ĐỊNH CHUNG") for c in first), doc
+    tt121 = [c for c in chunks if c.doc_id == "tt121_2020" and c.article == "Điều 26"]
+    assert tt121 and tt121[0].chapter.startswith("Chương IV QUY ĐỊNH VỀ TÀI CHÍNH")

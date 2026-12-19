@@ -28,7 +28,7 @@ _SUB_CLAUSE = re.compile(r'^\s*[“"]?\s*(\d{1,2})\.\s+\S')
 # "Phụ lục số 1 : Mẫu ..." / "Phụ lục số 2. Mẫu ..." are annex headings; "Phụ lục số 01 của Quy chế này."
 # (a wrapped in-text reference) is not, so the numbered form needs ":"/"." or end of line after it.
 _ANNEX_NUMBERED = r"Phụ lục\s+số\s+\d+\s*(?:[:.]|$)"
-_ANNEX_START = re.compile(rf"^\s*(?:Nơi nhận:|{_ANNEX_NUMBERED}|Phụ lục\s+[IVXLCDM\d]+\b(?!\s+của)|PHỤ LỤC\b)")
+_ANNEX_START = re.compile(rf"^\s*(?:Nơi nhận:|{_ANNEX_NUMBERED}|Phụ lục\s+[IVXLCDM\d]+\s*(?:[:.\-–]|$)|PHỤ LỤC\b)")
 _ANNEX_LABEL = re.compile(r"^\s*(?:Phụ lục|PHỤ LỤC)\s*(?:số\s+)?([IVXLCDM]+|\d+)?\b")
 _LETTER_ITEM = re.compile(r"^\s*[a-zđ]\)\s")
 _LEADIN_MAX = 500      # lead-ins up to this size fit the normal budget
@@ -91,20 +91,38 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
                 num = str(int(num)) if num and num.isdigit() else num
                 label = f"Phụ lục {num}" if num else "Phụ lục"
                 annexes.append((label, [line]))
-                if not pending_part:
+                if not pending_part or pending_part.startswith("Phụ lục"):
                     # If articles restart (Điều 1) inside this annex it is regulation text cited as
-                    # "<doc>, Phụ lục I, Điều 1"; a later upper-case title (QUY CHẾ ...) may refine it.
+                    # "<doc>, Phụ lục II, Điều 1"; each new annex heading replaces the previous annex
+                    # label, and a later upper-case title (QUY CHẾ ...) may refine it.
                     pending_part = label
+                    pending_chapter = ""
             else:
                 annexes.append(("Nơi nhận", [line]))  # distribution list: kept out of articles, not indexed
             in_annex = True
             continue
         if in_annex:
+            # Once an attached regulation has begun (part title seen), its chapter headings are
+            # structure, not annex text: keep them for the restarted articles.
+            if pending_part and not pending_part.startswith("Phụ lục"):
+                cm_a = _CHAPTER.match(line)
+                if cm_a and len(line) < 160:
+                    pending_chapter = " ".join(p for p in (cm_a.group(1).strip(), cm_a.group(2).strip()) if p)
+                    awaiting_chapter_title = not cm_a.group(2).strip()
+                    annexes[-1][1].append(line)
+                    continue
+                if awaiting_chapter_title and len(line) < 400 and line.strip().upper() == line.strip() \
+                        and not _ARTICLE.match(line):
+                    pending_chapter = f"{pending_chapter} {line.strip()}"
+                    annexes[-1][1].append(line)
+                    continue
+                awaiting_chapter_title = False
             # A part title ("QUY CHẾ ...") inside an annex/distribution block announces a new body of
             # articles (e.g. a decision followed by the regulation it issues): remember it.
             pt = _PART_TITLE.match(line)
             if pt and line.strip().upper() == line.strip() and pt.group(1) != "PHỤ LỤC" and (pending_part == "" or pending_part.startswith("Phụ lục")):
                 pending_part = {"QUY CHẾ": "Quy chế", "QUY ĐỊNH": "Quy định", "ĐIỀU LỆ": "Điều lệ"}[pt.group(1)]
+                pending_chapter = ""
             am = _ARTICLE.match(line)
             if am and int(am.group(1)) == 1 and pending_part:
                 # Articles restart inside a PHỤ LỤC part: it is regulation text, not a form annex.
@@ -122,7 +140,7 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
                 if all(a[5] == 0 and not a[6] for a in articles):
                     articles[:] = [a[:6] + ("Quyết định",) for a in articles]
                 part, part_label, pending_part = part + 1, pending_part, ""
-                chapter = pending_chapter = ""
+                chapter = ""  # pending_chapter holds a chapter declared after the part title, if any
             if restart or no == last_no + 1 or (last_no == 0 and no == 1) or (m.group(2) and no == last_no):
                 last_no = no
                 chapter = pending_chapter or chapter
@@ -130,9 +148,12 @@ def _split_articles(lines: Sequence[str]) -> Tuple[List[str], List[Article], Lis
                 continue
         # Keep the FIRST title after the last article ("QUY CHẾ ..."), not a later chapter title
         # such as "QUY ĐỊNH CHUNG".
-        if articles and not pending_part and _PART_TITLE.match(line) and line.strip().upper() == line.strip():
+        # (A title line right after "Chương N" is the chapter's title, never a new part.)
+        if articles and not pending_part and not awaiting_chapter_title and _PART_TITLE.match(line) \
+                and line.strip().upper() == line.strip():
             pending_part = {"QUY CHẾ": "Quy chế", "QUY ĐỊNH": "Quy định", "ĐIỀU LỆ": "Điều lệ",
                             "PHỤ LỤC": "Phụ lục"}[_PART_TITLE.match(line).group(1)]
+            pending_chapter = ""
         cm = _CHAPTER.match(line)
         if cm and len(line) < 160:
             pending_chapter = " ".join(p for p in (cm.group(1).strip(), cm.group(2).strip()) if p)
