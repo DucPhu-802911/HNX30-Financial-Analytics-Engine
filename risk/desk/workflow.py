@@ -16,6 +16,8 @@ from uuid import UUID, uuid4
 
 from risk.desk.contracts import (
     DeskActor,
+    MemoGuardMeta,
+    MemoSection,
     TransitionCommand,
     TransitionKind,
     TransitionResult,
@@ -126,6 +128,13 @@ def _validate_command_locally(actor: DeskActor, command: TransitionCommand) -> d
         raise DeskForbiddenError("Read-only visitor cannot perform workflow mutations")
 
     if command.kind in {
+        TransitionKind.EDIT_MEMO,
+        TransitionKind.SUBMIT_MEMO,
+        TransitionKind.REVIEW_MEMO,
+    }:
+        raise DeskValidationError("Use memo_transition() for memo workflow transitions")
+
+    if command.kind in {
         TransitionKind.DECIDE_PROPOSAL,
         TransitionKind.CREATE_BATCH,
         TransitionKind.SUBMIT_BATCH,
@@ -217,8 +226,98 @@ def _validate_command_locally(actor: DeskActor, command: TransitionCommand) -> d
     return payload
 
 
+_MEMO_TRANSITION_KINDS: frozenset[TransitionKind] = frozenset(
+    {
+        TransitionKind.EDIT_MEMO,
+        TransitionKind.SUBMIT_MEMO,
+        TransitionKind.REVIEW_MEMO,
+    }
+)
+
+
+def _validate_memo_command_locally(actor: DeskActor, command: TransitionCommand) -> dict[str, Any]:
+    """Enforce actor role and memo command payload invariants before dispatching to Postgres."""
+    if command.kind not in _MEMO_TRANSITION_KINDS:
+        raise DeskValidationError(f"Transition {command.kind.value} is not a memo transition")
+
+    if not actor.authenticated or actor.user_id is None or actor.role == "visitor":
+        raise DeskForbiddenError("Read-only visitor cannot perform workflow mutations")
+
+    if command.kind in {TransitionKind.EDIT_MEMO, TransitionKind.SUBMIT_MEMO}:
+        if actor.role != "maker":
+            raise DeskForbiddenError(f"Transition {command.kind.value} requires maker role")
+    elif command.kind == TransitionKind.REVIEW_MEMO:
+        if actor.role != "checker":
+            raise DeskForbiddenError(f"Transition {command.kind.value} requires checker role")
+
+    payload = dict(command.payload or {})
+
+    if command.kind == TransitionKind.EDIT_MEMO:
+        raw_sections = payload.get("sections")
+        if not isinstance(raw_sections, (list, tuple)) or not raw_sections:
+            raise DeskValidationError("edit_memo requires a non-empty list of sections")
+        norm_sections: list[dict[str, str]] = []
+        for item in raw_sections:
+            try:
+                sec = item if isinstance(item, MemoSection) else MemoSection.model_validate(item)
+            except Exception as exc:  # noqa: BLE001
+                raise DeskValidationError(f"Invalid memo section: {exc}") from exc
+            norm_sections.append({"id": sec.id, "title": sec.title, "body": sec.body})
+
+        out: dict[str, Any] = {"sections": norm_sections}
+
+        if "rendered_markdown" in payload and payload["rendered_markdown"] is not None:
+            if not isinstance(payload["rendered_markdown"], str) or not payload["rendered_markdown"].strip():
+                raise DeskValidationError("rendered_markdown must be non-empty text")
+            out["rendered_markdown"] = payload["rendered_markdown"].strip()
+        else:
+            out["rendered_markdown"] = "\n\n".join(
+                f"## {sec['title']}\n\n{sec['body']}" for sec in norm_sections
+            )
+
+        if "title" in payload and payload["title"] is not None:
+            raise DeskValidationError("Memo title is immutable after publication and cannot be changed via edit_memo")
+
+        if "guard_meta" in payload and payload["guard_meta"] is not None:
+            try:
+                gm = (
+                    payload["guard_meta"]
+                    if isinstance(payload["guard_meta"], MemoGuardMeta)
+                    else MemoGuardMeta.model_validate(payload["guard_meta"])
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise DeskValidationError(f"Invalid guard_meta: {exc}") from exc
+            out["guard_meta"] = gm.model_dump(mode="json")
+
+        edit_note = payload.get("edit_note")
+        if edit_note is not None:
+            if not isinstance(edit_note, str):
+                raise DeskValidationError("edit_note must be a string")
+            out["edit_note"] = edit_note.strip() or None
+        return out
+
+    if command.kind == TransitionKind.SUBMIT_MEMO:
+        note = payload.get("edit_note") if "edit_note" in payload else payload.get("note")
+        if note is not None and not isinstance(note, str):
+            raise DeskValidationError("edit_note must be a string")
+        cleaned_note = note.strip() if isinstance(note, str) else None
+        return {"edit_note": cleaned_note} if cleaned_note else {}
+
+    # REVIEW_MEMO
+    action = str(payload.get("action") or "").strip().lower()
+    if action not in {"approve", "reject"}:
+        raise DeskValidationError("Review action must be 'approve' or 'reject'")
+    reason_raw = payload.get("reason")
+    if reason_raw is not None and not isinstance(reason_raw, str):
+        raise DeskValidationError("Review reason must be a string")
+    cleaned_reason = reason_raw.strip() if isinstance(reason_raw, str) else None
+    if action == "reject" and not cleaned_reason:
+        raise DeskValidationError("Rejecting a memo requires a non-whitespace reason")
+    return {"action": action, "reason": cleaned_reason or None}
+
+
 class DeskWorkflow:
-    """Thin transactional orchestrator delegating workflow mutations to ``desk_transition``."""
+    """Thin transactional orchestrator delegating workflow mutations to PostgreSQL RPCs."""
 
     def __init__(self, repository: DeskRpcRepository) -> None:
         self._repo = repository
@@ -232,6 +331,30 @@ class DeskWorkflow:
     ) -> TransitionResult:
         """Execute a single atomic workflow transition via PostgreSQL ``desk_transition``."""
         normalized_payload = _validate_command_locally(actor, command)
+        return self._dispatch_transition("desk_transition", actor, command, normalized_payload, request_id=request_id)
+
+    def memo_transition(
+        self,
+        actor: DeskActor,
+        command: TransitionCommand,
+        *,
+        request_id: UUID | None = None,
+    ) -> TransitionResult:
+        """Execute a single atomic memo transition via PostgreSQL ``desk_memo_transition``."""
+        normalized_payload = _validate_memo_command_locally(actor, command)
+        return self._dispatch_transition(
+            "desk_memo_transition", actor, command, normalized_payload, request_id=request_id
+        )
+
+    def _dispatch_transition(
+        self,
+        rpc_name: str,
+        actor: DeskActor,
+        command: TransitionCommand,
+        normalized_payload: dict[str, Any],
+        *,
+        request_id: UUID | None = None,
+    ) -> TransitionResult:
         req_id = request_id or uuid4()
 
         rpc_command: dict[str, Any] = {
@@ -244,7 +367,7 @@ class DeskWorkflow:
 
         try:
             raw = self._repo.rpc(
-                "desk_transition",
+                rpc_name,
                 {
                     "p_workspace_id": actor.workspace_id,
                     "p_actor_id": actor.user_id,
@@ -260,6 +383,6 @@ class DeskWorkflow:
             raise DeskServiceUnavailableError("Desk workflow persistence call failed") from exc
 
         if not isinstance(raw, Mapping):
-            raise DeskServiceUnavailableError("Unexpected response payload from desk_transition RPC")
+            raise DeskServiceUnavailableError(f"Unexpected response payload from {rpc_name} RPC")
 
         return TransitionResult.model_validate(dict(raw))

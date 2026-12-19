@@ -66,6 +66,8 @@ _TABLE_SPECS: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {
     "exports": ("workspace_id", (("created_at", "desc"), ("id", "asc"))),
     "desk_jobs": ("workspace_id", (("created_at", "desc"), ("id", "asc"))),
     "audit_log": ("workspace_id", (("created_at", "desc"), ("event_id", "desc"))),
+    "memos": ("workspace_id", (("as_of", "desc"), ("revision", "desc"), ("id", "asc"))),
+    "memo_revisions": ("workspace_id", (("revision", "desc"), ("id", "asc"))),
 }
 
 ALLOWED_TABLES: frozenset[str] = frozenset(_TABLE_SPECS.keys())
@@ -83,6 +85,8 @@ ALLOWED_RPCS: frozenset[str] = frozenset(
         "desk_claim_job",
         "desk_complete_job",
         "desk_check_rate_limit",
+        "desk_publish_memo",
+        "desk_memo_transition",
     }
 )
 

@@ -153,6 +153,9 @@ jobs:
           echo "$CHANGED" | xargs git add -A --
           AS_OF=$(python -c "import json; print(json.load(open('web/public/data/dashboard_bundle.json', encoding='utf-8'))['meta']['as_of_date'])")
           git commit -m "chore(data): refresh HOSE + HNX OHLCV & dashboard bundle (as_of ${AS_OF})"
+          # Files that only differ in wall-clock fields were deliberately not staged; drop them so the
+          # rebase onto the latest main is not refused ("cannot pull with rebase: You have unstaged changes").
+          git checkout -- .
           git pull --rebase origin main
           git push origin HEAD:main
           echo "published=true" >> "$GITHUB_OUTPUT"

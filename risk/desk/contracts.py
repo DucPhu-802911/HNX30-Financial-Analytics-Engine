@@ -227,6 +227,23 @@ class TransitionKind(str, Enum):
     CREATE_BATCH = "create_batch"
     SUBMIT_BATCH = "submit_batch"
     REVIEW_BATCH = "review_batch"
+    EDIT_MEMO = "edit_memo"
+    SUBMIT_MEMO = "submit_memo"
+    REVIEW_MEMO = "review_memo"
+
+
+class MemoStatus(str, Enum):
+    DRAFT = "draft"
+    SUBMITTED = "submitted"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"
+
+
+class MemoSourceKind(str, Enum):
+    DETERMINISTIC_TEMPLATE = "deterministic_template"
+    GEMINI = "gemini"
+    MAKER_EDIT = "maker_edit"
 
 
 # ---------------------------------------------------------------------------
@@ -253,6 +270,14 @@ BATCH_TRANSITIONS: dict[BatchStatus, frozenset[BatchStatus]] = {
     BatchStatus.EXPORTED: frozenset(),
 }
 
+MEMO_TRANSITIONS: dict[MemoStatus, frozenset[MemoStatus]] = {
+    MemoStatus.DRAFT: frozenset({MemoStatus.DRAFT, MemoStatus.SUBMITTED, MemoStatus.SUPERSEDED}),
+    MemoStatus.SUBMITTED: frozenset({MemoStatus.APPROVED, MemoStatus.REJECTED}),
+    MemoStatus.APPROVED: frozenset(),
+    MemoStatus.REJECTED: frozenset({MemoStatus.DRAFT, MemoStatus.SUBMITTED, MemoStatus.SUPERSEDED}),
+    MemoStatus.SUPERSEDED: frozenset(),
+}
+
 
 def can_transition_proposal(current: ProposalStatus, target: ProposalStatus) -> bool:
     """Return True if a proposal may transition directly from ``current`` to ``target``."""
@@ -262,6 +287,11 @@ def can_transition_proposal(current: ProposalStatus, target: ProposalStatus) -> 
 def can_transition_batch(current: BatchStatus, target: BatchStatus) -> bool:
     """Return True if a batch may transition directly from ``current`` to ``target``."""
     return target in BATCH_TRANSITIONS[current]
+
+
+def can_transition_memo(current: MemoStatus, target: MemoStatus) -> bool:
+    """Return True if a daily memo may transition directly from ``current`` to ``target``."""
+    return target in MEMO_TRANSITIONS[current]
 
 
 def can_export_batch(batch_status: BatchStatus, policy_source_kind: PolicySourceKind) -> bool:
@@ -910,12 +940,138 @@ class TransitionCommand(DeskModel):
             TransitionKind.DECIDE_PROPOSAL,
             TransitionKind.SUBMIT_BATCH,
             TransitionKind.REVIEW_BATCH,
+            TransitionKind.EDIT_MEMO,
+            TransitionKind.SUBMIT_MEMO,
+            TransitionKind.REVIEW_MEMO,
         }:
             if self.entity_id is None:
                 raise ValueError(f"{self.kind.value} requires entity_id")
             if self.expected_revision is None:
                 raise ValueError(f"{self.kind.value} requires expected_revision")
         return self
+
+
+class MemoSection(DeskModel):
+    id: str
+    title: str
+    body: str
+
+    @field_validator("id", "title", "body")
+    @classmethod
+    def _non_empty(cls, v: str, info) -> str:
+        return _non_empty_text(v, info.field_name)
+
+
+class MemoCitation(DeskModel):
+    ref: int = Field(ge=1)
+    chunk_id: str
+    doc_id: str | None = None
+    citation: str
+    doc_title: str | None = None
+    doc_number: str | None = None
+    issuer: str | None = None
+    url: str | None = None
+    accessed: str | None = None
+    status_note: str | None = None
+    text: str | None = None
+    score: float | None = None
+    bm25_rank: int | None = None
+    vector_rank: int | None = None
+
+    @field_validator("chunk_id", "citation")
+    @classmethod
+    def _non_empty(cls, v: str, info) -> str:
+        return _non_empty_text(v, info.field_name)
+
+    @field_validator("score", mode="before")
+    @classmethod
+    def _finite_score(cls, v: Any) -> float | None:
+        return validate_finite_float_or_none(v)
+
+
+class MemoGuardMeta(DeskModel):
+    source: str
+    guard_passed: bool = True
+    repaired: bool = False
+    rejected_numbers: list[str] = Field(default_factory=list)
+    citation_errors: list[str] = Field(default_factory=list)
+    missing_sections: list[str] = Field(default_factory=list)
+    mode_used: str = "bm25"
+
+    @field_validator("source", "mode_used")
+    @classmethod
+    def _non_empty(cls, v: str, info) -> str:
+        return _non_empty_text(v, info.field_name)
+
+
+class Memo(DeskModel):
+    workspace_id: UUID
+    id: UUID
+    as_of: date
+    run_id: UUID
+    policy_id: UUID
+    revision: int = Field(ge=1)
+    status: MemoStatus
+    source_kind: MemoSourceKind
+    title: str
+    sections: list[MemoSection] = Field(default_factory=list)
+    rendered_markdown: str
+    citations: list[MemoCitation] = Field(default_factory=list)
+    allowed_numbers: list[str] = Field(default_factory=list)
+    guard_meta: MemoGuardMeta
+    prompt_hash: str
+    maker_id: UUID | None = None
+    checker_id: UUID | None = None
+    checker_reason: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    submitted_at: datetime | None = None
+    reviewed_at: datetime | None = None
+
+    @field_validator("title", "rendered_markdown", "prompt_hash")
+    @classmethod
+    def _non_empty(cls, v: str, info) -> str:
+        return _non_empty_text(v, info.field_name)
+
+    @field_validator("created_at", "updated_at", "submitted_at", "reviewed_at")
+    @classmethod
+    def _utc_optional(cls, v: datetime | None) -> datetime | None:
+        return None if v is None else ensure_utc(v)
+
+    @model_validator(mode="after")
+    def _no_self_check_and_reject_reason(self) -> Memo:
+        if self.checker_id is not None and self.maker_id is not None and self.checker_id == self.maker_id:
+            raise ValueError("checker_id must differ from maker_id (maker cannot check own memo)")
+        if self.status == MemoStatus.REJECTED:
+            if self.checker_reason is None or not self.checker_reason.strip():
+                raise ValueError("Rejected memos require a non-whitespace checker_reason")
+        return self
+
+
+class MemoRevision(DeskModel):
+    workspace_id: UUID
+    id: UUID
+    memo_id: UUID
+    revision: int = Field(ge=1)
+    editor_id: UUID
+    editor_role: AuditActorRole
+    source_kind: MemoSourceKind
+    sections: list[MemoSection] = Field(default_factory=list)
+    rendered_markdown: str
+    citations: list[MemoCitation] = Field(default_factory=list)
+    guard_meta: MemoGuardMeta
+    edit_note: str | None = None
+    created_at: datetime | None = None
+
+    @field_validator("rendered_markdown")
+    @classmethod
+    def _non_empty_md(cls, v: str) -> str:
+        return _non_empty_text(v, "rendered_markdown")
+
+    @field_validator("created_at")
+    @classmethod
+    def _utc_optional(cls, v: datetime | None) -> datetime | None:
+        return None if v is None else ensure_utc(v)
 
 
 class TransitionResult(DeskModel):
