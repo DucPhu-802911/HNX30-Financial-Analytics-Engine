@@ -287,8 +287,11 @@ def build_desk_state(
     expected_source_run_id: UUID | None = _UNSET,
     historical_policy_only: bool = False,
     memo_use_llm: bool = False,
+    memo_capture: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build (and optionally publish) full-universe desk state for ``workspace_id`` at ``as_of``.
+
+    ``memo_capture`` (evaluation only) receives the exact daily-memo inputs this run would use.
 
     - Reports stale full-market sessions without stamping them as ``as_of``.
     - Computes proposals (when ``job_id is None``), frozen synthetic loan book, approved-policy
@@ -864,8 +867,15 @@ def build_desk_state(
         use_llm=bool(memo_use_llm),
     )
 
+    if memo_capture is not None and memo_eligible:
+        memo_capture.update(memo_kwargs)
+
     if dry_run:
-        if memo_eligible:
+        if memo_capture is not None:
+            # Evaluation capture: the caller builds the memo itself (with its own retriever); building it
+            # here too would be wasted work and could reach the network through a hybrid retriever.
+            summary["memo"] = {"status": "captured" if memo_eligible else "not_eligible"}
+        elif memo_eligible:
             summary["memo"] = publish_daily_memo(repo=None, dry_run=True, **memo_kwargs)
         return summary
 
