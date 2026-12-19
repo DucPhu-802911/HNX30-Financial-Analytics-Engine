@@ -223,9 +223,16 @@ def _point_in_time_score_inputs(as_of: date, model_path: Path | None = None) -> 
     if not path.is_file():
         return {}
     bundle = load_model_bundle(path)
-    raw = bundle.get("trained_max_next_announce_date") or bundle.get("trained_as_of_max")
-    label_cutoff = date.fromisoformat(str(raw)[:10]) if raw else None
-    if label_cutoff is not None and label_cutoff <= as_of:
+    # Only the last label ANNOUNCEMENT date proves what the model saw; an observation date
+    # (trained_as_of_max) does not. Missing or malformed -> no scores, with the reason recorded.
+    raw = bundle.get("trained_max_next_announce_date")
+    try:
+        label_cutoff = date.fromisoformat(str(raw)[:10]) if raw else None
+    except ValueError:
+        label_cutoff = None
+    if label_cutoff is None:
+        return {"scores": pd.DataFrame(columns=SCORE_COLUMNS), "model_version": "withheld:label-cutoff-unknown"}
+    if label_cutoff <= as_of:
         return {"model_bundle": bundle}
     return {"scores": pd.DataFrame(columns=SCORE_COLUMNS), "model_version": "withheld:labels-after-as_of"}
 
