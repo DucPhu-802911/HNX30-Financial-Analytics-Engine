@@ -323,3 +323,104 @@ export function formatLtvExact(value: number | null | undefined): string {
   }
   return rounded.toFixed(8);
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4 daily risk memo (deterministic Vietnamese template by default)
+// ---------------------------------------------------------------------------
+export type MemoStatus = 'draft' | 'submitted' | 'approved' | 'rejected' | 'superseded';
+export type MemoSourceKind = 'deterministic_template' | 'gemini' | 'maker_edit';
+export type MemoSectionId =
+  | 'market_overview'
+  | 'proposals_and_decisions'
+  | 'early_warning_calls'
+  | 'disclosures_and_watch'
+  | 'regulatory_basis';
+
+export interface MemoSection {
+  id: MemoSectionId;
+  title: string;
+  body: string;
+}
+
+export interface MemoCitation {
+  ref: number;
+  chunk_id: string;
+  doc_id?: string | null;
+  citation: string;
+  doc_title?: string | null;
+  doc_number?: string | null;
+  issuer?: string | null;
+  url?: string | null;
+  accessed?: string | null;
+  status_note?: string | null;
+  text?: string | null;
+  score?: number | null;
+  bm25_rank?: number | null;
+  vector_rank?: number | null;
+}
+
+export interface MemoGuardMeta {
+  source: string;
+  guard_passed: boolean;
+  repaired: boolean;
+  rejected_numbers: string[];
+  citation_errors: string[];
+  missing_sections: string[];
+  mode_used: string;
+}
+
+export interface MemoRow {
+  workspace_id: string;
+  id: string;
+  as_of: string;
+  run_id: string;
+  policy_id: string;
+  revision: number;
+  status: MemoStatus;
+  source_kind: MemoSourceKind;
+  title: string;
+  sections: MemoSection[];
+  rendered_markdown: string;
+  citations: MemoCitation[];
+  allowed_numbers: string[];
+  guard_meta: MemoGuardMeta;
+  prompt_hash: string;
+  maker_id: string | null;
+  checker_id: string | null;
+  checker_reason: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  submitted_at?: string | null;
+  reviewed_at?: string | null;
+}
+
+export interface MemoRevisionRow {
+  workspace_id: string;
+  id: string;
+  memo_id: string;
+  revision: number;
+  editor_id: string;
+  editor_role: DeskRole | 'system' | 'maintenance';
+  source_kind: MemoSourceKind;
+  sections: MemoSection[];
+  rendered_markdown: string;
+  citations: MemoCitation[];
+  guard_meta: MemoGuardMeta;
+  edit_note: string | null;
+  created_at: string;
+}
+
+export interface MemoDetailResponse {
+  memo: MemoRow;
+  revisions: MemoRevisionRow[];
+}
+
+export interface MemoPublishResponse {
+  workspace_id: string;
+  memo_id: string;
+  memo: MemoRow;
+  created: boolean;
+  skipped: boolean;
+  replayed: boolean;
+  skip_reason: string | null;
+}

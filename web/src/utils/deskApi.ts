@@ -8,6 +8,10 @@ import type {
   DeskPage,
   DeskSessionResponse,
   ExportReceipt,
+  MemoDetailResponse,
+  MemoPublishResponse,
+  MemoRow,
+  MemoSection,
   PolicySnapshotResponse,
   PolicyVersionRow,
   ProposalRow,
@@ -132,6 +136,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Check the envelopes before callers can display a successful read or mutation. */
+const MEMO_STATUSES = ['draft', 'submitted', 'approved', 'rejected', 'superseded'];
+const MEMO_SOURCE_KINDS = ['deterministic_template', 'gemini', 'maker_edit'];
+
+function isMemoRow(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.workspace_id === 'string' &&
+    typeof value.as_of === 'string' &&
+    Number.isInteger(value.revision) &&
+    MEMO_STATUSES.includes(String(value.status)) &&
+    MEMO_SOURCE_KINDS.includes(String(value.source_kind)) &&
+    Array.isArray(value.sections) &&
+    value.sections.every((sec) => isRecord(sec) && typeof sec.id === 'string' && typeof sec.body === 'string') &&
+    Array.isArray(value.citations) &&
+    isRecord(value.guard_meta)
+  );
+}
+
 function validateResponse(path: string, method: string, body: unknown): void {
   const route = path.split('?')[0];
   const upperMethod = method.toUpperCase();
@@ -166,6 +189,13 @@ function validateResponse(path: string, method: string, body: unknown): void {
       valid = isRecord(body.version) && typeof body.version.id === 'string' &&
         Array.isArray(body.items) && body.items.every((item) => isRecord(item) &&
           typeof item.ticker === 'string' && typeof item.exchange === 'string');
+    } else if (/\/memos\/[^/]+$/.test(route) && upperMethod === 'GET') {
+      valid = isMemoRow(body.memo) && Array.isArray(body.revisions) &&
+        body.revisions.every((rev) => isRecord(rev) && typeof rev.id === 'string' && Number.isInteger(rev.revision));
+    } else if (route.endsWith('/memos/draft') && upperMethod === 'POST') {
+      valid = hasStrings('workspace_id', 'memo_id') && isMemoRow(body.memo) && typeof body.replayed === 'boolean';
+    } else if (upperMethod === 'POST' && /\/memos\/[^/]+\/(?:edit|submit|review)$/.test(route)) {
+      valid = isMemoRow(body);
     } else if (route.endsWith('/calls') && upperMethod === 'GET') {
       valid = hasStrings('workspace_id') && Array.isArray(body.items) &&
         (body.status === 'recomputing' || (body.status === 'ready' &&
@@ -179,6 +209,7 @@ function validateResponse(path: string, method: string, body: unknown): void {
         route.endsWith('/batches') ||
         route.endsWith('/policies') ||
         route.endsWith('/audit') ||
+        route.endsWith('/memos') ||
         route.endsWith('/jobs'))
     ) {
       valid = hasStrings('workspace_id') && Array.isArray(body.items) && Number.isInteger(body.limit) &&
@@ -612,4 +643,89 @@ export async function downloadExportFile(
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 daily risk memo
+// ---------------------------------------------------------------------------
+export function fetchMemos(
+  workspaceId: string,
+  opts?: { asOf?: string | null; cursor?: string | null; limit?: number },
+  accessToken?: string | null,
+  signal?: AbortSignal
+): Promise<DeskPage<MemoRow>> {
+  const qs = buildQuery({ as_of: opts?.asOf, cursor: opts?.cursor, limit: opts?.limit ?? 100 });
+  return deskRequest<DeskPage<MemoRow>>(`/api/desk/workspaces/${workspaceId}/memos${qs}`, {
+    method: 'GET',
+    headers: buildAuthHeaders(accessToken),
+    signal,
+  });
+}
+
+export function fetchMemoDetail(
+  workspaceId: string,
+  memoId: string,
+  accessToken?: string | null,
+  signal?: AbortSignal
+): Promise<MemoDetailResponse> {
+  return deskRequest<MemoDetailResponse>(`/api/desk/workspaces/${workspaceId}/memos/${memoId}`, {
+    method: 'GET',
+    headers: buildAuthHeaders(accessToken),
+    signal,
+  });
+}
+
+export function draftMemo(
+  workspaceId: string,
+  body: { as_of?: string | null; use_llm?: boolean | null },
+  accessToken: string,
+  idempotencyKey: string
+): Promise<MemoPublishResponse> {
+  return deskRequest<MemoPublishResponse>(`/api/desk/workspaces/${workspaceId}/memos/draft`, {
+    method: 'POST',
+    headers: buildAuthHeaders(accessToken, idempotencyKey),
+    body: JSON.stringify(body),
+  });
+}
+
+export function editMemo(
+  workspaceId: string,
+  memoId: string,
+  body: { sections: Pick<MemoSection, 'id' | 'body'>[]; edit_note?: string | null; expected_revision: number },
+  accessToken: string,
+  idempotencyKey: string
+): Promise<MemoRow> {
+  return deskRequest<MemoRow>(`/api/desk/workspaces/${workspaceId}/memos/${memoId}/edit`, {
+    method: 'POST',
+    headers: buildAuthHeaders(accessToken, idempotencyKey),
+    body: JSON.stringify(body),
+  });
+}
+
+export function submitMemo(
+  workspaceId: string,
+  memoId: string,
+  body: { expected_revision: number },
+  accessToken: string,
+  idempotencyKey: string
+): Promise<MemoRow> {
+  return deskRequest<MemoRow>(`/api/desk/workspaces/${workspaceId}/memos/${memoId}/submit`, {
+    method: 'POST',
+    headers: buildAuthHeaders(accessToken, idempotencyKey),
+    body: JSON.stringify(body),
+  });
+}
+
+export function reviewMemo(
+  workspaceId: string,
+  memoId: string,
+  body: { action: 'approve' | 'reject'; reason?: string | null; expected_revision: number },
+  accessToken: string,
+  idempotencyKey: string
+): Promise<MemoRow> {
+  return deskRequest<MemoRow>(`/api/desk/workspaces/${workspaceId}/memos/${memoId}/review`, {
+    method: 'POST',
+    headers: buildAuthHeaders(accessToken, idempotencyKey),
+    body: JSON.stringify(body),
+  });
 }

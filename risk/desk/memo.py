@@ -2817,3 +2817,47 @@ def generate_daily_memo(
         missing_sections=final_miss,
         pre_fallback_passed=False,
     )
+
+
+# ---------------------------------------------------------------------------
+# Persistence payload (desk_publish_memo) shared by the API draft route and the EOD pipeline
+# ---------------------------------------------------------------------------
+def memo_publish_payload(
+    draft: MemoDraft,
+    *,
+    run_id: Any,
+    policy_id: Any,
+    actor_role: str = "system",
+    actor_id: Any | None = None,
+    idempotency_key: Any | None = None,
+    edit_note: str | None = None,
+) -> dict[str, Any]:
+    """JSON payload for ``public.desk_publish_memo`` built only from a validated ``MemoDraft``."""
+    if not isinstance(draft, MemoDraft):
+        raise TypeError("memo_publish_payload requires a validated MemoDraft")
+    payload: dict[str, Any] = {
+        "as_of": draft.as_of.isoformat(),
+        "run_id": str(run_id),
+        "policy_id": str(policy_id),
+        "source_kind": _enum_str(draft.source_kind),
+        "title": draft.title,
+        "sections": [sec.model_dump(mode="json") for sec in draft.sections],
+        "rendered_markdown": draft.rendered_markdown,
+        "citations": [cit.model_dump(mode="json") for cit in draft.citations],
+        "allowed_numbers": [str(n) for n in draft.allowed_numbers],
+        "guard_meta": draft.guard_meta.model_dump(mode="json"),
+        "prompt_hash": draft.prompt_hash,
+        "actor_role": actor_role,
+    }
+    if actor_id is not None:
+        payload["actor_id"] = str(actor_id)
+    if idempotency_key is not None:
+        payload["idempotency_key"] = str(idempotency_key)
+    if edit_note:
+        payload["edit_note"] = edit_note
+    # Last line of defence: the persisted memo carries no account identifiers or keys.
+    _walk_assert_no_pii(
+        {k: v for k, v in payload.items() if k not in {"actor_id", "idempotency_key", "run_id", "policy_id"}},
+        forbidden_ids=(),
+    )
+    return payload
