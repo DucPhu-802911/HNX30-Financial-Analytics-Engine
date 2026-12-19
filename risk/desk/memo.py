@@ -26,6 +26,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -471,26 +472,57 @@ def _is_numeric_id_occurrence(text: str, start: int, end: int) -> bool:
     return True
 
 
+_NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])\d+(?![A-Za-z0-9])")
+_DIGIT_RUN_RE = re.compile(r"(?<!\d)\d+(?!\d)")
+
+
+class _IdMatcher:
+    """One compiled matcher per identifier set.
+
+    Matching each of thousands of identifiers with its own regex recompiled ~1.5M patterns per memo
+    (~6 minutes for a 5,000-account book). Semantics are unchanged: non-numeric IDs (>= 2 chars)
+    match case-insensitively between non-alphanumerics; numeric IDs match whole digit runs between
+    non-alphanumerics and then go through the same occurrence/cue checks.
+    """
+
+    __slots__ = ("all", "numeric", "alpha_re")
+
+    def __init__(self, ids: tuple[str, ...]) -> None:
+        norm = {t for t in (_norm_id(x) for x in ids) if t}
+        self.all = frozenset(norm)
+        self.numeric = frozenset(t for t in norm if t.isdigit())
+        alpha = sorted((t for t in norm if not t.isdigit() and len(t) >= 2), key=lambda t: (-len(t), t))
+        self.alpha_re = (
+            re.compile(r"(?i)(?<![A-Za-z0-9])(?:" + "|".join(re.escape(t) for t in alpha) + r")(?![A-Za-z0-9])")
+            if alpha
+            else None
+        )
+
+    def numeric_hits(self, text: str) -> list[re.Match[str]]:
+        if not self.numeric:
+            return []
+        return [m for m in _NUM_TOKEN_RE.finditer(text) if m.group(0) in self.numeric]
+
+
+@lru_cache(maxsize=32)
+def _id_matcher_cached(ids: tuple[str, ...]) -> _IdMatcher:
+    return _IdMatcher(ids)
+
+
+def _id_matcher(ids: Iterable[str]) -> _IdMatcher:
+    return _id_matcher_cached(ids if isinstance(ids, tuple) else tuple(ids))
+
+
 def _redact_account_identifiers(text: str, known_ids: Iterable[str] = ()) -> str:
     """Redact ``account_id``/``ACC_`` and known customer IDs (short or numeric) from free text."""
     out = unicodedata.normalize("NFKC", str(text or ""))
     out = _ACCOUNT_KEY_RE.sub("[REDACTED]", _ACC_TOKEN_RE.sub("[REDACTED]", out))
-    unique_ids = sorted(
-        {_norm_id(raw) for raw in known_ids if _norm_id(raw)},
-        key=lambda t: (-len(t), t),
-    )
-    for tok in unique_ids:
-        if tok.isdigit():
-            matches = list(re.finditer(rf"(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])", out))
-            for m in reversed(matches):
-                if _is_numeric_id_occurrence(out, m.start(), m.end()):
-                    out = out[:m.start()] + "[REDACTED]" + out[m.end():]
-        elif len(tok) >= 2:
-            out = re.sub(
-                rf"(?i)(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])",
-                "[REDACTED]",
-                out,
-            )
+    matcher = _id_matcher(known_ids)
+    if matcher.alpha_re is not None:
+        out = matcher.alpha_re.sub("[REDACTED]", out)
+    for m in reversed(matcher.numeric_hits(out)):
+        if _is_numeric_id_occurrence(out, m.start(), m.end()):
+            out = out[:m.start()] + "[REDACTED]" + out[m.end():]
     return out
 
 
@@ -511,15 +543,15 @@ def _reject_unsupported_account_ids(known_ids: Iterable[str]) -> None:
 
 def _scrub_diagnostics(items: Iterable[Any], known_ids: Iterable[str]) -> list[str]:
     """Drop diagnostic entries (e.g. rejected numbers) that contain or equal a known account identifier."""
-    ids = tuple(_norm_id(x) for x in known_ids if _norm_id(x))
-    id_set = set(ids)
+    ids = tuple(known_ids)
+    matcher = _id_matcher(ids)
     out: list[str] = []
     for item in items:
         text = unicodedata.normalize("NFKC", str(item))
         stripped = text.strip()
-        if stripped in id_set or _contains_account_pii(text, forbidden_ids=ids):
+        if _norm_id(stripped) in matcher.all or _contains_account_pii(text, forbidden_ids=ids):
             continue
-        if any(tok.isdigit() and re.search(rf"(?<![0-9]){re.escape(tok)}(?![0-9])", text) for tok in ids):
+        if matcher.numeric and any(m.group(0) in matcher.numeric for m in _DIGIT_RUN_RE.finditer(text)):
             continue
         out.append(text)
     return out
@@ -544,20 +576,15 @@ def _contains_account_pii(
     text = unicodedata.normalize("NFKC", str(text or ""))
     if _ACCOUNT_KEY_RE.search(text) or _ACC_TOKEN_RE.search(text):
         return True
-    for raw_id in forbidden_ids:
-        tok = _norm_id(raw_id)
-        if not tok:
-            continue
-        if tok.isdigit():
-            for m in re.finditer(rf"(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])", text):
-                if numeric_requires_cue:
-                    if _ACCOUNT_CUE_PREFIX_RE.search(text[max(0, m.start() - 35):m.start()]):
-                        return True
-                elif _is_numeric_id_occurrence(text, m.start(), m.end()):
-                    return True
-        elif len(tok) >= 2:
-            if re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])", text):
+    matcher = _id_matcher(forbidden_ids)
+    if matcher.alpha_re is not None and matcher.alpha_re.search(text):
+        return True
+    for m in matcher.numeric_hits(text):
+        if numeric_requires_cue:
+            if _ACCOUNT_CUE_PREFIX_RE.search(text[max(0, m.start() - 35):m.start()]):
                 return True
+        elif _is_numeric_id_occurrence(text, m.start(), m.end()):
+            return True
     return False
 
 
@@ -573,7 +600,9 @@ def _walk_assert_no_pii(
             key_lower = key_str.lower()
             if key_lower in _FORBIDDEN_PII_KEYS or _ACCOUNT_KEY_RE.search(key_str) or _ACC_TOKEN_RE.search(key_str):
                 raise ValueError(f"Forbidden account PII key detected in memo payload: {k!r}")
-            if _norm_id(key_str) in set(forbidden_ids) or _contains_account_pii(key_str, forbidden_ids=forbidden_ids):
+            if _norm_id(key_str) in _id_matcher(forbidden_ids).all or _contains_account_pii(
+                key_str, forbidden_ids=forbidden_ids
+            ):
                 raise ValueError("Forbidden customer account identifier used as a memo payload key")
             _walk_assert_no_pii(v, forbidden_ids=forbidden_ids, parent_key=key_lower)
     elif isinstance(obj, (list, tuple)):
@@ -592,11 +621,8 @@ def _walk_assert_no_pii(
             # Structured fields are exempt from the prose heuristics (dates, tickers), never from an
             # exact identifier match or a non-numeric identifier token.
             norm = _norm_id(obj)
-            if norm in set(forbidden_ids) or any(
-                not t.isdigit() and len(t) >= 2
-                and re.search(rf"(?i)(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", norm)
-                for t in forbidden_ids
-            ):
+            matcher = _id_matcher(forbidden_ids)
+            if norm in matcher.all or (matcher.alpha_re is not None and matcher.alpha_re.search(norm)):
                 raise ValueError("Forbidden customer account identifier leaked into a structured memo field")
 
 
