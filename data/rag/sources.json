@@ -84,6 +84,42 @@
     "status_note": "Tài liệu tóm tắt của công ty chứng khoán (nguồn thứ cấp), không phải văn bản pháp quy gốc."
   },
   {
+    "doc_id": "qd1205_2017_ubck",
+    "title": "Quyết định về việc sửa đổi Quy chế hướng dẫn giao dịch ký quỹ chứng khoán",
+    "doc_number": "1205/QĐ-UBCK",
+    "issuer": "Ủy ban Chứng khoán Nhà nước",
+    "issued": "2017-12-27",
+    "url": "https://luatvietnam.vn/chung-khoan/quyet-dinh-1205-qd-ubck-uy-ban-chung-khoan-nha-nuoc-119297-d1.html",
+    "accessed": "2026-12-15",
+    "kind": "regulation",
+    "path": null,
+    "status_note": "Hiệu lực từ 02/01/2018; sửa đổi khoản 5 Điều 3 Quy chế hướng dẫn giao dịch ký quỹ chứng khoán ban hành kèm theo Quyết định 87/QĐ-UBCK (trốn thuế, gian lận thuế, cưỡng chế thuế, khởi tố bị can). Bản gốc."
+  },
+  {
+    "doc_id": "tt96_2020",
+    "title": "Thông tư hướng dẫn công bố thông tin trên thị trường chứng khoán",
+    "doc_number": "96/2020/TT-BTC",
+    "issuer": "Bộ Tài chính",
+    "issued": "2020-11-16",
+    "url": "https://luatvietnam.vn/tai-chinh/thong-tu-96-2020-tt-btc-huong-dan-cong-bo-thong-tin-tren-thi-truong-chung-khoan-195028-d1.html",
+    "accessed": "2026-12-15",
+    "kind": "regulation",
+    "path": null,
+    "status_note": "Hiệu lực từ 01/01/2021 (thay thế 155/2015/TT-BTC); được sửa đổi, bổ sung bởi 68/2024/TT-BTC. Bản gốc, chưa hợp nhất."
+  },
+  {
+    "doc_id": "tt68_2024",
+    "title": "Thông tư sửa đổi, bổ sung một số điều của các Thông tư quy định về giao dịch chứng khoán trên hệ thống giao dịch chứng khoán; bù trừ và thanh toán giao dịch chứng khoán; hoạt động của công ty chứng khoán và công bố thông tin trên thị trường chứng khoán",
+    "doc_number": "68/2024/TT-BTC",
+    "issuer": "Bộ Tài chính",
+    "issued": "2024-09-18",
+    "url": "https://luatminhkhue.vn/van-ban/thong-tu-68-2024-tt-btc.aspx",
+    "accessed": "2026-12-15",
+    "kind": "regulation",
+    "path": null,
+    "status_note": "Hiệu lực từ 02/11/2024; sửa đổi, bổ sung 120/2020/TT-BTC, 119/2020/TT-BTC, 121/2020/TT-BTC và 96/2020/TT-BTC. Bản gốc."
+  },
+  {
     "doc_id": "internal_validation_report",
     "title": "Walk-Forward Validation Report",
     "doc_number": "docs/validation_report.md",

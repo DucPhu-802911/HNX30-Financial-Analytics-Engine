@@ -16,7 +16,9 @@ SEARCH_TOKEN_BUDGET = 2500   # per search_regulations call: passages packed into
 # both BM25 and equal-weight RRF hybrid (paraphrased / English queries defeat lexical matching). Without an
 # embedding (no key, quota, network) the retriever falls back to BM25 automatically.
 AGENT_SEARCH_MODE = "vector"
-EXCERPT_CHARS = 1400
+# Passages are handed to the model whole: chunking already bounds them (rag/chunking.py MAX_CHARS) and
+# pack_by_budget enforces the token budget without cutting mid-passage. A fixed character cut used to drop
+# the end of 275/601 chunks (e.g. annual filing deadlines).
 
 _ROW_FIELDS = ("ticker", "company_name", "exchange", "sector", "close", "change_1d_pct", "vol_20d", "beta_120d",
                "adtv_20d_bn_vnd", "amihud_20d", "max_drawdown_250d", "floor_streak", "floor_days_60d", "risk_score",
@@ -149,7 +151,7 @@ class ToolBox:
         k = max(1, min(int(k or 4), 6))
         res = self.retriever.search(str(query), k=k + 2, mode=AGENT_SEARCH_MODE)
         hits = res["hits"]
-        texts = [h.chunk["text"][:EXCERPT_CHARS] for h in hits]
+        texts = [h.chunk["text"] for h in hits]
         kept, used = pack_by_budget(list(zip(hits, texts)), texts, SEARCH_TOKEN_BUDGET)
         passages = []
         for hit, text in kept[:k]:
